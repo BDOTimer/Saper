@@ -436,6 +436,10 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
       <input type="range" id="rng-assist" min="0" max="100" value="50" style="--val:50%">
       <small>0 — чистая физика · 100 — автоприцел, магнит к мячу, прощение линий ±5 см</small>
     </div>
+    <div class="field"><span>Скорость мяча <b id="lbl-ball">x0.5</b></span>
+      <input type="range" id="rng-ball" min="20" max="100" step="5" value="50" style="--val:37.5%">
+      <small>x1.0 — текущая · x0.2 — самый медленный полёт</small>
+    </div>
     <button id="btn-start" class="cta">НАЧАТЬ ТУРНИР →</button>
     <div class="howto">
       <div class="how-card"><b>ДВИЖЕНИЕ</b><span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> или стик. Автобег к мячу — <span class="kbd">T</span></div>
@@ -502,6 +506,9 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
     <p class="p-sub">Матч заморожен. Настройки применяются мгновенно.</p>
     <div class="field"><span>Аркадный ассист <b id="lbl-assist-p">50%</b></span>
       <input type="range" id="rng-assist-p" min="0" max="100" value="50" style="--val:50%">
+    </div>
+    <div class="field"><span>Скорость мяча <b id="lbl-ball-p">x0.5</b></span>
+      <input type="range" id="rng-ball-p" min="20" max="100" step="5" value="50" style="--val:37.5%">
     </div>
     <div class="field"><span>Покрытие</span>
       <div id="seg-surface-p" class="seg">
@@ -603,6 +610,7 @@ const CONFIG = {
   player: { speed: 5.5, accel: 26, damp: 9, reachBase: 1.30, reachAssist: 0.75,
             chargeTime: 0.6, swingWindow: 0.24, swingWindowAssist: 0.16 },
   fixedDt: 1/120,          // фиксированный шаг физики + интерполяция рендера
+  ballSpeed: 0.5,          // множитель скорости полёта мяча: 0.5 = в 2 раза медленнее (0.2…1.0)
 };
 CONFIG.g = 9.81 * CONFIG.gravityScale;
 
@@ -1182,7 +1190,7 @@ class Ball {
     if(spinLen>0.1){
       // визуальный спин замедлен ×0.25: 25 об/с превращались бы в кашу
       _v1.copy(this.s.w).normalize();
-      this._q.setFromAxisAngle(_v1,spinLen*dt*0.25);
+      this._q.setFromAxisAngle(_v1,spinLen*dt*0.25*CONFIG.ballSpeed);
       this.mesh.quaternion.premultiply(this._q);
     }
     const h=Math.max(0,this.renderP.y-CONFIG.ballR);
@@ -2029,7 +2037,7 @@ class Match {
     this.bounces=0; this.netTouched=false;
     this.rallyHits++;
     this.cueDone=false;
-    const kmh=this.ball.s.v.length()*3.6;
+    const kmh=this.ball.s.v.length()*3.6*CONFIG.ballSpeed;
     this.stats.topSpeed=Math.max(this.stats.topSpeed,kmh);
     if(!this.demo){
       this.g.hud.speed(kmh);
@@ -2219,7 +2227,8 @@ class Match {
       this.ball.s.v.set(0,0,0);
     } else {
       this.ball.prevP.copy(this.ball.s.p);
-      const f=integrate(this.ball.s,dt,CONFIG.surface);
+      const bdt=this.state==='toss'?dt:dt*CONFIG.ballSpeed;
+      const f=integrate(this.ball.s,bdt,CONFIG.surface);
       if(f.net&&(this.state==='live'||this.state==='toss')) this._onNet();
       if(f.bounced) this._onBounce(this.ball.s.p,f.impact,f.kick);
       this._deadCheck();
@@ -2552,6 +2561,20 @@ function bindUI(){
   $('rng-assist-p').addEventListener('input',e=>syncAssist(+e.target.value));
   syncAssist(+$('rng-assist').value);
 
+  const syncBall=v=>{
+    const p=clamp(Math.round(v/5)*5,20,100);
+    CONFIG.ballSpeed=p/100;
+    const lbl=p===100?'x1.0':'x'+(p/100).toFixed(2).replace(/0$/,'');
+    $('rng-ball').value=p; $('rng-ball-p').value=p;
+    $('lbl-ball').textContent=lbl; $('lbl-ball-p').textContent=lbl;
+    const fill=((p-20)/80*100)+'%';
+    $('rng-ball').style.setProperty('--val',fill);
+    $('rng-ball-p').style.setProperty('--val',fill);
+  };
+  $('rng-ball').addEventListener('input',e=>syncBall(+e.target.value));
+  $('rng-ball-p').addEventListener('input',e=>syncBall(+e.target.value));
+  syncBall(+$('rng-ball').value);
+
   $('inp-name').addEventListener('keydown',e=>{
     if(e.code==='Enter'){ e.preventDefault(); startTournament(); }
   });
@@ -2827,7 +2850,7 @@ function updateDebug(dt){
 `FPS      ${G.fps.toFixed(0)}  (${(1000/Math.max(G.fps,1)).toFixed(1)} ms)
 step     1/120 s × ${G.steps}/frame
 timeScale ${G.timeScale.toFixed(2)}
-|v|      ${(b.s.v.length()*3.6).toFixed(0)} km/h
+|v|      ${(b.s.v.length()*3.6*CONFIG.ballSpeed).toFixed(0)} km/h
 |spin|   ${b.s.w.length().toFixed(0)} rad/s
 state    ${m2?m2.state:'—'} / ${m2?m2.phase:'—'}
 bounces  ${m2?m2.bounces:0}  faults ${m2?m2.faults:0}
