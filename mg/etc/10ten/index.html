@@ -2499,6 +2499,93 @@ function bindInput(){
   $('t-shot').addEventListener('click',()=>cycleShot());
 }
 
+/* ── UI: меню, пауза, настройки ── */
+function bindUI(){
+  $('btn-start').onclick=()=>startTournament();
+  $('btn-play-match').onclick=()=>{ sound.ui(); playMatch(); };
+  $('btn-pause').onclick=()=>{ sound.ui(); pauseGame(true); };
+  $('btn-resume').onclick=()=>{ sound.ui(); pauseGame(false); };
+  $('btn-retire').onclick=()=>{
+    if(!G.match) return;
+    sound.ui(); G.paused=false; setScreen('match'); G.match.forfeit();
+  };
+  $('btn-exit').onclick=()=>{ sound.ui(); G.paused=false; G.tournament=null; setScreen('menu'); };
+  $('btn-final-again').onclick=()=>{ sound.ui(); G.paused=false; startTournament(); };
+  $('btn-final-menu').onclick=()=>{ sound.ui(); G.tournament=null; setScreen('menu'); };
+  $('btn-sound').onclick=()=>toggleMute();
+  $('tgl-sound-p').onclick=()=>toggleMute();
+  $('btn-debug-p').onclick=()=>toggleDebug();
+  $('btn-camera').onclick=()=>cycleCamera();
+  $('btn-autorun').onclick=()=>toggleAutoRun();
+  $('tgl-autorun-p').onclick=()=>toggleAutoRun();
+
+  const seg=(sel,cb)=>{
+    const wrap=document.querySelector(sel); if(!wrap) return;
+    wrap.addEventListener('click',e=>{
+      const b=e.target.closest('.seg-btn'); if(!b||!wrap.contains(b)) return;
+      wrap.querySelectorAll('.seg-btn').forEach(x=>x.classList.toggle('on',x===b));
+      cb(b);
+    });
+  };
+  seg('#seg-size',()=>sound.ui());
+  seg('#seg-surface',b=>setSurface(b.dataset.surf));
+  seg('#seg-surface-p',b=>setSurface(b.dataset.surf));
+  seg('#seg-camera-p',b=>{ G.rig.setMode(+b.dataset.cam); sound.ui(); });
+
+  const diff=$('rng-diff');
+  const syncDiff=()=>{
+    const v=+diff.value;
+    $('lbl-diff').textContent=v+' · '+DIFF_LABELS[v];
+    diff.style.setProperty('--val',((v-1)/9*100)+'%');
+  };
+  diff.addEventListener('input',syncDiff); syncDiff();
+
+  const syncAssist=v=>{
+    const p=clamp(Math.round(v),0,100);
+    CONFIG.ARCADE_ASSIST=p/100;
+    $('rng-assist').value=p; $('rng-assist-p').value=p;
+    $('lbl-assist').textContent=p+'%'; $('lbl-assist-p').textContent=p+'%';
+    $('rng-assist').style.setProperty('--val',p+'%');
+    $('rng-assist-p').style.setProperty('--val',p+'%');
+  };
+  $('rng-assist').addEventListener('input',e=>syncAssist(+e.target.value));
+  $('rng-assist-p').addEventListener('input',e=>syncAssist(+e.target.value));
+  syncAssist(+$('rng-assist').value);
+
+  $('inp-name').addEventListener('keydown',e=>{
+    if(e.code==='Enter'){ e.preventDefault(); startTournament(); }
+  });
+  syncSurfaceSegs();
+}
+function setSurface(key){
+  if(!SURFACES[key]) return;
+  G.env.setSurface(key);
+  G.lastSettings.surf=key;
+  G.hud.updateSurfaceChip();
+  syncSurfaceSegs();
+  sound.ui();
+}
+function syncSurfaceSegs(){
+  const key=Object.keys(SURFACES).find(k=>SURFACES[k]===CONFIG.surface)||'clay';
+  document.querySelectorAll('#seg-surface .seg-btn,#seg-surface-p .seg-btn')
+    .forEach(b=>b.classList.toggle('on',b.dataset.surf===key));
+}
+function toggleAutoRun(){
+  G.autoRun=!G.autoRun;
+  G.hud.setAutoRun(G.autoRun);
+  G.hud.toast('Автобег '+(G.autoRun?'включён':'выключен'));
+  sound.ui();
+}
+function pauseGame(on){
+  if(on){
+    if(G.screen!=='match') return;
+    G.paused=true; setScreen('pause');
+  } else {
+    if(G.screen!=='pause') return;
+    G.paused=false; setScreen('match');
+  }
+}
+
 G.setShot=k=>{ G.shot=k; if(G.activeMatch) G.activeMatch.shotKey=k; G.hud.setShot(k); };
 function cycleShot(){ const i=(SHOT_KEYS.indexOf(G.shot)+1)%4; G.setShot(SHOT_KEYS[i]); sound.ui(); }
 function cycleCamera(){
@@ -2556,7 +2643,10 @@ function setScreen(name){
   $('hud').hidden=!inMatch;
   $('btn-pause').hidden=name!=='match';
   $('touch-ui').hidden=!(G.touch&&name==='match');
-  if(name!=='final'){ G.confetti.active=false; }
+  if(name!=='final'){
+    G.confetti.active=false;
+    if(G.confetti.ctx){ const cc=$('confetti'); G.confetti.ctx.clearRect(0,0,cc.width,cc.height); }
+  }
   if(name==='menu'||name==='bracket'||name==='final'){ ensureDemo(); G.activeMatch=G.demo; }
   if(name==='match'||name==='pause'||name==='matchend'){ G.activeMatch=G.match; }
 }
@@ -2681,14 +2771,42 @@ function showFinal(win){
   const T=G.tournament;
   const icon=$('final-icon'), title=$('final-title'), sub=$('final-sub');
   if(win){
-    icon.innerHTML=`<svg viewBox="0 0 100 100"><defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE9A0"/><stop offset=".5" stop-color="#FFB020"/><stop offset="1" stop-color="#C96F3B"/></linearGradient></defs><path fill="url(#gold)" d="M30 12h40v6h14c0 16-8 26-18 28-3 8-8 13-13 15v10h12v8H35v-8h12V61c-5-2-10-7-13-15C24 44 16 34 16 18h14zm-8 12c1 9 5 15 10 17-2-5-3-11-3-17zm56 0h0.12;
+    icon.innerHTML=`<svg viewBox="0 0 100 100"><defs><linearGradient id="gold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE9A0"/><stop offset=".5" stop-color="#FFB020"/><stop offset="1" stop-color="#C96F3B"/></linearGradient></defs><path fill="url(#gold)" d="M30 12h40v7h13c0 17-9 28-21 32v12h12v8H26v-8h12V51C26 47 17 36 17 19h13z"/><rect x="34" y="78" width="32" height="9" rx="4" fill="url(#gold)"/><path fill="#FFF3C4" opacity=".6" d="M42 22h7v25h-7z"/></svg>`;
+    title.textContent='ЧЕМПИОН!'; title.className='win';
+    sub.innerHTML=`Турнир выигран · рейтинг <b>${T.player.rating}</b> · матчей: <b>${T.totals.matches}</b>`;
+    spawnConfetti(); sound.fanfare(); G.env.excite(1.4);
+  } else {
+    icon.innerHTML=`<svg viewBox="0 0 100 100"><defs><linearGradient id="silver" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F4F7FF"/><stop offset=".5" stop-color="#B9C6DA"/><stop offset="1" stop-color="#6E7F99"/></linearGradient></defs><path fill="url(#silver)" d="M30 12h40v7h13c0 17-9 28-21 32v12h12v8H26v-8h12V51C26 47 17 36 17 19h13z"/><rect x="34" y="78" width="32" height="9" rx="4" fill="url(#silver)"/><path fill="#FFFFFF" opacity=".5" d="M42 22h7v25h-7z"/></svg>`;
+    title.textContent='ТУРНИР ЗАВЕРШЁН'; title.className='lose';
+    sub.innerHTML=`Чемпион: <b>${T.champion?T.champion.name:'…'}</b> · ваш рейтинг <b>${T.player.rating}</b>`;
+    G.confetti.active=false;
+    sound.point(false);
+  }
+  $('final-stats').innerHTML=statCards([
+    [T.totals.matches,'МАТЧЕЙ'],
+    [T.totals.ace,'ЭЙСЫ'],
+    [T.totals.win,'ВЫИГРЫШИ'],
+    [T.totals.err,'ОШИБКИ'],
+    [T.totals.maxRally,'МАКС. РОЗЫГРЫШ'],
+    [Math.round(T.totals.topSpeed)+' <small>км/ч</small>','МАКС. СКОРОСТЬ'],
+  ]);
+  $('btn-final-again').onclick=()=>{ sound.ui(); G.paused=false; startTournament(); };
+  $('btn-final-menu').onclick=()=>{ sound.ui(); G.tournament=null; setScreen('menu'); };
+  setScreen('final');
+}
+function updateDebug(dt){
+  const fx=G.fx, m=G.activeMatch;
+  if(m&&$('dbg-traj').checked){
+    fx.dbgTraj.visible=true;
     const traj=[];
     simulateFlight(m.ball.s.p,m.ball.s.v,m.ball.s.w,CONFIG.surface,{traj,every:1,maxT:2.2});
     const attr=fx.dbgTraj.geometry.attributes.position, n=Math.min(120,traj.length);
     for(let i=0;i<120;i++){ const p=traj[Math.min(i,n-1)]||m.ball.s.p; attr.setXYZ(i,p.x,p.y,p.z); }
     attr.needsUpdate=true;
-  }
+  } else fx.dbgTraj.visible=false;
   if(m){
+    fx.dbgSpin.visible=$('dbg-spin').checked;
+    fx.dbgReach.visible=fx.dbgHit.visible=$('dbg-hit').checked;
     const b=m.ball;
     const wl=b.s.w.length();
     if(wl>0.5){ fx.dbgSpin.position.copy(b.renderP); fx.dbgSpin.setDirection(_v1.copy(b.s.w).normalize()); fx.dbgSpin.setLength(clamp(wl/60,0.3,2.4),0.22,0.1); }
@@ -2716,6 +2834,40 @@ bounces  ${m2?m2.bounces:0}  faults ${m2?m2.faults:0}
 AI fsm   ${ai?ai.fsm:'—'}
 assist   ${CONFIG.ARCADE_ASSIST.toFixed(2)}
 surface  ${CONFIG.surface.name}`;
+  }
+}
+
+/* ── конфетти финала ── */
+function spawnConfetti(){
+  const c=G.confetti, cv=$('confetti');
+  if(!cv) return;
+  c.ctx=cv.getContext('2d');
+  cv.width=innerWidth; cv.height=innerHeight;
+  c.parts=[];
+  const colors=['#D7F542','#FFB020','#FF4F7B','#35D0FF','#F4FF7A','#FFE9A0'];
+  for(let i=0;i<220;i++){
+    c.parts.push({
+      x:rand(0,innerWidth), y:rand(-innerHeight,0),
+      vx:rand(-40,40), vy:rand(70,230),
+      w:rand(6,12), h:rand(8,16),
+      rot:rand(0,Math.PI*2), vr:rand(-4,4), sway:rand(0,Math.PI*2),
+      color:colors[Math.floor(Math.random()*colors.length)],
+    });
+  }
+  c.active=true;
+}
+function updateConfetti(dt){
+  const c=G.confetti;
+  if(!c.active||!c.ctx) return;
+  const x=c.ctx, W=innerWidth, H=innerHeight;
+  x.clearRect(0,0,W,H);
+  for(const p of c.parts){
+    p.sway+=dt*2.4;
+    p.x+=p.vx*dt+Math.sin(p.sway)*28*dt;
+    p.y+=p.vy*dt; p.rot+=p.vr*dt;
+    if(p.y>H+24){ p.y=-24; p.x=rand(0,W); }
+    x.save(); x.translate(p.x,p.y); x.rotate(p.rot);
+    x.fillStyle=p.color; x.fillRect(-p.w/2,-p.h/2,p.w,p.h); x.restore();
   }
 }
 
