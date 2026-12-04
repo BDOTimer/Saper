@@ -1274,7 +1274,7 @@ class Player {
     // подпись игрока
     this.labelCanvas=makeCanvas(256,56);
     this.labelTex=new THREE.CanvasTexture(this.labelCanvas); this.labelTex.colorSpace=THREE.SRGBColorSpace;
-    this.label=new THREE.Sprite(new THREE.SpriteMaterial({map:this.labelTex,transparent:true,depthWrite:false}));
+    this.label=new THREE.Sprite(new THREE.SpriteMaterial({map:this.labelTex,transparent:true,depthWrite:false,opacity:1}));
     this.label.scale.set(1.9,0.42,1); this.label.position.y=2.25; this.group.add(this.label);
     this.kitHex=kitColor; this.setLabel(name,'');
     this.group.rotation.y=side>0?0:Math.PI;
@@ -1326,7 +1326,7 @@ class Player {
     out.z+=-this.side*0.5; out.x+=0.3;
     return out;
   }
-  renderUpdate(dt,alpha,env){
+  renderUpdate(dt,alpha,env,labelOn=true){
     this.renderPos.lerpVectors(this.prevPos,this.pos,alpha);
     this.group.position.copy(this.renderPos);
     const sp=Math.hypot(this.vel.x,this.vel.z), spN=clamp(sp/CONFIG.player.speed,0,1);
@@ -1368,6 +1368,9 @@ class Player {
     if(env&&CONFIG.surface.marks&&spN>0.75&&this.slideCd<=0){
       this.slideCd=0.14; env.dustBurst(this.renderPos,2,0.4);
     }
+    const lm=this.label.material;
+    lm.opacity=lerp(lm.opacity,labelOn?1:0,dampK(6,dt));
+    this.label.visible=lm.opacity>0.01;
   }
 }
 
@@ -2242,8 +2245,9 @@ class Match {
   }
   renderUpdate(dt,alpha){
     const env=this.g.env;
-    this.p1.renderUpdate(dt,alpha,env);
-    this.p2.renderUpdate(dt,alpha,env);
+    const labelsOn=this.state!=='live';
+    this.p1.renderUpdate(dt,alpha,env,labelsOn);
+    this.p2.renderUpdate(dt,alpha,env,labelsOn);
     this.ball._alpha=alpha;
     this.ball.renderUpdate(dt,this.g.camera);
     if(this.demo) return;
