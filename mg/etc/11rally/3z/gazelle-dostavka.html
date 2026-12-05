@@ -1062,11 +1062,13 @@ function buildVillage(out,s0,s1){
     const roofC=rand()<0.5?[0.44,0.24,0.17]:[0.34,0.37,0.42];
     /* сруб */
     pushTpl(out,T_BOX,[px,gy+hh/2,pz],qh,[hw,hh,hd],wallC[0],wallC[1],wallC[2]);
-    /* двускатная крыша: конёк вдоль дороги */
+    /* двускатная крыша: конёк вдоль дороги. Скаты НЕ путать: ql
+       (+0.62, внутренний конец вверх) — на ЛЕВОМ скате (px-cx),
+       qr (-0.62) — на правом (px+cx), иначе крыша раскрыта «книжкой» */
     const ql=qh.clone().multiply(Q_ROOF_L),qr=qh.clone().multiply(Q_ROOF_R);
     const cx=1.5*Math.cos(h2),cz=-1.5*Math.sin(h2);
-    pushTpl(out,T_BOX,[px+cx,gy+hh+0.95,pz+cz],ql,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
-    pushTpl(out,T_BOX,[px-cx,gy+hh+0.95,pz-cz],qr,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
+    pushTpl(out,T_BOX,[px-cx,gy+hh+0.95,pz-cz],ql,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
+    pushTpl(out,T_BOX,[px+cx,gy+hh+0.95,pz+cz],qr,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
     pushTpl(out,T_BOX,[px,gy+hh+1.72,pz],qh,[0.7,0.15,hd+0.7],roofC[0],roofC[1],roofC[2]); // конёк
     const fx=-side*(hw/2+0.08),fc=Math.cos(h2),fs=Math.sin(h2);
     /* труба на скате крыши (локальная точка 0.9, крыша, -0.8) */
@@ -1710,11 +1712,13 @@ function updateEngine(){
   audio.o3.frequency.setTargetAtTime(f*0.5,t,0.08);
   audio.lp.frequency.setTargetAtTime(300+rpm*1900+th*400,t,0.1);
   audio.eng.gain.setTargetAtTime(0.055+rpm*0.075+th*0.05,t,0.1);   // громкость мотора — как была
-  /* шипение впуска ещё в 4 раза тише (просьба): база rpm*0.05 →
-     rpm*0.0125, надбавка при разгоне th*0.03 → th*0.0075.
+  /* шипение впуска ещё в 4 раза тише (просьба): база rpm*0.0125 →
+     rpm*0.0031, надбавка при разгоне th*0.0075 → th*0.0019.
      Тон мотора (осцилляторы + фильтр) не тронут */
-  audio.gn.gain.setTargetAtTime(rpm*0.0125+th*0.0075,t,0.1);
-  audio.gw.gain.setTargetAtTime(Math.min((sp/VMAX)*(sp/VMAX)*0.22,0.22),t,0.15);
+  audio.gn.gain.setTargetAtTime(rpm*0.0031+th*0.0019,t,0.1);
+  /* шум набегающего потока тоже вдвое тише (0.22 → 0.11): на скорости
+     именно он слышался как остаточное «шипение» мотора */
+  audio.gw.gain.setTargetAtTime(Math.min((sp/VMAX)*(sp/VMAX)*0.11,0.11),t,0.15);
 }
 function tone(f0,f1,dur,type,vol,delay=0){
   if(!audio.ctx)return;
