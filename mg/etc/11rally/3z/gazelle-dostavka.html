@@ -1,0 +1,1336 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Газель: доставка на время</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#7d97a8;
+  font-family:'Segoe UI',Roboto,Arial,sans-serif;-webkit-user-select:none;user-select:none;touch-action:none}
+canvas{display:block}
+
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;pointer-events:none;color:#eef4fa;z-index:5}
+.panel{position:absolute;background:rgba(13,20,28,.72);border:1px solid rgba(255,255,255,.14);
+  border-radius:12px;padding:10px 14px;backdrop-filter:blur(5px)}
+#pOrder{top:12px;left:12px;max-width:320px}
+#pOrder .t{font-size:11px;letter-spacing:.14em;color:#9fb4c8;text-transform:uppercase}
+#pOrder .v{font-size:15px;font-weight:600;margin-top:3px;line-height:1.25}
+#pTimer{top:12px;left:50%;transform:translateX(-50%);text-align:center;min-width:132px}
+#timerVal{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:.03em}
+#timerVal.warn{color:#ffb020}
+#timerVal.crit{color:#ff4d3d;animation:pulse .5s infinite alternate}
+@keyframes pulse{from{opacity:1}to{opacity:.4}}
+#pTimer .lbl{font-size:11px;color:#9fb4c8;margin-top:1px}
+#pMoney{top:12px;right:12px;text-align:right}
+#moneyVal{font-size:20px;font-weight:800;color:#ffd257}
+#doneVal{font-size:11px;color:#9fb4c8;margin-top:2px}
+
+/* спидометр */
+#speedo{bottom:14px;left:14px;width:138px;height:138px;border-radius:50%;padding:0;overflow:hidden}
+#gaugeRing{position:absolute;inset:0;border-radius:50%;
+  background:conic-gradient(from -120deg,#59c46f 0deg,#ffd257 130deg,#ff4d3d 215deg,rgba(30,40,50,.9) 240deg,rgba(30,40,50,.9) 360deg)}
+#gaugeIn{position:absolute;inset:15px;border-radius:50%;background:rgba(13,20,28,.93)}
+#needle{position:absolute;left:50%;top:50%;width:4px;height:50px;background:#ff5b45;border-radius:2px;
+  transform-origin:50% 100%;transform:translate(-50%,-100%) rotate(-120deg)}
+#speedNum{position:absolute;bottom:26px;width:100%;text-align:center;font-size:26px;font-weight:800;font-variant-numeric:tabular-nums}
+#speedUnit{position:absolute;bottom:10px;width:100%;text-align:center;font-size:10px;color:#9fb4c8;letter-spacing:.1em}
+
+/* груз */
+#pCargo{bottom:14px;right:14px;min-width:180px;text-align:right}
+#pCargo .t{font-size:11px;letter-spacing:.14em;color:#9fb4c8;text-transform:uppercase}
+#cargoState{font-weight:700;font-size:17px;margin-top:2px}
+#cargoState.ok{color:#59c46f}
+#cargoState.busy{color:#ffd257}
+#cargoState.info{color:#7fc7ff}
+#cargoHP{height:8px;background:rgba(255,255,255,.15);border-radius:4px;margin-top:7px;overflow:hidden}
+#cargoHPFill{height:100%;width:100%;background:#59c46f;border-radius:4px;transition:width .3s,background .3s}
+
+/* прогресс маршрута */
+#progWrap{bottom:16px;left:50%;transform:translateX(-50%);width:min(520px,56vw);padding:8px 14px}
+#progLbl{font-size:12px;color:#bcd0e2;display:flex;justify-content:space-between;gap:10px}
+#progLbl b{color:#ffd257}
+#progBar{position:relative;height:10px;background:rgba(255,255,255,.16);border-radius:5px;margin-top:7px}
+#progFill{position:absolute;top:0;left:0;bottom:0;width:0%;background:linear-gradient(90deg,#3fa9f5,#59c46f);border-radius:5px;transition:width .2s}
+#progDot{position:absolute;top:50%;left:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;
+  background:#ffd257;border:2px solid #0d141c;transition:left .2s}
+
+/* стрелка к цели */
+#arrow{position:absolute;bottom:92px;left:50%;margin-left:-32px;width:64px;height:64px}
+#arrowInner{width:100%;height:100%}
+#arrowTip{position:absolute;left:50%;top:4px;transform:translateX(-50%);width:0;height:0;
+  border-left:15px solid transparent;border-right:15px solid transparent;border-bottom:26px solid #ffd257;
+  filter:drop-shadow(0 2px 4px rgba(0,0,0,.5))}
+#arrowStem{position:absolute;left:50%;top:28px;transform:translateX(-50%);width:8px;height:28px;background:#ffd257;border-radius:2px}
+#arrowDist{position:absolute;top:100%;left:0;width:100%;text-align:center;font-size:12px;font-weight:700;color:#ffd257;
+  text-shadow:0 1px 3px rgba(0,0,0,.8);margin-top:2px}
+
+/* сообщения по центру */
+#msg{position:fixed;top:23%;left:50%;transform:translateX(-50%);text-align:center;z-index:8;pointer-events:none;
+  opacity:0;transition:opacity .3s;max-width:92vw}
+#msg.show{opacity:1}
+#msgMain{font-size:34px;font-weight:800;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.6)}
+#msgSub{font-size:17px;color:#ffe9a8;margin-top:6px;text-shadow:0 2px 10px rgba(0,0,0,.6)}
+
+/* красная вспышка при аварии */
+#flash{position:fixed;inset:0;z-index:7;pointer-events:none;opacity:0;
+  background:radial-gradient(ellipse at center,rgba(255,40,20,0) 35%,rgba(255,40,20,.55) 100%)}
+
+/* ---------- стартовый экран ---------- */
+#start{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(160deg,#16222f 0%,#0c141d 55%,#12202b 100%);color:#eef4fa}
+#startCard{max-width:560px;padding:34px 40px;background:rgba(16,26,38,.75);border:1px solid rgba(255,255,255,.12);
+  border-radius:18px;text-align:center;backdrop-filter:blur(6px)}
+#startCard h1{font-size:32px;letter-spacing:.02em}
+#startCard h1 span{color:#ffd257}
+#startCard .sub{margin-top:12px;font-size:14px;color:#b9c9d9;line-height:1.5}
+.ctr{display:grid;grid-template-columns:1fr 1fr;gap:8px 18px;margin:20px auto 0;max-width:400px;text-align:left}
+.ctr div{display:flex;align-items:center;gap:10px;font-size:13px;color:#d7e3ee}
+.ctr i{font-style:normal;color:#9fb4c8}
+kbd{background:#22303f;border:1px solid #3a4c5f;border-bottom-width:3px;border-radius:6px;padding:2px 9px;
+  font-family:inherit;font-weight:700;font-size:13px;min-width:34px;text-align:center;display:inline-block}
+#startCard .note{margin-top:16px;font-size:12px;color:#8fa3b6;line-height:1.55}
+#startBtn{margin-top:22px;background:#ffd257;color:#1a2430;font-size:19px;font-weight:800;border:none;border-radius:12px;
+  padding:14px 46px;cursor:pointer;box-shadow:0 6px 0 #b98f1f;font-family:inherit;letter-spacing:.04em}
+#startBtn:active{transform:translateY(4px);box-shadow:0 2px 0 #b98f1f}
+
+/* ---------- сенсорные кнопки ---------- */
+#touch{position:fixed;inset:0;z-index:6;display:none;pointer-events:none}
+#touch .tb{position:absolute;pointer-events:auto;width:80px;height:80px;border-radius:50%;
+  background:rgba(13,20,28,.5);border:2px solid rgba(255,255,255,.28);color:#fff;font-size:24px;font-weight:800;
+  display:flex;align-items:center;justify-content:center}
+#touch .tb.act{background:rgba(255,210,87,.45)}
+#touch .tb small{font-size:12px;letter-spacing:.06em}
+#btnL{left:16px;bottom:170px}
+#btnR{left:112px;bottom:170px}
+#btnBrake{right:112px;bottom:170px}
+#btnGas{right:16px;bottom:170px}
+@media (pointer:coarse){#touch{display:block}}
+@media (max-width:760px){
+  #pOrder .v{font-size:12px}
+  #msgMain{font-size:24px}
+  #msgSub{font-size:14px}
+  #progWrap{width:46vw}
+  #speedo{width:110px;height:110px}
+  #speedNum{font-size:20px;bottom:22px}
+  #needle{height:38px}
+}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- ======================= HUD ======================= -->
+<div id="hud">
+  <div class="panel" id="pOrder">
+    <div class="t">Заказ №<span id="orderNum">—</span></div>
+    <div class="v" id="objText">Нажмите «Начать смену»</div>
+  </div>
+  <div class="panel" id="pTimer">
+    <div id="timerVal">—</div>
+    <div class="lbl" id="timerLbl">нет груза</div>
+  </div>
+  <div class="panel" id="pMoney">
+    <div id="moneyVal">0 ₽</div>
+    <div id="doneVal">0 доставок</div>
+  </div>
+  <div class="panel" id="speedo">
+    <div id="gaugeRing"></div><div id="gaugeIn"></div>
+    <div id="needle"></div>
+    <div id="speedNum">0</div>
+    <div id="speedUnit">КМ/Ч</div>
+  </div>
+  <div class="panel" id="pCargo">
+    <div class="t">Груз</div>
+    <div id="cargoState">Пусто</div>
+    <div id="cargoHP"><div id="cargoHPFill"></div></div>
+  </div>
+  <div class="panel" id="progWrap">
+    <div id="progLbl"><b>А</b><span id="progHint">—</span><b>Б</b></div>
+    <div id="progBar"><div id="progFill"></div><div id="progDot"></div></div>
+  </div>
+  <div id="arrow">
+    <div id="arrowInner">
+      <div id="arrowTip"></div><div id="arrowStem"></div>
+    </div>
+    <div id="arrowDist"></div>
+  </div>
+</div>
+
+<!-- сенсорное управление -->
+<div id="touch">
+  <div class="tb" id="btnL">◄</div>
+  <div class="tb" id="btnR">►</div>
+  <div class="tb" id="btnBrake"><small>ТОРМ</small></div>
+  <div class="tb" id="btnGas"><small>ГАЗ</small></div>
+</div>
+
+<div id="msg"><div id="msgMain"></div><div id="msgSub"></div></div>
+<div id="flash"></div>
+
+<!-- ======================= СТАРТОВЫЙ ЭКРАН ======================= -->
+<div id="start">
+  <div id="startCard">
+    <h1>ГАЗЕЛЬ: <span>ДОСТАВКА НА ВРЕМЯ</span></h1>
+    <p class="sub">Аркадные грузоперевозки на малотоннажке с бортовым кузовом.
+      Подъезжай к зелёному кольцу — загрузка, затем доставь груз к оранжевому кольцу до истечения таймера.</p>
+    <div class="ctr">
+      <div><kbd>W</kbd><i>газ</i></div>
+      <div><kbd>S</kbd><i>тормоз / задний ход</i></div>
+      <div><kbd>A</kbd><i>руль влево</i></div>
+      <div><kbd>D</kbd><i>руль вправо</i></div>
+    </div>
+    <p class="note">Стрелки тоже работают, R — отменить заказ (−200 ₽). На телефоне — кнопки на экране.<br>
+      Разметка: 2–5 полос в твою сторону и 1–4 навстречу — количество меняется по ходу трассы.<br>
+      Выезд на встречную полосу за отбойник — авария. Столкновения бьют груз и съедают время.</p>
+    <button id="startBtn">НАЧАТЬ СМЕНУ</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   УТИЛИТЫ
+============================================================ */
+let _seed=(Math.random()*2**31)|0;
+function mulberry32(){
+  _seed|=0; _seed=(_seed+0x6D2B79F5)|0;
+  let t=Math.imul(_seed^_seed>>>15,1|_seed);
+  t=t+Math.imul(t^t>>>7,61|t)^t;
+  return ((t^t>>>14)>>>0)/4294967296;
+}
+const rand=mulberry32;                              // детерминированный ГПСЧ
+const rnd=(a,b)=>a+(b-a)*rand();                    // случайное число в диапазоне
+const rndi=(a,b)=>Math.floor(rnd(a,b+1));           // случайное целое
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const wrapAngle=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI;};
+function fmtTime(t){t=Math.max(0,Math.ceil(t));const m=Math.floor(t/60),s=t%60;return m+':'+String(s).padStart(2,'0');}
+function plural(n,one,few,many){const m10=n%10,m100=n%100;
+  if(m10===1&&m100!==11)return one;
+  if(m10>=2&&m10<=4&&(m100<12||m100>14))return few;
+  return many;}
+
+/* ============================================================
+   КОНСТАНТЫ МИРА
+============================================================ */
+const LANE_W=3.6;        // ширина полосы, м
+const MEDIAN_HALF=0.35;  // половина ширины разделительной полосы
+const SH_P=1.6;          // асфальтированная обочина со стороны игрока
+const SH_O=1.3;          // обочина встречной стороны
+const DIRT_P=3.0;        // грунтовая полоса до отбойника (игрок)
+const DIRT_O=2.6;        // грунтовая полоса (встречная)
+const CHUNK=180;         // длина чанка дороги, м
+const VMAX=33;           // максимальная скорость игрока, м/с (~119 км/ч)
+
+/* ============================================================
+   СЦЕНА / РЕНДЕР
+============================================================ */
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+const SKY=0xaecbdd;
+scene.background=new THREE.Color(SKY);
+scene.fog=new THREE.Fog(SKY,140,540);
+
+const camera=new THREE.PerspectiveCamera(56,innerWidth/innerHeight,0.5,760);
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+scene.add(new THREE.HemisphereLight(0xd8e8ff,0x647852,1.0));
+const sun=new THREE.DirectionalLight(0xfff1d6,0.85);
+sun.position.set(80,120,40);
+scene.add(sun);
+
+// земля-луг (плоскость следует за игроком)
+const ground=new THREE.Mesh(
+  new THREE.PlaneGeometry(1700,1700),
+  new THREE.MeshLambertMaterial({color:0x6f9c4f}));
+ground.rotation.x=-Math.PI/2;
+ground.position.y=-0.12;
+scene.add(ground);
+
+// общие материалы чанков (не освобождаются)
+const matRoad=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matMarkW=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matMarkY=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matSolid=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matTraffic=new THREE.MeshLambertMaterial({vertexColors:true});
+const shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.25,depthWrite:false});
+
+/* ============================================================
+   ПРОЦЕДУРНАЯ ДОРОГА: СПЛАЙН С НАКОПЛЕНИЕМ КУРСА
+   Опорные точки встраиваются каждые ds метров; кривизна меняется
+   линейно внутри «дуговых сегментов» (клотоида) — повороты
+   плавные длинные дуги, без ступенек. Между точками — Catmull-Rom.
+   Секции: случайное число полос (игрок 2–5, встречные 1–4, независимо).
+   Система координат: вперёд f=(sin h, cos h), «лево» l=(cos h, -sin h).
+   Сторона игрока — отрицательные поперечные смещения (справа на экране),
+   встречные полосы — положительные (слева на экране).
+============================================================ */
+class RoadPath{
+  constructor(){
+    this.ds=18;
+    this.pts=[];            // опорные точки {x,z,head}
+    this.head=0; this.x=0; this.z=0; this.s=0;
+    this.kCur=0; this.kTarget=0; this.segLen=0; this.segDone=0;
+    this.secs=[];           // секции полосности {s0,s1,lanesP,lanesO}
+    this.boundaries=[];     // границы секций (для плавного перехода ширины)
+    this.secLen=0; this.secDone=0;
+    this._newCurveSeg();
+    this._newSection();
+    this._pushPoint();
+  }
+  _newCurveSeg(){
+    // новая целевая кривизна: иногда прямой участок, иногда дуга R>=260 м
+    this.kTarget=(rand()<0.2)?0:rnd(-1/260,1/260);
+    this.segLen=rnd(150,340);
+    this.segDone=0;
+  }
+  _newSection(){
+    const lanesP=rndi(2,5), lanesO=rndi(1,4);
+    this.secs.push({s0:this.s,s1:Infinity,lanesP,lanesO});
+    if(this.secs.length>1)this.boundaries.push(this.s);
+    this.secLen=rnd(320,640);
+    this.secDone=0;
+  }
+  _pushPoint(){this.pts.push({x:this.x,z:this.z,head:this.head});}
+  ensure(sMax){
+    while(this.s<sMax){
+      if(this.segDone>=this.segLen){this.kCur=this.kTarget;this._newCurveSeg();}
+      if(this.secDone>=this.secLen){this.secs[this.secs.length-1].s1=this.s;this._newSection();}
+      // кривизна в середине шага (линейный переход внутри сегмента)
+      const u=clamp((this.segDone+this.ds*0.5)/this.segLen,0,1);
+      const kMid=this.kCur+(this.kTarget-this.kCur)*u;
+      this.head+=kMid*this.ds;                       // накопление курса/heading
+      this.x+=Math.sin(this.head)*this.ds;
+      this.z+=Math.cos(this.head)*this.ds;
+      this.s+=this.ds; this.segDone+=this.ds; this.secDone+=this.ds;
+      this._pushPoint();
+    }
+  }
+  // Catmull-Rom между опорными точками (равномерный параметр)
+  sample(s){
+    s=Math.max(s,0);
+    const ds=this.ds;
+    const i=Math.min(Math.floor(s/ds),this.pts.length-2);
+    const t=clamp((s-i*ds)/ds,0,1);
+    const p0=this.pts[Math.max(i-1,0)],p1=this.pts[i],
+          p2=this.pts[Math.min(i+1,this.pts.length-1)],
+          p3=this.pts[Math.min(i+2,this.pts.length-1)];
+    const t2=t*t,t3=t2*t;
+    return {
+      x:0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+      z:0.5*((2*p1.z)+(-p0.z+p2.z)*t+(2*p0.z-5*p1.z+4*p2.z-p3.z)*t2+(-p0.z+3*p1.z-3*p2.z+p3.z)*t3),
+      head:p1.head+(p2.head-p1.head)*t
+    };
+  }
+  // локальный базис дороги в точке s
+  frame(s){
+    const p=this.sample(s);
+    return {px:p.x,pz:p.z,head:p.head,
+      fx:Math.sin(p.head),fz:Math.cos(p.head),   // вперёд по дороге
+      lx:Math.cos(p.head),lz:-Math.sin(p.head)}; // «влево на экране» (+ к встречным)
+  }
+  sectionIndexAt(s){
+    const a=this.secs;
+    for(let i=a.length-1;i>=0;i--) if(s>=a[i].s0)return i;
+    return 0;
+  }
+  sectionAt(s){return this.secs[this.sectionIndexAt(s)];}
+  // полуширины проезжей части; у границ секций плавный переход ±25 м
+  widthsAt(s){
+    const i=this.sectionIndexAt(s);
+    const bPrev=i>0?this.secs[i].s0:null;
+    const bNext=i+1<this.secs.length?this.secs[i+1].s0:null;
+    let bp=null;
+    if(bPrev!==null&&s-bPrev<25)bp=bPrev;
+    if(bNext!==null&&bNext-s<25)bp=bNext;
+    const W=n=>({wP:MEDIAN_HALF+n*LANE_W+SH_P,wO:MEDIAN_HALF+n*LANE_W+SH_O});
+    if(bp!==null){
+      const u=0.5-0.5*Math.cos(Math.PI*(s-(bp-25))/50);
+      const A=this.secs[this.sectionIndexAt(bp-0.01)];
+      const B=this.secs[this.sectionIndexAt(bp+0.01)];
+      const a=W(A.lanesP),b2=W(B.lanesP);
+      const ao=W(A.lanesO),bo=W(B.lanesO);
+      return {wP:lerp(a.wP,b2.wP,u),wO:lerp(ao.wO,bo.wO,u)};
+    }
+    const sec=this.secs[i];
+    const r1=W(sec.lanesP),r2=W(sec.lanesO);
+    return {wP:r1.wP,wO:r2.wO};
+  }
+  nearBoundary(s,margin){
+    for(const b of this.boundaries) if(Math.abs(s-b)<margin)return true;
+    return false;
+  }
+}
+const path=new RoadPath();
+
+// центр полосы: сторона 'P' — игрока (отрицательные смещения), 'O' — встречная
+function laneCenter(side,idx){
+  const d=MEDIAN_HALF+LANE_W*(idx+0.5);
+  return side==='P'?-d:d;
+}
+// скорость потока: линейно по индексу полосы от разделителя к обочине
+function laneSpeed(side,idx,n){
+  const vmax=side==='P'?24.5:22, vmin=side==='P'?13.5:11;
+  return vmax-(vmax-vmin)*(n<=1?0:idx/(n-1));
+}
+
+/* ============================================================
+   ГЕОМЕТРИЧЕСКИЕ ХЕЛПЕРЫ (слияние низкополигональной геометрии)
+============================================================ */
+// шаблон: неиндексированная единичная геометрия для ручного слияния
+function tpl(geo){
+  const g=geo.toNonIndexed();
+  const t={pos:g.attributes.position.array,norm:g.attributes.normal.array,n:g.attributes.position.count};
+  geo.dispose(); g.dispose();
+  return t;
+}
+const T_BOX=tpl(new THREE.BoxGeometry(1,1,1));
+const T_CYL=tpl(new THREE.CylinderGeometry(1,1,1,8));
+const T_CONE=tpl(new THREE.ConeGeometry(1,1,8));
+const T_SPH=tpl(new THREE.SphereGeometry(1,8,5));
+
+const _m4=new THREE.Matrix4(),_q=new THREE.Quaternion(),_v3=new THREE.Vector3(),
+      _s3=new THREE.Vector3(),_nm=new THREE.Matrix3(),_pv=new THREE.Vector3(),_pn=new THREE.Vector3();
+const Q0=new THREE.Quaternion();                                    // тождественный поворот
+const Q_ROOF_L=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,0,0.62));
+const Q_ROOF_R=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,0,-0.62));
+const Q_WHEEL=new THREE.Quaternion().setFromEuler(new THREE.Euler(0,0,Math.PI/2)); // ось колеса вдоль X
+const UP_Y=new THREE.Vector3(0,1,0);
+
+// добавить трансформированный шаблон в буфер с цветом
+function pushTpl(out,t,pos,quat,scale,r,g,b){
+  _m4.compose(_v3.set(pos[0],pos[1],pos[2]),quat,_s3.set(scale[0],scale[1],scale[2]));
+  _nm.getNormalMatrix(_m4);
+  for(let i=0;i<t.n;i++){
+    _pv.fromArray(t.pos,i*3).applyMatrix4(_m4);
+    _pn.fromArray(t.norm,i*3).applyMatrix3(_nm).normalize();
+    out.pos.push(_pv.x,_pv.y,_pv.z);
+    out.norm.push(_pn.x,_pn.y,_pn.z);
+    out.col.push(r,g,b);
+  }
+}
+// горизонтальный четырёхугольник a-b-c-d (обход по контуру)
+function pushQuad(out,a,b,c,d,r,g,b2){
+  const v=[a,b,c,a,c,d];
+  for(const p of v){out.pos.push(p[0],p[1],p[2]);out.norm.push(0,1,0);out.col.push(r,g,b2);}
+}
+const mkOut=()=>({pos:[],norm:[],col:[]});
+// собрать меш из буфера; static=true — матрица не меняется
+function meshFrom(out,mat,frozen=true){
+  if(out.pos.length===0)return null;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(out.pos,3));
+  g.setAttribute('normal',new THREE.Float32BufferAttribute(out.norm,3));
+  g.setAttribute('color',new THREE.Float32BufferAttribute(out.col,3));
+  const m=new THREE.Mesh(g,mat);
+  m.matrixAutoUpdate=!frozen;
+  return m;
+}
+
+/* ============================================================
+   ЧАНКИ ДОРОГИ
+   Каждый чанк — полотно+обочины, разметка, медианный барьер,
+   отбойники, столбы, деревья. Старые чанки освобождаются.
+============================================================ */
+const chunks=new Map();     // ci -> [meshes]
+
+// рядом ли со станцией (у площадок разрывы отбойника и нет деревьев)
+function nearPad(s,margin){
+  for(const st of stations) if(Math.abs(s-st.s)<margin)return true;
+  return false;
+}
+
+function buildChunk(ci){
+  const s0=ci*CHUNK,s1=s0+CHUNK;
+  const road=mkOut(),markW=mkOut(),markY=mkOut(),solid=mkOut();
+
+  /* --- полотно и обочины лентой поперёк сплайна --- */
+  const step=12,n=Math.ceil(CHUNK/step);
+  let prev=null;
+  for(let k=0;k<=n;k++){
+    const s=Math.min(s0+k*step,s1);
+    const f=path.frame(s),w=path.widthsAt(s);
+    const j=rand()*0.02-0.01;                       // лёгкий шум оттенка
+    const rowL=[f.px+f.lx*w.wO,0,f.pz+f.lz*w.wO];
+    const rowR=[f.px-f.lx*w.wP,0,f.pz-f.lz*w.wP];
+    const shL=[f.px+f.lx*(w.wO+DIRT_O),0.004,f.pz+f.lz*(w.wO+DIRT_O)];
+    const shR=[f.px-f.lx*(w.wP+DIRT_P),0.004,f.pz-f.lz*(w.wP+DIRT_P)];
+    if(prev){
+      pushQuad(road,prev.L,prev.R,rowR,rowL,0.075+j*0.5,0.082+j*0.5,0.09+j*0.5);  // асфальт
+      pushQuad(road,prev.shL,prev.L,rowL,shL,0.21+j,0.16+j,0.1+j);                // грунт слева
+      pushQuad(road,prev.R,prev.shR,shR,rowR,0.21+j,0.16+j,0.1+j);                // грунт справа
+    }
+    prev={L:rowL,R:rowR,shL,shR};
+  }
+
+  /* --- разметка --- */
+  solidLine(markW,s0,s1,s=>{const w=path.widthsAt(s);return -(w.wP-0.30);},0.15,0.9,0.9,0.92); // кромка игрока
+  solidLine(markW,s0,s1,s=>{const w=path.widthsAt(s);return  (w.wO-0.30);},0.15,0.9,0.9,0.92); // кромка встречных
+  solidLine(markY,s0,s1,()=>-(MEDIAN_HALF+0.03),0.15,0.75,0.4,0.02); // двойная сплошная (жёлтая)
+  solidLine(markY,s0,s1,()=> (MEDIAN_HALF+0.03),0.15,0.75,0.4,0.02);
+  dashLines(markW,s0,s1);                                              // пунктир полос
+
+  buildRails(solid,s0,s1);   // отбойники по внешним краям
+  buildMedian(solid,s0,s1);  // разделительный барьер
+  buildPoles(solid,s0,s1,ci);// фонарные столбы
+  buildTrees(solid,s0,s1);   // деревья и кусты
+
+  const rec=[];
+  const list=[[road,matRoad],[markW,matMarkW],[markY,matMarkY],[solid,matSolid]];
+  for(const [o,mat] of list){
+    const m=meshFrom(o,mat,true);
+    if(m){scene.add(m);rec.push(m);}
+  }
+  return rec;
+}
+
+// сплошная линия: лента из квадов, смещение задаётся функцией
+function solidLine(out,s0,s1,offFn,wdt,cr,cg,cb){
+  const n=Math.ceil((s1-s0)/12);
+  for(let k=0;k<n;k++){
+    const a=s0+k*12,bEnd=Math.min(a+12,s1);
+    const fa=path.frame(a),fb=path.frame(bEnd);
+    lineQuad(out,fa,offFn(a),fb,offFn(bEnd),wdt,cr,cg,cb);
+  }
+}
+function lineQuad(out,fa,oa,fb,ob,wdt,cr,cg,cb){
+  const h=wdt/2,y=0.035;
+  const p=[
+    [fa.px+fa.lx*(oa-h),y,fa.pz+fa.lz*(oa-h)],
+    [fa.px+fa.lx*(oa+h),y,fa.pz+fa.lz*(oa+h)],
+    [fb.px+fb.lx*(ob+h),y,fb.pz+fb.lz*(ob+h)],
+    [fb.px+fb.lx*(ob-h),y,fb.pz+fb.lz*(ob-h)]];
+  pushQuad(out,p[0],p[1],p[2],p[3],cr,cg,cb);
+}
+// пунктир между полосами одной стороны (3 м линия / 5 м промежуток)
+function dashLines(out,s0,s1){
+  const per=8,dl=3;
+  let s=Math.ceil(s0/per)*per;
+  for(;s+dl<=s1;s+=per){
+    if(path.nearBoundary(s+dl/2,28))continue;   // у перехода полосности разметка исчезает
+    const sec=path.sectionAt(s);
+    const fa=path.frame(s),fb=path.frame(s+dl);
+    for(let i=1;i<sec.lanesP;i++) lineQuad(out,fa,-(MEDIAN_HALF+i*LANE_W),fb,-(MEDIAN_HALF+i*LANE_W),0.13,0.88,0.88,0.9);
+    for(let i=1;i<sec.lanesO;i++) lineQuad(out,fa, (MEDIAN_HALF+i*LANE_W),fb, (MEDIAN_HALF+i*LANE_W),0.13,0.88,0.88,0.9);
+  }
+}
+// отбойники по внешним краям (с разрывом у площадок станций)
+function buildRails(out,s0,s1){
+  for(let s=s0;s<s1;s+=4){
+    if(nearPad(s,30))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    _q.setFromAxisAngle(UP_Y,f.head);
+    for(const side of [1,-1]){
+      const off=side===1?w.wO+DIRT_O-0.4:-(w.wP+DIRT_P-0.4);
+      const px=f.px+f.lx*off,pz=f.pz+f.lz*off;
+      pushTpl(out,T_BOX,[px,0.62,pz],_q,[0.07,0.26,4.05],0.74,0.76,0.79);   // рельс
+      if(Math.round(s/4)%2===0)
+        pushTpl(out,T_BOX,[px,0.36,pz],_q,[0.13,0.72,0.13],0.42,0.44,0.47); // стойка
+    }
+  }
+}
+// низкий барьер на разделительной полосе
+function buildMedian(out,s0,s1){
+  for(let s=s0;s<s1;s+=4.5){
+    const f=path.frame(s);
+    _q.setFromAxisAngle(UP_Y,f.head);
+    pushTpl(out,T_BOX,[f.px,0.30,f.pz],_q,[0.44,0.6,4.5],0.77,0.79,0.82);
+  }
+}
+// фонарные столбы с кронштейном над дорогой
+function buildPoles(out,s0,s1,ci){
+  const spots=[s0+40,s0+130];
+  spots.forEach((sp,i)=>{
+    if(nearPad(sp,34))return;
+    const w=path.widthsAt(sp),f=path.frame(sp);
+    const side=(((ci*2+i)%2)===0)?1:-1;
+    const off=side===1?w.wO+DIRT_O+0.8:-(w.wP+DIRT_P+0.8);
+    _q.setFromAxisAngle(UP_Y,f.head);
+    pushTpl(out,T_CYL,[f.px+f.lx*off,2.9,f.pz+f.lz*off],_q,[0.09,5.8,0.09],0.5,0.52,0.55);
+    const armOff=off-side*1.35;
+    pushTpl(out,T_BOX,[f.px+f.lx*armOff,5.72,f.pz+f.lz*armOff],_q,[2.8,0.1,0.12],0.5,0.52,0.55);
+    const lampOff=off-side*2.55;
+    pushTpl(out,T_BOX,[f.px+f.lx*lampOff,5.62,f.pz+f.lz*lampOff],_q,[0.5,0.14,0.24],1,0.96,0.72);
+  });
+}
+// деревья и кусты (исключая зоны станций)
+function buildTrees(out,s0,s1){
+  const nT=rndi(7,12);
+  for(let i=0;i<nT;i++){
+    const s=rnd(s0,s1);
+    if(nearPad(s,52))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    const side=rand()<0.5?1:-1;
+    const off=side===1?w.wO+rnd(4.5,30):-(w.wP+rnd(4.5,30));
+    const px=f.px+f.lx*off,pz=f.pz+f.lz*off;
+    _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
+    const sc=rnd(0.8,1.5);
+    if(rand()<0.55){ // ель: конус на стволе
+      pushTpl(out,T_CYL,[px,0.6*sc,pz],_q,[0.16*sc,1.2*sc,0.16*sc],0.4,0.28,0.18);
+      pushTpl(out,T_CONE,[px,3.2*sc,pz],_q,[1.25*sc,4.0*sc,1.25*sc],0.23,0.45,0.25);
+    }else{           // лиственное: шар на стволе
+      pushTpl(out,T_CYL,[px,1.0*sc,pz],_q,[0.18*sc,2.0*sc,0.18*sc],0.44,0.31,0.2);
+      pushTpl(out,T_SPH,[px,2.6*sc,pz],_q,[1.7*sc,1.5*sc,1.7*sc],0.3,0.55,0.28);
+    }
+  }
+  for(let i=0;i<5;i++){
+    const s=rnd(s0,s1);
+    if(nearPad(s,52))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    const side=rand()<0.5?1:-1;
+    const off=side===1?w.wO+rnd(2.2,6):-(w.wP+rnd(2.2,6));
+    _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
+    const sc=rnd(0.5,1.0);
+    pushTpl(out,T_SPH,[f.px+f.lx*off,0.35*sc,f.pz+f.lz*off],_q,[0.8*sc,0.55*sc,0.8*sc],0.33,0.5,0.26);
+  }
+}
+
+/* --- менеджер чанков: держим окно [-240м .. +920м] вокруг игрока --- */
+function updateChunks(){
+  const ps=player.s;
+  path.ensure(ps+CHUNK*6);
+  const first=Math.max(0,Math.floor((ps-240)/CHUNK));
+  const last=Math.floor((ps+920)/CHUNK);
+  for(let ci=first;ci<=last;ci++)
+    if(!chunks.has(ci))chunks.set(ci,buildChunk(ci));
+  for(const [ci,rec] of [...chunks]){
+    if(ci<first||ci>last){
+      for(const m of rec){scene.remove(m);m.geometry.dispose();}
+      chunks.delete(ci);
+    }
+  }
+}
+// перестроить чанки возле станции (убрать деревья/отбойники под площадку)
+function rebuildChunksAround(s,rad){
+  for(const [ci,rec] of [...chunks]){
+    if(s+rad>ci*CHUNK&&s-rad<(ci+1)*CHUNK){
+      for(const m of rec){scene.remove(m);m.geometry.dispose();}
+      chunks.set(ci,buildChunk(ci));
+    }
+  }
+}
+
+/* ============================================================
+   МАШИНА ИГРОКА — низкополигональная «Газель» (бортовой кузов)
+   Нос модели направлен по ходу движения (+Z локально).
+============================================================ */
+function lam(c){return new THREE.MeshLambertMaterial({color:c});}
+
+const player={s:30,off:laneCenter('P',1),psi:0,speed:0,steer:0,wx:0,wz:0,collCd:0};
+let truck=null,cargoBoxes=[],wheelFL=null,wheelFR=null,allWheels=[];
+
+function buildTruck(){
+  const g=new THREE.Group();
+  g.rotation.order='YXZ';
+  const mCab=lam(0xe9ecee),mBed=lam(0x2e5da8),mDark=lam(0x24262a),mTire=lam(0x17181b),
+        mChr=lam(0x9aa2a8),mGlass=lam(0x27313c),
+        mHead=new THREE.MeshBasicMaterial({color:0xfff3bd}),
+        mTail=new THREE.MeshBasicMaterial({color:0xd23a28}),
+        mCar1=lam(0xb9894e),mCar2=lam(0xa5763f);
+  const B=(w,h,d,x,y,z,m,rx=0)=>{
+    const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+    b.position.set(x,y,z);b.rotation.x=rx;g.add(b);return b;
+  };
+  /* кабина */
+  B(2.05,1.5,1.8, 0,1.42,1.62, mCab);           // основной объём
+  B(1.86,0.6,0.08, 0,1.86,2.53, mGlass,-0.1);   // лобовое стекло
+  B(1.7,0.34,0.08, 0,0.98,2.55, mDark);         // решётка радиатора
+  B(2.14,0.44,0.24, 0,0.6,2.6,  mChr);          // бампер
+  B(0.36,0.18,0.08, -0.74,0.88,2.6, mHead);     // фары
+  B(0.36,0.18,0.08,  0.74,0.88,2.6, mHead);
+  B(0.06,0.4,0.62, -1.04,1.86,2.1, mGlass);     // боковые стёкла
+  B(0.06,0.4,0.62,  1.04,1.86,2.1, mGlass);
+  /* платформа и борта кузова */
+  B(2.2,0.18,3.7, 0,0.98,-0.75, mDark);         // настил
+  B(0.09,0.62,3.7, -1.08,1.4,-0.75, mBed);      // левый борт
+  B(0.09,0.62,3.7,  1.08,1.4,-0.75, mBed);      // правый борт
+  B(2.2,0.62,0.09, 0,1.4,-2.6,  mBed);          // задний борт
+  B(2.2,0.42,0.09, 0,1.28,1.05, mBed);          // передний борт за кабиной
+  B(0.3,0.16,0.06, -0.92,1.02,-2.66, mTail);    // фонари
+  B(0.3,0.16,0.06,  0.92,1.02,-2.66, mTail);
+  B(0.6,0.34,1.1, -0.83,0.55,0.3, mChr);        // бензобак
+  /* колёса: группа руления -> группа вращения -> цилиндр */
+  function wheel(x,z,wdt){
+    const steer=new THREE.Group();steer.position.set(x,0.42,z);
+    const spin=new THREE.Group();steer.add(spin);
+    const tire=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.42,wdt,10),mTire);
+    tire.rotation.z=Math.PI/2;spin.add(tire);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.2,0.2,wdt+0.02,8),mChr);
+    hub.rotation.z=Math.PI/2;spin.add(hub);
+    g.add(steer);allWheels.push(spin);
+    return steer;
+  }
+  wheelFL=wheel(-0.93,1.85,0.32);
+  wheelFR=wheel( 0.93,1.85,0.32);
+  wheel(-0.95,-1.7,0.62);                       // задняя спарка (упрощённо)
+  wheel( 0.95,-1.7,0.62);
+  /* груз в кузове — появляется при загрузке */
+  const cargo=new THREE.Group();
+  const spots=[[-0.52,0.15],[0.52,0.15],[-0.52,-1.05],[0.52,-1.05],[0,-0.45]];
+  spots.forEach((p,i)=>{
+    const b=new THREE.Mesh(new THREE.BoxGeometry(0.92,0.72,1.05),i%2?mCar1:mCar2);
+    b.position.set(p[0],1.43,p[1]-0.3);
+    b.scale.y=0.001;
+    cargo.add(b);cargoBoxes.push(b);
+  });
+  cargo.visible=false;
+  g.add(cargo);
+  g.userData={cargo};
+  /* «печать» тени под машиной */
+  const sh=new THREE.Mesh(new THREE.PlaneGeometry(2.8,6.2),
+    new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.28,depthWrite:false}));
+  sh.rotation.x=-Math.PI/2;sh.position.y=0.06;
+  g.add(sh);
+  truck=g;
+  scene.add(g);
+}
+
+/* ============================================================
+   ТРАФИК: пул машин, скорости по полосам, спавн/удаление
+============================================================ */
+const TRAFFIC_MAX=24;
+const pool=[],active=[];
+let spawnT=0.2;
+
+// слитая геометрия одной машины низкополигональной «легковушки»/фургона
+function buildTrafficMesh(kind,c){
+  const out=mkOut();
+  const glass=[0.16,0.2,0.25],tire=[0.1,0.1,0.12],
+        lightF=[0.95,0.92,0.75],lightR=[0.8,0.16,0.1];
+  let hw,hl;
+  if(kind==='sedan'){
+    hw=0.95;hl=2.15;
+    pushTpl(out,T_BOX,[0,0.62,0],Q0,[1.72,0.6,4.3],c[0],c[1],c[2]);
+    pushTpl(out,T_BOX,[0,1.16,-0.15],Q0,[1.56,0.5,2.1],glass[0],glass[1],glass[2]);
+    pushTpl(out,T_BOX,[0,1.45,-0.15],Q0,[1.5,0.1,1.7],c[0],c[1],c[2]);
+    for(const [x,z] of [[-0.82,1.4],[0.82,1.4],[-0.82,-1.4],[0.82,-1.4]])
+      pushTpl(out,T_CYL,[x,0.32,z],Q_WHEEL,[0.3,0.24,0.3],tire[0],tire[1],tire[2]);
+    for(const x of [-0.55,0.55]){
+      pushTpl(out,T_BOX,[x,0.66,2.17],Q0,[0.3,0.12,0.06],lightF[0],lightF[1],lightF[2]);
+      pushTpl(out,T_BOX,[x,0.66,-2.17],Q0,[0.3,0.12,0.06],lightR[0],lightR[1],lightR[2]);
+    }
+  }else{ // фургон
+    hw=1.05;hl=2.3;
+    pushTpl(out,T_BOX,[0,1.08,0],Q0,[1.98,1.5,4.6],c[0],c[1],c[2]);
+    pushTpl(out,T_BOX,[0,1.5,2.26],Q0,[1.8,0.5,0.08],glass[0],glass[1],glass[2]);
+    pushTpl(out,T_BOX,[0,0.55,2.32],Q0,[1.9,0.34,0.14],0.35,0.37,0.4);
+    for(const [x,z] of [[-0.85,1.55],[0.85,1.55],[-0.85,-1.55],[0.85,-1.55]])
+      pushTpl(out,T_CYL,[x,0.34,z],Q_WHEEL,[0.32,0.26,0.32],tire[0],tire[1],tire[2]);
+    for(const x of [-0.6,0.6]){
+      pushTpl(out,T_BOX,[x,0.7,2.33],Q0,[0.3,0.12,0.06],lightF[0],lightF[1],lightF[2]);
+      pushTpl(out,T_BOX,[x,0.7,-2.33],Q0,[0.3,0.12,0.06],lightR[0],lightR[1],lightR[2]);
+    }
+  }
+  const mesh=meshFrom(out,matTraffic,false);
+  const sh=new THREE.Mesh(new THREE.PlaneGeometry(hw*2.3,hl*2.05),shadowMat);
+  sh.rotation.x=-Math.PI/2;sh.position.y=0.055;
+  const gr=new THREE.Group();gr.add(mesh);gr.add(sh);
+  return {gr,hw,hl};
+}
+function initTraffic(){
+  const palette=[[0.84,0.85,0.86],[0.24,0.26,0.29],[0.5,0.18,0.16],
+                 [0.18,0.31,0.49],[0.8,0.63,0.22],[0.3,0.43,0.24],[0.56,0.37,0.2]];
+  for(let i=0;i<TRAFFIC_MAX;i++){
+    const kind=rand()<0.62?'sedan':'van';
+    const t=buildTrafficMesh(kind,palette[i%palette.length]);
+    t.gr.visible=false;
+    scene.add(t.gr);
+    pool.push({gr:t.gr,hw:t.hw,hl:t.hl,busy:false});
+  }
+}
+// спавн впереди игрока; не ближе 32 м к машине на той же полосе
+function trySpawn(){
+  const side=rand()<0.55?'P':'O';
+  const s=player.s+(side==='P'?rnd(330,780):rnd(430,900));
+  path.ensure(s+80);
+  const sec=path.sectionAt(s);
+  const nL=side==='P'?sec.lanesP:sec.lanesO;
+  const lane=rndi(0,nL-1);
+  for(const c of active)
+    if(c.side===side&&c.lane===lane&&Math.abs(c.s-s)<32)return;
+  const slot=pool.find(p=>!p.busy);
+  if(!slot)return;
+  slot.busy=true;slot.gr.visible=true;
+  const off=laneCenter(side,lane);
+  const f=path.frame(s);
+  const car={p:slot,side,lane,s,
+    v:laneSpeed(side,lane,nL)*rnd(0.92,1.08),
+    offCur:off,offTgt:off,
+    x:f.px+f.lx*off,z:f.pz+f.lz*off};
+  slot.gr.position.set(car.x,0,car.z);
+  slot.gr.rotation.y=f.head+(side==='O'?Math.PI:0);
+  active.push(car);
+}
+function updateTraffic(dt){
+  spawnT-=dt;
+  if(spawnT<=0){
+    spawnT=rnd(0.35,0.9);
+    if(active.length<TRAFFIC_MAX-4)trySpawn();
+  }
+  for(let i=active.length-1;i>=0;i--){
+    const c=active[i];
+    const dir=c.side==='P'?1:-1;
+    // не догонять переднюю машину своей полосы
+    let vv=c.v,best=null,bg=1e9;
+    for(const o of active)
+      if(o!==c&&o.side===c.side&&o.lane===c.lane){
+        const gap=(o.s-c.s)*dir;
+        if(gap>0&&gap<bg){bg=gap;best=o;}
+      }
+    if(best&&bg<15)vv=Math.min(vv,best.v*0.95);
+    c.s+=dir*vv*dt;
+    // полоса могла «сузиться» в новой секции — прижимаемся к разделителю
+    const sec=path.sectionAt(c.s);
+    const maxL=(c.side==='P'?sec.lanesP:sec.lanesO)-1;
+    if(c.lane>maxL)c.lane=maxL;
+    c.offTgt=laneCenter(c.side,c.lane);
+    const d=c.offTgt-c.offCur;
+    c.offCur+=clamp(d,-2.4*dt,2.4*dt);          // плавный переход у смены полосности
+    const f=path.frame(c.s);                     // позиция по сплайну + нормаль полосы
+    c.x=f.px+f.lx*c.offCur;
+    c.z=f.pz+f.lz*c.offCur;
+    c.p.gr.position.set(c.x,0,c.z);
+    c.p.gr.rotation.y=f.head+(c.side==='O'?Math.PI:0);  // нос по ходу движения
+    // удаление вне зоны видимости
+    const behind=c.side==='P'?c.s<player.s-70:c.s<player.s-45;
+    const far=c.s>player.s+950;
+    if(behind||far){
+      c.p.busy=false;c.p.gr.visible=false;
+      active.splice(i,1);
+    }
+  }
+}
+/* ============================================================
+   ТОЧНЫЕ КОЛЛАЙДЕРЫ: ориентированные боксы (OBB) + метод
+   разделяющих осей (SAT) в плоскости XZ.
+   Старый вариант раздувал машину в осевой AABB: на повороте
+   «бокс» вырастал почти вдвое и машины «бились» визуально далеко
+   друг от друга. SAT сравнивает прямоугольники по их реальным
+   повёрнутым габаритам — контакт ровно там, где видны кузова.
+============================================================ */
+const PLAYER_HW=1.12,PLAYER_HL=2.7;    // коллайдер «Газели» (полуширина/полудлина)
+const COLL_SKIN=0.12;                  // «кожа»: касание бамперами без penetrации не считается
+
+// точный тест пересечения двух повёрнутых прямоугольников (оси XZ)
+function obbOverlap(cx1,cz1,hw1,hl1,a1,cx2,cz2,hw2,hl2,a2){
+  const s1=Math.sin(a1),c1=Math.cos(a1),s2=Math.sin(a2),c2=Math.cos(a2);
+  const dx=cx2-cx1,dz=cz2-cz1;
+  // локальные оси бокса при курсе a: продольная (нос, +Z) -> (sin a, cos a),
+  // поперечная (+X) -> (cos a, -sin a). Проекция полугабаритов на ось A:
+  // hl*|u·A| + hw*|v·A|. Если по какой-то из 4 осей есть зазор — пересечения нет.
+  const sep=(ax,az)=>{
+    const e1=hl1*Math.abs(s1*ax+c1*az)+hw1*Math.abs(c1*ax-s1*az);
+    const e2=hl2*Math.abs(s2*ax+c2*az)+hw2*Math.abs(c2*ax-s2*az);
+    return Math.abs(dx*ax+dz*az)>e1+e2-COLL_SKIN;    // ось разделяет боксы
+  };
+  // все 4 оси перекрыты => боксы реально пересекаются
+  return !(sep(s1,c1)||sep(c1,-s1)||sep(s2,c2)||sep(c2,-s2));
+}
+// проверка столкновения игрока с машинами — точные OBB-коллайдеры
+function checkTrafficCollision(yaw){
+  if(player.collCd>0)return null;
+  for(const c of active){
+    if(Math.abs(c.s-player.s)>16)continue;   // грубый фильтр по дуге (дешево)
+    if(obbOverlap(player.wx,player.wz,PLAYER_HW,PLAYER_HL,yaw,
+                  c.x,c.z,c.p.hw,c.p.hl,c.p.gr.rotation.y))return c;
+  }
+  return null;
+}
+
+/* ============================================================
+   СТАНЦИИ ПОГРУЗКИ/РАЗГРУЗКИ
+   Площадка на обочине: карман-съезд с асфальта, бетонная плита,
+   пульсирующее кольцо-маркер, домик-склад, столб с вывеской.
+   Всё привязано к точке s и повёрнуто по курсу дороги.
+   При смене заказа геометрия/материалы корректно освобождаются.
+============================================================ */
+const stations=[];   // станции текущего заказа
+
+function clearStations(){
+  for(const st of stations){
+    scene.remove(st.group);
+    st.group.traverse(o=>{
+      if(o.isMesh){
+        if(o.geometry)o.geometry.dispose();
+        if(o.material&&o.material._own){
+          if(o.material.map)o.material.map.dispose();
+          o.material.dispose();
+        }
+      }
+    });
+  }
+  stations.length=0;
+}
+// вывеска с текстом (CanvasTexture, материал «свой» — освобождается)
+function makeSignMat(text,bg){
+  const cv=document.createElement('canvas');
+  cv.width=256;cv.height=64;
+  const cx=cv.getContext('2d');
+  cx.fillStyle=bg;cx.fillRect(0,0,256,64);
+  cx.strokeStyle='rgba(255,255,255,.85)';cx.lineWidth=4;cx.strokeRect(4,4,248,56);
+  cx.fillStyle='#ffffff';cx.font='bold 30px Arial';
+  cx.textAlign='center';cx.textBaseline='middle';
+  cx.fillText(text,128,34);
+  const tx=new THREE.CanvasTexture(cv);
+  tx.colorSpace=THREE.SRGBColorSpace;
+  const m=new THREE.MeshBasicMaterial({map:tx,side:THREE.DoubleSide});
+  m._own=true;
+  return m;
+}
+function buildStation(s,type){
+  path.ensure(s+140);
+  const f=path.frame(s),w=path.widthsAt(s);
+  const g=new THREE.Group();
+  g.position.set(f.px,0,f.pz);
+  g.rotation.y=f.head;                       // ориентация по курсу дороги
+  const out=mkOut();
+  const isLoad=type==='load';
+  const padCX=-(w.wP+7.2);                   // центр площадки на обочине (сторона игрока)
+  /* карман-съезд с асфальта и бетонная плита */
+  pushTpl(out,T_BOX,[padCX,0.045,0],Q0,[13.8,0.09,22],0.52,0.53,0.55);
+  pushTpl(out,T_BOX,[padCX,0.1,0],Q0,[11.6,0.1,17],0.6,0.61,0.63);
+  /* домик-склад: коробка + двускатная крыша + дверь + окна */
+  const hx=padCX-9.5,hz=rnd(-2.5,2.5);
+  const wallC=isLoad?[0.72,0.62,0.45]:[0.6,0.65,0.7];
+  const roofC=isLoad?[0.45,0.3,0.22]:[0.3,0.38,0.46];
+  pushTpl(out,T_BOX,[hx,1.7,hz],Q0,[6,3.4,5.4],wallC[0],wallC[1],wallC[2]);
+  pushTpl(out,T_BOX,[hx-1.5,4.15,hz],Q_ROOF_L,[3.4,0.16,5.9],roofC[0],roofC[1],roofC[2]);
+  pushTpl(out,T_BOX,[hx+1.5,4.15,hz],Q_ROOF_R,[3.4,0.16,5.9],roofC[0],roofC[1],roofC[2]);
+  pushTpl(out,T_BOX,[hx,5.05,hz],Q0,[0.7,0.14,5.9],roofC[0],roofC[1],roofC[2]);   // конёк
+  pushTpl(out,T_BOX,[hx+3.03,1.25,hz+1.2],Q0,[0.14,2.3,1.5],0.3,0.2,0.12);        // дверь
+  pushTpl(out,T_BOX,[hx+3.03,2.3,hz-1.2],Q0,[0.14,0.9,1.1],0.75,0.88,0.95);       // окно
+  pushTpl(out,T_BOX,[hx,2.3,hz+2.73],Q0,[1.1,0.9,0.14],0.75,0.88,0.95);           // окно торца
+  for(let i=0;i<3;i++)                                                            // ящики у склада
+    pushTpl(out,T_BOX,[hx+rnd(2.2,3.4),0.5,hz+rnd(-2,2)],Q0,
+      [rnd(0.7,1),rnd(0.7,1),rnd(0.7,1)],0.65,0.47,0.27);
+  /* столб с вывеской перед съездом */
+  pushTpl(out,T_CYL,[-(w.wP+1.2),1.5,-12.5],Q0,[0.09,3,0.09],0.45,0.47,0.5);
+  const mesh=meshFrom(out,matSolid,true);
+  g.add(mesh);
+  /* вывеска (отдельный меш с текстурой) */
+  const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.4,0.95),
+    makeSignMat(isLoad?'ПОГРУЗКА':'РАЗГРУЗКА',isLoad?'#1e8a4c':'#c96a12'));
+  sign.position.set(-(w.wP+1.35),2.6,-12.5);
+  sign.rotation.set(-0.06,Math.PI,0,'YXZ');   // вывеска обращена к приближающемуся игроку
+  g.add(sign);
+  /* пульсирующее кольцо-маркер */
+  const ringM=new THREE.MeshBasicMaterial({
+    color:new THREE.Color(isLoad?0x37cf6b:0xffa227),
+    transparent:true,opacity:0.85,side:THREE.DoubleSide});
+  ringM._own=true;
+  const ring=new THREE.Mesh(new THREE.RingGeometry(2.5,3.3,28),ringM);
+  ring.rotation.x=-Math.PI/2;
+  ring.position.set(padCX,0.17,0);
+  g.add(ring);
+  scene.add(g);
+  /* мировая точка центра площадки (для триггера и стрелки) */
+  const wx=f.px+f.lx*padCX,wz=f.pz+f.lz*padCX;
+  stations.push({s,type,group:g,ring,ringM,padCX,wx,wz,
+    fx:f.fx,fz:f.fz,lx:f.lx,lz:f.lz});
+}
+/* триггер: 2D-проверка в плоскости XZ (в локальном базисе станции) */
+function onPad(st){
+  const dx=player.wx-st.wx,dz=player.wz-st.wz;
+  const lz=dx*st.fx+dz*st.fz;    // вдоль дороги (относительно центра площадки)
+  const lx=dx*st.lx+dz*st.lz;    // поперёк
+  return Math.abs(lz)<9.5&&Math.abs(lx)<4.6;
+}
+
+/* ============================================================
+   ИГРОВОЙ ЦИКЛ ДОСТАВКИ
+   TO_LOAD -> LOADING -> TO_UNLOAD -> UNLOADING -> DONE -> новый заказ
+   Провал: время вышло / груз уничтожен. Авария: выезд на встречку.
+============================================================ */
+const game={state:'MENU',order:0,money:0,done:0,cargo:'empty',cargoHP:1,
+  timerT:0,timerMax:0,loadT:0,crashT:0,endT:0,aS:0,bS:0,stA:null,stB:null,hintT:0};
+
+function newOrder(){
+  clearStations();
+  game.order++;
+  game.aS=player.s+300+rnd(0,180);
+  game.bS=game.aS+480+rnd(0,420);
+  path.ensure(game.bS+420);
+  buildStation(game.aS,'load');
+  buildStation(game.bS,'unload');
+  rebuildChunksAround(game.aS,55);   // расчищаем чанки под площадки
+  rebuildChunksAround(game.bS,55);
+  game.timerMax=Math.round((45+(game.bS-game.aS)*0.055)/5)*5;   // 55–110 с
+  game.timerT=game.timerMax;
+  game.cargo='empty';game.cargoHP=1;
+  for(const b of cargoBoxes)b.scale.y=0.001;
+  if(truck)truck.userData.cargo.visible=false;
+  game.stA=stations[0];game.stB=stations[1];
+  game.state='TO_LOAD';
+  setMsg('Заказ №'+game.order,'Двигайся к зоне ПОГРУЗКИ — зелёное кольцо',3.5);
+}
+
+function fail(reason){
+  game.money=Math.max(0,game.money-200);
+  game.state='FAIL';game.endT=3;
+  player.speed=0;
+  setMsg('Заказ провален: '+reason,'Штраф −200 ₽, груз передадут другому водителю',3);
+}
+
+function triggerCrash(){
+  if(game.state!=='TO_LOAD'&&game.state!=='TO_UNLOAD')return;
+  const wasUnload=game.state==='TO_UNLOAD';
+  player.speed=0;
+  if(wasUnload){
+    game.timerT-=10;
+    game.cargoHP-=0.3;
+    if(game.cargoHP<=0){game.cargoHP=0;fail('Груз уничтожен в аварии');return;}
+  }
+  game.state='CRASH';game.crashT=2.2;
+  flash();
+  setMsg('АВАРИЯ! Выезд на встречную полосу',
+    wasUnload?'Ремонт: −10 секунд, груз повреждён':'Ремонт машины: пара секунд',2.4);
+}
+
+function updateGame(dt){
+  game.hintT-=dt;
+  switch(game.state){
+    case 'TO_LOAD':{
+      if(onPad(game.stA)){
+        if(player.speed<16){
+          game.state='LOADING';game.loadT=0;player.speed=0;
+          setMsg('Идёт загрузка…','Погрузка паллет в кузов',2.8);
+        }else if(game.hintT<=0){
+          game.hintT=2.5;
+          setMsg('Сбавь скорость!','Остановись на площадке погрузки',2);
+        }
+      }
+      break;}
+    case 'LOADING':{
+      game.loadT+=dt;
+      truck.userData.cargo.visible=true;
+      cargoBoxes.forEach((b,i)=>{b.scale.y=clamp(game.loadT*2.4-i*0.32,0.001,1);});
+      if(game.loadT>=2.6){
+        game.cargo='loaded';
+        game.state='TO_UNLOAD';
+        setMsg('Груз в кузове!','Доставь за '+fmtTime(game.timerT)+' — оранжевое кольцо',3);
+      }
+      break;}
+    case 'TO_UNLOAD':{
+      game.timerT-=dt;
+      if(onPad(game.stB)){
+        if(player.speed<16){
+          game.state='UNLOADING';game.loadT=0;player.speed=0;
+          setMsg('Идёт разгрузка…','Принимаем груз',2.6);
+        }else if(game.hintT<=0){
+          game.hintT=2.5;
+          setMsg('Сбавь скорость!','Остановись на площадке разгрузки',2);
+        }
+      }else if(game.timerT<=0){
+        fail('Время вышло');
+      }
+      break;}
+    case 'UNLOADING':{
+      game.loadT+=dt;
+      cargoBoxes.forEach((b,i)=>{b.scale.y=clamp(1-(game.loadT*2.4-i*0.32),0.001,1);});
+      if(game.loadT>=2.6){
+        cargoBoxes.forEach(b=>b.scale.y=0.001);
+        truck.userData.cargo.visible=false;
+        game.cargo='delivered';
+        const timeF=clamp(game.timerT/game.timerMax,0,1);
+        const sum=Math.round((350+(game.bS-game.aS)*0.45)*(0.55+0.45*timeF)*(0.45+0.55*game.cargoHP));
+        game.money+=sum;game.done++;
+        game.state='DONE';game.endT=3;
+        setMsg('Доставлено! +'+sum+' ₽',
+          'Целостность груза: '+Math.round(game.cargoHP*100)+'% · в запасе '+fmtTime(Math.max(0,game.timerT)),3);
+      }
+      break;}
+    case 'CRASH':{
+      game.crashT-=dt;
+      if(game.crashT<=0){
+        player.off=laneCenter('P',0);   // возвращаем на свою сторону
+        player.psi=0;player.steer=0;player.collCd=2;
+        game.state=game.cargo==='loaded'?'TO_UNLOAD':'TO_LOAD';
+      }
+      break;}
+    case 'DONE': case 'FAIL':{
+      game.endT-=dt;
+      if(game.endT<=0)newOrder();
+      break;}
+  }
+}
+
+/* ============================================================
+   УПРАВЛЕНИЕ: клавиатура + тач-кнопки
+============================================================ */
+let started=false,msgTimer=null;
+const keys={};
+const keyMap={KeyW:'w',ArrowUp:'w',KeyS:'s',ArrowDown:'s',
+              KeyA:'a',ArrowLeft:'a',KeyD:'d',ArrowRight:'d'};
+addEventListener('keydown',e=>{
+  const k=keyMap[e.code];
+  if(k){keys[k]=true;e.preventDefault();}
+  if(!started&&(e.code==='Enter'||e.code==='Space'))startGame();
+  if(e.code==='KeyR'&&started&&(game.state==='TO_LOAD'||game.state==='TO_UNLOAD'))
+    fail('Заказ отменён водителем');
+});
+addEventListener('keyup',e=>{
+  const k=keyMap[e.code];
+  if(k){keys[k]=false;e.preventDefault();}
+});
+for(const [id,k] of [['btnL','a'],['btnR','d'],['btnGas','w'],['btnBrake','s']]){
+  const elB=document.getElementById(id);
+  const on=e=>{e.preventDefault();keys[k]=true;elB.classList.add('act');};
+  const off=e=>{e.preventDefault();keys[k]=false;elB.classList.remove('act');};
+  elB.addEventListener('pointerdown',on);
+  elB.addEventListener('pointerup',off);
+  elB.addEventListener('pointercancel',off);
+  elB.addEventListener('pointerleave',off);
+}
+
+/* ============================================================
+   ФИЗИКА ИГРОКА (упрощённая аркадная)
+   gas/тормоз с инерцией и трением; руль плавный; у машины свой
+   курс psi (относительно дороги), позиция интегрируется по курсу;
+   на малой скорости руль слабее; крен корпуса при рулении.
+============================================================ */
+function updatePlayer(dt){
+  const p=player;
+  const driving=game.state==='TO_LOAD'||game.state==='TO_UNLOAD';
+  if(driving){
+    /* газ / тормоз с инерцией */
+    if(keys.w){
+      p.speed+=7.5*dt*(1-0.55*Math.max(p.speed,0)/VMAX);
+    }else if(keys.s){
+      if(p.speed>0.4)p.speed-=12.5*dt;
+      else p.speed=Math.max(p.speed-3.5*dt,-4.5);   // задний ход
+    }else{
+      const d=(0.18*Math.abs(p.speed)+0.7)*dt;      // трение качения
+      p.speed-=Math.sign(p.speed)*Math.min(d,Math.abs(p.speed));
+    }
+    /* грунт/обочина тормозят (у бетонных карманов станций — асфальт) */
+    const w0=path.widthsAt(p.s);
+    const onGrass=p.off<-(w0.wP+0.45)&&!nearPad(p.s,30);
+    if(onGrass){
+      p.speed-=(0.9*Math.abs(p.speed)+2.2)*dt*Math.sign(p.speed||1);
+      p.speed=clamp(p.speed,-3,12);
+    }
+    p.speed=clamp(p.speed,-4.5,VMAX);
+    /* руль: плавный угол, эффективность зависит от скорости */
+    const st=(keys.a?1:0)-(keys.d?1:0);
+    p.steer+=clamp(st-p.steer,-3.2*dt,3.2*dt);
+    const g=clamp(Math.abs(p.speed)/9,0,1)*(1.12-0.5*Math.abs(p.speed)/VMAX);
+    const rev=p.speed<-0.2?-1:1;
+    p.psi+=p.steer*1.55*g*rev*dt;      // изменение курса
+    p.psi-=p.psi*0.55*dt;              // лёгкое самовыравнивание
+    p.psi=clamp(p.psi,-1.15,1.15);
+    /* интегрирование позиции по курсу */
+    p.s=Math.max(3,p.s+Math.cos(p.psi)*p.speed*dt);
+    p.off+=Math.sin(p.psi)*p.speed*dt;
+    /* отбойник со стороны обочины (у станций разрыв) */
+    const ww=path.widthsAt(p.s);
+    if(p.off<-(ww.wP+DIRT_P-0.55)&&!nearPad(p.s,26)){
+      p.off=-(ww.wP+DIRT_P-0.55);
+      p.psi*=-0.35;p.speed*=0.8;
+    }
+    /* выезд за разделительный барьер = авария */
+    if(p.off>0.32)triggerCrash();
+  }else{
+    p.speed=0;
+  }
+  p.collCd-=dt;
+  path.ensure(p.s+980);
+  /* мировая позиция и курс — ДО проверки столкновений:
+     хитбокс строится по координатам этого кадра, а не по прошлым */
+  const f=path.frame(p.s);
+  p.wx=f.px+f.lx*p.off;
+  p.wz=f.pz+f.lz*p.off;
+  const yaw=f.head+p.psi;            // нос по курсу
+  /* столкновения с трафиком (точные OBB-коллайдеры) */
+  if(game.state==='TO_LOAD'||game.state==='TO_UNLOAD'){
+    const hit=checkTrafficCollision(yaw);
+    if(hit){
+      p.collCd=1.0;
+      p.speed*=0.35;
+      const dOff=p.off-hit.offCur;
+      p.off-=Math.sign(dOff||1)*0.5;   // отталкивание
+      p.psi-=Math.sign(dOff||1)*0.1;
+      hit.v*=0.55;
+      if(game.state==='TO_UNLOAD'){
+        game.timerT-=4;game.cargoHP-=0.12;
+        flash();
+        setMsg('Столкновение! −4 секунды','Груз повреждён: '+Math.round(game.cargoHP*100)+'%',1.8);
+        if(game.cargoHP<=0){game.cargoHP=0;fail('Груз разбит в ДТП');}
+      }else{
+        flash();
+        setMsg('Столкновение!','Будь аккуратнее на дороге',1.6);
+      }
+    }
+  }
+  /* ориентация модели */
+  truck.position.set(p.wx,0,p.wz);
+  truck.rotation.y=yaw;
+  const onGrass=p.off<-(path.widthsAt(p.s).wP+0.45)&&!nearPad(p.s,30)&&Math.abs(p.speed)>1;
+  truck.rotation.z=(-p.steer*0.35-p.psi)*0.09+(onGrass?rnd(-0.02,0.02):0); // крен
+  truck.rotation.x=clamp((keys.w&&driving?-0.012:0)+(keys.s&&p.speed>1?0.02:0),-0.03,0.03);
+  const spin=p.speed*dt/0.42;
+  for(const wg of allWheels)wg.rotation.x+=spin;
+  wheelFL.rotation.y=wheelFR.rotation.y=p.steer*0.45;
+}
+
+/* ============================================================
+   КАМЕРА: вид сверху-сзади, плавное слежение за курсом дороги
+============================================================ */
+let camHead=0,camInit=false;
+const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();
+function updateCamera(dt){
+  const f=path.frame(player.s);
+  camHead+=wrapAngle(f.head-camHead)*(1-Math.exp(-3.2*dt));
+  const fx=Math.sin(camHead),fz=Math.cos(camHead);
+  const dx=player.wx-fx*8.5,dz=player.wz-fz*8.5;
+  const lx=player.wx+fx*11.5,lz=player.wz+fz*11.5;
+  if(!camInit){camPos.set(dx,13.6,dz);camLook.set(lx,0,lz);camInit=true;}
+  const k=1-Math.exp(-6*dt);
+  camPos.x+=(dx-camPos.x)*k;camPos.y+=(13.6-camPos.y)*k;camPos.z+=(dz-camPos.z)*k;
+  camLook.x+=(lx-camLook.x)*k;camLook.z+=(lz-camLook.z)*k;
+  camera.position.copy(camPos);
+  camera.lookAt(camLook);
+}
+
+/* ============================================================
+   HUD
+============================================================ */
+const $=id=>document.getElementById(id);
+const el={speed:$('speedNum'),needle:$('needle'),timer:$('timerVal'),timerLbl:$('timerLbl'),
+  cargo:$('cargoState'),hp:$('cargoHPFill'),money:$('moneyVal'),done:$('doneVal'),
+  obj:$('objText'),order:$('orderNum'),fill:$('progFill'),dot:$('progDot'),hint:$('progHint'),
+  arrowIn:$('arrowInner'),arrowDist:$('arrowDist'),msg:$('msg'),msgMain:$('msgMain'),
+  msgSub:$('msgSub'),flash:$('flash')};
+
+function setMsg(main,sub,dur){
+  el.msgMain.textContent=main;
+  el.msgSub.textContent=sub||'';
+  el.msg.classList.add('show');
+  clearTimeout(msgTimer);
+  msgTimer=setTimeout(()=>el.msg.classList.remove('show'),dur*1000);
+}
+function flash(){
+  el.flash.style.transition='none';
+  el.flash.style.opacity='0.8';
+  requestAnimationFrame(()=>{
+    el.flash.style.transition='opacity .6s';
+    el.flash.style.opacity='0';
+  });
+}
+function updateHUD(){
+  const p=player,kmh=Math.round(Math.abs(p.speed)*3.6);
+  el.speed.textContent=kmh;
+  el.needle.style.transform='translate(-50%,-100%) rotate('+(-120+240*Math.abs(p.speed)/VMAX)+'deg)';
+  /* таймер */
+  if(game.state==='TO_UNLOAD'){
+    el.timer.textContent=fmtTime(game.timerT);
+    el.timerLbl.textContent='до разгрузки';
+    el.timer.className=game.timerT<10?'crit':(game.timerT<20?'warn':'');
+  }else if(game.state==='LOADING'||game.state==='UNLOADING'){
+    el.timer.textContent=fmtTime(game.timerMax);
+    el.timerLbl.textContent='подготовка…';
+    el.timer.className='';
+  }else{
+    el.timer.textContent='—';
+    el.timerLbl.textContent='нет груза';
+    el.timer.className='';
+  }
+  /* статус груза */
+  const names={empty:'Пусто',loading:'Загрузка…',loaded:'В кузове',
+               unloading:'Разгрузка…',delivered:'Доставлен'};
+  const key=game.state==='LOADING'?'loading':
+            game.state==='UNLOADING'?'unloading':
+            game.state==='DONE'?'delivered':game.cargo;
+  el.cargo.textContent=names[key];
+  el.cargo.className=key==='loaded'?'ok':key==='delivered'?'info':key==='empty'?'':'busy';
+  el.hp.style.width=(game.cargoHP*100)+'%';
+  el.hp.style.background=game.cargoHP<0.4?'#ff4d3d':game.cargoHP<0.7?'#ffb020':'#59c46f';
+  el.money.textContent=game.money+' ₽';
+  el.done.textContent=game.done+' '+plural(game.done,'доставка','доставки','доставок');
+  el.order.textContent=game.order||'—';
+  /* цель, прогресс и стрелка */
+  const st=(game.state==='TO_UNLOAD'||game.state==='UNLOADING')?game.stB:game.stA;
+  if(st){
+    const behind=st.s<player.s-20;                       // зона осталась позади
+    const dist=Math.abs(st.s-player.s);
+    const tName=game.state==='TO_UNLOAD'?'зона разгрузки':'зона погрузки';
+    el.obj.textContent=behind
+      ?'Ты проехал '+tName+'! Дай задний ход (S) или нажми R — новый заказ'
+      :'Цель: '+tName+' — '+Math.round(dist)+' м'+(dist<60&&player.speed>=16?' — сбавь скорость!':'');
+    const pr=clamp((player.s-game.aS)/(game.bS-game.aS),0,1);
+    el.fill.style.width=(pr*100)+'%';
+    el.dot.style.left=(pr*100)+'%';
+    el.hint.textContent='маршрут '+Math.round(game.bS-game.aS)+' м';
+    /* стрелка: угол к цели в базисе дороги */
+    const dx=st.wx-player.wx,dz=st.wz-player.wz;
+    const f=path.frame(player.s);
+    const a=dx*f.fx+dz*f.fz,b=dx*f.lx+dz*f.lz;
+    el.arrowIn.style.transform='rotate('+(-Math.atan2(b,a))+'rad)';
+    el.arrowDist.textContent=Math.round(Math.hypot(dx,dz))+' м';
+  }
+}
+
+/* ============================================================
+   ГЛАВНЫЙ ЦИКЛ (requestAnimationFrame + delta time)
+============================================================ */
+const clock=new THREE.Clock();
+function tick(){
+  requestAnimationFrame(tick);
+  const dt=Math.min(clock.getDelta(),0.05);
+  const t=clock.elapsedTime;
+  updateGame(dt);
+  updateTraffic(dt);   // трафик двигаем до игрока: коллизии по актуальным позициям
+  updatePlayer(dt);
+  updateChunks();
+  for(const st of stations){                    // пульс колец-маркеров
+    st.ring.scale.setScalar(1+0.1*Math.sin(t*4.2));
+    st.ringM.opacity=0.6+0.3*Math.sin(t*4.2+1);
+  }
+  updateCamera(dt);
+  updateHUD();
+  ground.position.set(Math.round(player.wx/80)*80,-0.12,Math.round(player.wz/80)*80);
+  renderer.render(scene,camera);
+}
+function startGame(){
+  if(started)return;
+  started=true;
+  $('start').style.display='none';
+  newOrder();
+}
+$('startBtn').addEventListener('click',startGame);
+
+/* ============================================================
+   ИНИЦИАЛИЗАЦИЯ
+============================================================ */
+initTraffic();
+buildTruck();
+path.ensure(1100);
+updateChunks();
+for(let i=0;i<8;i++)trySpawn();   // оживляем фон за стартовым экраном
+updatePlayer(0);
+updateCamera(0.016);
+tick();
+
+/* отладочные хуки (не влияют на игру) */
+window.__g={game,player,path,stations,active,scene,
+  start:()=>startGame(),
+  tp:(s,off)=>{player.s=s;if(off!==undefined)player.off=off;},
+  key:(k,v)=>{keys[k]=v!==undefined?v:true;}};
+</script>
+</body>
+</html>
