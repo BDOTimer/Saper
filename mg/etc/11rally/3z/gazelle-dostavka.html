@@ -1098,7 +1098,7 @@ function rebuildChunksAround(s,rad){
 function lam(c){return new THREE.MeshLambertMaterial({color:c});}
 
 const player={s:30,off:laneCenter('P',1),psi:0,speed:0,steer:0,wx:0,wz:0,collCd:0};
-let truck=null,cargoBoxes=[],wheelFL=null,wheelFR=null,allWheels=[];
+let truck=null,cargoBoxes=[],brakeLights=[],wheelFL=null,wheelFR=null,allWheels=[];
 
 function buildTruck(){
   const g=new THREE.Group();
@@ -1127,8 +1127,20 @@ function buildTruck(){
   B(0.09,0.62,3.7,  1.08,1.4,-0.75, mBed);      // правый борт
   B(2.2,0.62,0.09, 0,1.4,-2.6,  mBed);          // задний борт
   B(2.2,0.42,0.09, 0,1.28,1.05, mBed);          // передний борт за кабиной
-  B(0.3,0.16,0.06, -0.92,1.02,-2.66, mTail);    // фонари
+  B(0.3,0.16,0.06, -0.92,1.02,-2.66, mTail);    // фонари (габариты)
   B(0.3,0.16,0.06,  0.92,1.02,-2.66, mTail);
+  /* стоп-сигналы: яркая накладка поверх габарита + красный ореол.
+   По умолчанию погашены, зажигаются при торможении (updatePlayer) */
+  const mBrake=new THREE.MeshBasicMaterial({color:0xff2412}),
+        mBrakeGlow=new THREE.MeshBasicMaterial({color:0xff3a26,transparent:true,
+          opacity:0.38,depthWrite:false});
+  for(const x of [-0.92,0.92]){
+    const stB=B(0.36,0.22,0.05, x,1.02,-2.685, mBrake);
+    stB.visible=false;brakeLights.push(stB);
+    const gl=new THREE.Mesh(new THREE.PlaneGeometry(0.9,0.55),mBrakeGlow);
+    gl.position.set(x,1.02,-2.72);gl.rotation.y=Math.PI; // ореол смотрит назад
+    gl.visible=false;g.add(gl);brakeLights.push(gl);
+  }
   B(0.6,0.34,1.1, -0.83,0.55,0.3, mChr);        // бензобак
   /* колёса: группа руления -> группа вращения -> цилиндр */
   function wheel(x,z,wdt){
@@ -1145,12 +1157,16 @@ function buildTruck(){
   wheelFR=wheel( 0.93,1.85,0.32);
   wheel(-0.95,-1.7,0.62);                       // задняя спарка (упрощённо)
   wheel( 0.95,-1.7,0.62);
-  /* груз в кузове — появляется при загрузке */
+  /* груз в кузове — появляется при загрузке.
+   Четыре паллеты в два ряда по краям платформы, пятая — ВТОРЫМ ЯРУСОМ:
+   ставится сверху по центру, а не между нижними кубами.
+   Настил сверху на y=1.07, куб 0.72: нижний ряд центр 1.07+0.36=1.43,
+   верхний куб — ровно на верхней грани нижних: 1.43+0.72=2.15 */
   const cargo=new THREE.Group();
   const spots=[[-0.52,0.15],[0.52,0.15],[-0.52,-1.05],[0.52,-1.05],[0,-0.45]];
   spots.forEach((p,i)=>{
     const b=new THREE.Mesh(new THREE.BoxGeometry(0.92,0.72,1.05),i%2?mCar1:mCar2);
-    b.position.set(p[0],1.43,p[1]-0.3);
+    b.position.set(p[0],i===4?2.15:1.43,p[1]-0.3);
     b.scale.y=0.001;
     cargo.add(b);cargoBoxes.push(b);
   });
@@ -1428,12 +1444,16 @@ function onPad(st){
 const game={state:'MENU',order:0,money:0,done:0,cargo:'empty',cargoHP:1,
   timerT:0,timerMax:0,loadT:0,crashT:0,endT:0,aS:0,bS:0,stA:null,stB:null,hintT:0};
 
-function newOrder(){
+function newOrder(chain){
   const olds=stations.map(st=>st.s);
   clearStations();
   for(const os of olds)rebuildChunksAround(os,55);  // вернуть рельеф там, где были площадки
   game.order++;
-  game.aS=player.s+300+rnd(0,180);
+  /* После успешной доставки новый груз грузят ПРЯМО НА МЕСТЕ: площадка
+     погрузки возникает вокруг машины, и она остаётся стоять в той же
+     позиции, в какой остановилась перед разгрузкой. После провала —
+     как раньше: до зелёной зоны погрузки нужно доехать. */
+  game.aS=chain?player.s:player.s+300+rnd(0,180);
   game.bS=game.aS+480+rnd(0,420);
   path.ensure(game.bS+420);
   buildStation(game.aS,'load');
@@ -1447,7 +1467,9 @@ function newOrder(){
   if(truck)truck.userData.cargo.visible=false;
   game.stA=stations[0];game.stB=stations[1];
   game.state='TO_LOAD';
-  setMsg('Заказ №'+game.order,'Двигайся к зоне ПОГРУЗКИ — зелёное кольцо',3.5);
+  setMsg('Заказ №'+game.order,chain
+    ?'Новый груз погрузят прямо здесь — машина остаётся на месте'
+    :'Двигайся к зоне ПОГРУЗКИ — зелёное кольцо',3.5);
 }
 
 function fail(reason){
@@ -1540,7 +1562,7 @@ function updateGame(dt){
       break;}
     case 'DONE': case 'FAIL':{
       game.endT-=dt;
-      if(game.endT<=0)newOrder();
+      if(game.endT<=0)newOrder(game.state==='DONE'); // после доставки — погрузка на месте
       break;}
   }
 }
@@ -1784,6 +1806,9 @@ function updatePlayer(dt){
   const spin=p.speed*dt/0.42;
   for(const wg of allWheels)wg.rotation.x+=spin;
   wheelFL.rotation.y=wheelFR.rotation.y=p.steer*0.45;
+  /* стоп-сигналы: горят, пока удерживается тормоз (S / кнопка «тормоз») */
+  const braking=driving&&!!keys.s;
+  for(const bl of brakeLights)bl.visible=braking;
 }
 
 /* ============================================================
