@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Дальнобойщик — прототип</title>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; background:#87b6e0; font-family: system-ui, sans-serif; }
+  #hud { position:fixed; top:12px; left:12px; color:#fff; text-shadow:0 1px 3px #000; font-size:15px; line-height:1.5; }
+  #hud .bar { width:220px; height:14px; background:rgba(0,0,0,.35); border-radius:7px; overflow:hidden; margin-top:4px; }
+  #hud .bar > i { display:block; height:100%; width:100%; background:#3ddc84; transition:width .1s linear; }
+  #hud .bar.warn > i { background:#ffb020; }
+  #hud .bar.crit > i { background:#ff3b3b; }
+  #center { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%); color:#fff;
+    font-size:26px; font-weight:700; text-shadow:0 2px 6px #000; text-align:center; pointer-events:none; }
+  #hit { position:fixed; inset:0; pointer-events:none; background:rgba(255,0,0,0); transition:background .15s; }
+</style>
+</head>
+<body>
+<div id="hud">
+  <div>Скорость: <b id="speed">0</b> км/ч</div>
+  <div>Груз: <b id="cargo">пусто</b></div>
+  <div>До цели: <b id="dist">—</b> м</div>
+  <div>Время: <b id="time">—</b></div>
+  <div class="bar" id="timeBar"><i id="timeFill"></i></div>
+</div>
+<div id="center">W/S — газ/тормоз, A/D — руль<br><small>Доезжай до зелёной зоны</small></div>
+<div id="hit"></div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+// ============================ СЦЕНА ============================
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87b6e0);
+scene.fog = new THREE.Fog(0x87b6e0, 120, 260);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 500);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.0));
+const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+sun.position.set(30, 60, 20);
+scene.add(sun);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ============================ КРИВАЯ ДОРОГИ ============================
+const SEG_LEN = 12;
+const LANE_W  = 4;
+const TOTAL_SEGMENTS = 600;
+
+const roadPoints = [];
+const roadState = {
+  x: 0, z: 0,
+  heading: 0,
+  targetHeading: 0,
+  headingTimer: 0,
+  playerLanes: 3,
+  oncomingLanes: 3,
+  lanesTimer: 0,
+};
+
+function randLanes(min, max) { return min + Math.floor(Math.random()*(max-min+1)); }
+
+function generateNextSegment() {
+  roadState.headingTimer -= 0.2;
+  if (roadState.headingTimer <= 0) {
+    const r = Math.random();
+    roadState.targetHeading = r < 0.25
+      ? (Math.random()-0.5) * 0.15
+      : (Math.random()-0.5) * (Math.PI * 35/180);
+    roadState.headingTimer = 4 + Math.random() * 6;
+  }
+  roadState.heading += (roadState.targetHeading - roadState.heading) * 0.08;
+
+  roadState.lanesTimer -= 0.2;
+  if (roadState.lanesTimer <= 0) {
+    roadState.playerLanes   = randLanes(2, 5);
+    roadState.oncomingLanes = randLanes(2, 5);
+    roadState.lanesTimer = 20 + Math.random() * 20;
+  }
+
+  const dx = Math.sin(roadState.heading) * SEG_LEN;
+  const dz = -Math.cos(roadState.heading) * SEG_LEN;
+  roadState.x += dx;
+  roadState.z += dz;
+
+  roadPoints.push({
+    x: roadState.x,
+    z: roadState.z,
+    heading: roadState.heading,
+    playerLanes: roadState.playerLanes,
+    oncomingLanes: roadState.oncomingLanes,
+    nx: Math.cos(roadState.heading),
+    nz: Math.sin(roadState.heading),
+  });
+}
+
+roadPoints.push({
+  x: 0, z: 0, heading: 0,
+  playerLanes: roadState.playerLanes,
+  oncomingLanes: roadState.oncomingLanes,
+  nx: 1, nz: 0,
+});
+while (roadPoints.length < TOTAL_SEGMENTS) generateNextSegment();
+
+function findSegIndexByZ(z) {
+  let lo = 0, hi = roadPoints.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (roadPoints[mid].z >= z) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+function sampleRoad(z) {
+  const i0 = Math.max(0, Math.min(roadPoints.length - 2, findSegIndexByZ(z)));
+  const i1 = i0 + 1;
+  const a = roadPoints[i0], b = roadPoints[i1];
+  const t = THREE.MathUtils.clamp((a.z - z) / (a.z - b.z || 1), 0, 1);
+  return {
+    x: a.x + (b.x - a.x) * t,
+    z,
+    heading: a.heading + (b.heading - a.heading) * t,
+    nx: a.nx + (b.nx - a.nx) * t,
+    nz: a.nz + (b.nz - a.nz) * t,
+    playerLanes: a.playerLanes,
+    oncomingLanes: a.oncomingLanes,
+  };
+}
+
+// ============================ ГЕОМЕТРИЯ ДОРОГИ ============================
+const CHUNK_SEGS = 20;
+const chunks = new Map();
+
+const roadMatAsphalt = new THREE.MeshLambertMaterial({ color:0x2b2b2b });
+const lineMatWhite   = new THREE.MeshBasicMaterial({ color:0xffffff });
+const lineMatYellow  = new THREE.MeshBasicMaterial({ color:0xffd23f });
+const grassMat       = new THREE.MeshLambertMaterial({ color:0x4a7a3a });
+
+function ribbonGeom(a, b, offMin, offMax, y) {
+  const g = new THREE.BufferGeometry();
+  const ax_min = a.x + a.nx * offMin, az_min = a.z + a.nz * offMin;
+  const ax_max = a.x + a.nx * offMax, az_max = a.z + a.nz * offMax;
+  const bx_min = b.x + b.nx * offMin, bz_min = b.z + b.nz * offMin;
+  const bx_max = b.x + b.nx * offMax, bz_max = b.z + b.nz * offMax;
+  const v = new Float32Array([
+    ax_min, y, az_min,
+    ax_max, y, az_max,
+    bx_max, y, bz_max,
+    bx_min, y, bz_min,
+  ]);
+  g.setAttribute('position', new THREE.BufferAttribute(v, 3));
+  g.setIndex([0,1,2, 0,2,3]);
+  g.computeVertexNormals();
+  return g;
+}
+
+function buildChunk(startSeg) {
+  const group = new THREE.Group();
+  for (let s = startSeg; s < startSeg + CHUNK_SEGS; s++) {
+    if (s+1 >= roadPoints.length) break;
+    const a = roadPoints[s];
+    const b = roadPoints[s+1];
+    const playerLanes   = a.playerLanes;
+    const oncomingLanes = a.oncomingLanes;
+    const roadWidth = (playerLanes + oncomingLanes) * LANE_W;
+
+    group.add(new THREE.Mesh(ribbonGeom(a, b, -roadWidth/2, roadWidth/2, 0.01), roadMatAsphalt));
+    group.add(new THREE.Mesh(ribbonGeom(a, b, -roadWidth/2 - 40, -roadWidth/2, -0.02), grassMat));
+    group.add(new THREE.Mesh(ribbonGeom(a, b,  roadWidth/2,  roadWidth/2 + 40, -0.02), grassMat));
+    group.add(new THREE.Mesh(ribbonGeom(a, b, -0.15, 0.15, 0.02), lineMatYellow));
+
+    for (let l = 1; l < playerLanes; l++) addDashedAlongSegment(group, a, b, l * LANE_W);
+    for (let l = 1; l < oncomingLanes; l++) addDashedAlongSegment(group, a, b, -l * LANE_W);
+
+    group.add(new THREE.Mesh(ribbonGeom(a, b, roadWidth/2 - 0.15, roadWidth/2, 0.02), lineMatWhite));
+    group.add(new THREE.Mesh(ribbonGeom(a, b, -roadWidth/2, -roadWidth/2 + 0.15, 0.02), lineMatWhite));
+  }
+  scene.add(group);
+  chunks.set(startSeg, group);
+}
+
+function addDashedAlongSegment(group, a, b, offset) {
+  const len = Math.hypot(b.x - a.x, b.z - a.z);
+  const dash = 3, gap = 4, step = dash + gap;
+  const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len;
+  for (let d = 0; d < len; d += step) {
+    const d2 = Math.min(d + dash, len);
+    const p1 = { x: a.x + ux*d  + a.nx*offset, z: a.z + uz*d  + a.nz*offset, nx:a.nx, nz:a.nz };
+    const p2 = { x: a.x + ux*d2 + a.nx*offset, z: a.z + uz*d2 + a.nz*offset, nx:a.nx, nz:a.nz };
+    group.add(new THREE.Mesh(ribbonGeom(p1, p2, -0.12, 0.12, 0.021), lineMatWhite));
+  }
+}
+
+// ============================ ФАБРИКА NPC-МАШИН ============================
+function createNpcCar(color) {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshLambertMaterial({ color });
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 3.6), bodyMat);
+  body.position.set(0, 0.7, 0);
+  g.add(body);
+
+  const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.55, 1.8),
+    new THREE.MeshLambertMaterial({ color: 0x222831 }));
+  cabin.position.set(0, 1.25, 0.1);
+  g.add(cabin);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.4, 0.05),
+    new THREE.MeshLambertMaterial({ color: 0x88ccee }));
+  glass.position.set(0, 1.25, -0.85);
+  g.add(glass);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 10);
+  const wheelMat = new THREE.MeshLambertMaterial({ color:0x111111 });
+  for (const [x,y,z] of [[-1.0,0.4,-1.2],[1.0,0.4,-1.2],[-1.0,0.4,1.2],[1.0,0.4,1.2]]) {
+    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    w.rotation.z = Math.PI/2;
+    w.position.set(x,y,z);
+    g.add(w);
+  }
+
+  const headMat = new THREE.MeshBasicMaterial({ color: 0xffffee });
+  for (const x of [-0.6, 0.6]) {
+    const f = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.05), headMat);
+    f.position.set(x, 0.7, -1.81);
+    g.add(f);
+  }
+  const tailMat = new THREE.MeshBasicMaterial({ color: 0xff3322 });
+  for (const x of [-0.6, 0.6]) {
+    const t = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.05), tailMat);
+    t.position.set(x, 0.7, 1.81);
+    g.add(t);
+  }
+
+  return g;
+}
+
+// ============================ МАШИНА ИГРОКА ============================
+function createTruck() {
+  const g = new THREE.Group();
+
+  const cabMat = new THREE.MeshLambertMaterial({ color:0x4a90d9 });
+  const cab = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.0, 2.4), cabMat);
+  cab.position.set(0, 1.1, -1.6);
+  g.add(cab);
+
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.9, 0.05),
+    new THREE.MeshLambertMaterial({ color:0x223344 }));
+  glass.position.set(0, 1.5, -2.81);
+  g.add(glass);
+
+  const bedMat = new THREE.MeshLambertMaterial({ color:0x8a8f98 });
+  const bed = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.5, 3.4), bedMat);
+  bed.position.set(0, 0.55, 1.4);
+  g.add(bed);
+
+  const sideMat = new THREE.MeshLambertMaterial({ color:0x6f7480 });
+  const sideL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.7, 3.4), sideMat);
+  sideL.position.set(-1.05, 1.0, 1.4);
+  g.add(sideL);
+  const sideR = sideL.clone(); sideR.position.x = 1.05; g.add(sideR);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 0.1), sideMat);
+  back.position.set(0, 1.0, 3.05); g.add(back);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.5, 0.5, 0.35, 12);
+  const wheelMat = new THREE.MeshLambertMaterial({ color:0x111111 });
+  for (const [x,y,z] of [[-1.1,0.5,-1.5],[1.1,0.5,-1.5],[-1.1,0.5,1.8],[1.1,0.5,1.8]]) {
+    const w = new THREE.Mesh(wheelGeo, wheelMat);
+    w.rotation.z = Math.PI/2;
+    w.position.set(x,y,z);
+    g.add(w);
+  }
+
+  const cargo = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 2.6),
+    new THREE.MeshLambertMaterial({ color:0xc98b3a }));
+  cargo.position.set(0, 1.3, 1.4);
+  cargo.visible = false;
+  g.add(cargo);
+  g.userData.cargo = cargo;
+  return g;
+}
+
+const truck = createTruck();
+scene.add(truck);
+
+// ============================ ФИЗИКА ИГРОКА ============================
+const player = {
+  x: 0, z: 0, heading: 0,
+  speed: 0,
+  steer: 0,
+  maxSpeed: 35,
+  accel: 14,
+  brake: 28,
+  maxSteer: 0.55,
+  steerSmooth: 4.0,
+  hasCargo: false,
+  halfW: 1.2, halfL: 3.0,
+};
+
+// ============================ ЗОНЫ ДОСТАВКИ (площадка + домик) ============================
+// Каждая зона = группа Three.js, привязанная к точке на дороге.
+// Строим её заново при смене заказа.
+
+const game = {
+  state: 'toPickup',
+  pickupZ:  -120,
+  dropoffZ: -120 - 600,
+  pickupZone:  null,   // {x, z, cx, cz, radius, group}
+  dropoffZone: null,
+  timeLeft: 0,
+  timeTotal: 0,
+};
+
+function makeZoneMarker(color) {
+  const m = new THREE.Mesh(
+    new THREE.RingGeometry(3, 4, 24),
+    new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0.85, side:THREE.DoubleSide })
+  );
+  m.rotation.x = -Math.PI/2;
+  return m;
+}
+
+// Домик-склад: коробка + двускатная крыша (из двух наклонных плоскостей) + дверь + окно
+function createHouse() {
+  const g = new THREE.Group();
+
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0xd8c9a3 });
+  const walls = new THREE.Mesh(new THREE.BoxGeometry(6, 3, 5), wallMat);
+  walls.position.y = 1.5;
+  g.add(walls);
+
+  // Крыша — две наклонные плоскости
+  const roofMat = new THREE.MeshLambertMaterial({ color: 0x8b3a2f });
+  const roofGeo = new THREE.BufferGeometry();
+  // двускатная крыша шириной 6.8, глубиной 5.6, высотой 1.8
+  const w = 6.8, d = 5.6, h = 1.8;
+  const v = new Float32Array([
+    // левый скат
+    -w/2, 3,  d/2,   -w/2, 3, -d/2,   0, 3+h, -d/2,
+    -w/2, 3,  d/2,    0, 3+h, -d/2,   0, 3+h,  d/2,
+    // правый скат
+     w/2, 3, -d/2,    w/2, 3,  d/2,   0, 3+h,  d/2,
+     w/2, 3, -d/2,    0, 3+h,  d/2,   0, 3+h, -d/2,
+    // фронтоны (треугольники по бокам)
+    -w/2, 3,  d/2,   -w/2, 3, -d/2,  -w/2, 3, -d/2, // placeholders removed below
+  ]);
+  // Проще: сделаем крышу как два бокса, повёрнутых вокруг Z
+  const roofL = new THREE.Mesh(new THREE.BoxGeometry(w*0.6, 0.2, d), roofMat);
+  roofL.position.set(-w*0.25, 3 + h*0.5, 0);
+  roofL.rotation.z = Math.atan2(h, w/2);
+  g.add(roofL);
+  const roofR = new THREE.Mesh(new THREE.BoxGeometry(w*0.6, 0.2, d), roofMat);
+  roofR.position.set( w*0.25, 3 + h*0.5, 0);
+  roofR.rotation.z = -Math.atan2(h, w/2);
+  g.add(roofR);
+
+  // Дверь
+  const doorMat = new THREE.MeshLambertMaterial({ color: 0x4a2f1f });
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.0, 0.1), doorMat);
+  door.position.set(0, 1.0, 2.51);
+  g.add(door);
+
+  // Окна
+  const winMat = new THREE.MeshLambertMaterial({ color: 0x88ccee });
+  const w1 = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.8, 0.1), winMat);
+  w1.position.set(-1.8, 1.7, 2.51);
+  g.add(w1);
+  const w2 = w1.clone(); w2.position.x = 1.8; g.add(w2);
+
+  return g;
+}
+
+// Строит зону: площадку, кольцо, домик. Возвращает {group, cx, cz, radius}
+function createDeliveryZone(worldX, worldZ, heading, color) {
+  const group = new THREE.Group();
+
+  // Площадка — расширение справа от дороги.
+  // Правая обочина в этой точке: offset = +(roadWidth/2). Площадка сдвинута ещё на +6 вправо от края.
+  // Считаем по нормали дороги.
+  const s = sampleRoad(worldZ);
+  const roadWidth = (s.playerLanes + s.oncomingLanes) * LANE_W;
+  // Центр площадки — на +8..12 от центра дороги по нормали (справа)
+  const zoneOffset = roadWidth/2 + 9;
+
+  const cx = s.x + s.nx * zoneOffset;
+  const cz = s.z + s.nz * zoneOffset;
+
+  // Бетонная площадка (плоский бокс)
+  const padMat = new THREE.MeshLambertMaterial({ color: 0x8a8a8a });
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(14, 0.15, 16), padMat);
+  pad.position.set(cx, 0.0, cz);
+  pad.rotation.y = -heading;
+  group.add(pad);
+
+  // Плавный "съезд": наклонный клин между дорогой и площадкой.
+  // Сделаем как наклонную плоскость от края асфальта к площадке.
+  // Направление нормали — s.nx, s.nz. Смещение от края асфальта (roadWidth/2) до края площадки (roadWidth/2 + 3).
+  const rampMat = new THREE.MeshLambertMaterial({ color: 0x777777 });
+  // Съезд: строим "клином" — от края асфальта (y=0.02) к площадке (y=0.15).
+  // Ширина по Z ~ 12, длина по нормали ~ 6.
+  const rampGeo = new THREE.BufferGeometry();
+  const startOff = roadWidth/2 - 0.1;
+  const endOff   = zoneOffset - 6;     // край площадки со стороны дороги (площадка 14 широкая => её край в zoneOffset-7)
+  // упростим: съезд длиной 6 и шириной 8
+  const rampHalf = 4;                   // половина по Z
+  const seg = 6;                        // длина съезда по нормали
+  const startWorld = { x: s.x + s.nx * startOff, z: s.z + s.nz * startOff };
+  const endWorld   = { x: s.x + s.nx * (startOff + seg), z: s.z + s.nz * (startOff + seg) };
+  // Строим наклонную плоскость с 4 вершинами
+  const y0 = 0.03, y1 = 0.15;
+  // Ортогональное направление по Z на дороге — это касательная (dx, dz) = (sin h, -cos h)
+  // но нормаль уже nx,nz; касательная = (−nz, nx) или (nz, −nx) — выберем так, чтобы Z-компонента при heading=0 шла по +Z.
+  const tx = s.nz, tz = -s.nx;    // при heading=0: tx=0, tz=-1 ... не важно, ширина симметрична
+
+  // Не будем делать сложную геометрию — просто прямоугольный "клином" наклонный бокс
+  const ramp = new THREE.Mesh(new THREE.BoxGeometry(seg, 0.15, rampHalf*2), rampMat);
+  // Позиция — посередине между краем асфальта и краем площадки, повернём вдоль нормали дороги
+  const midX = s.x + s.nx * (startOff + seg/2);
+  const midZ = s.z + s.nz * (startOff + seg/2);
+  ramp.position.set(midX, 0.08, midZ);
+  ramp.rotation.y = -heading;
+  // Небольшой наклон, чтобы визуально "съезд"
+  ramp.rotation.z = 0.0;
+  group.add(ramp);
+
+  // Кольцо-маркер по центру площадки
+  const ring = makeZoneMarker(color);
+  ring.position.set(cx, 0.2, cz);
+  group.add(ring);
+
+  // Домик — сбоку от площадки, сдвинут ещё дальше от дороги
+  const house = createHouse();
+  const houseOffset = zoneOffset + 11;
+  const hx = s.x + s.nx * houseOffset;
+  const hz = s.z + s.nz * houseOffset;
+  house.position.set(hx, 0.15, hz);
+  house.rotation.y = -heading;
+  group.add(house);
+
+  // Столб с вывеской у площадки — для ориентира
+  const poleMat = new THREE.MeshLambertMaterial({ color: 0x555555 });
+  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.2, 4, 0.2), poleMat);
+  pole.position.set(cx - 6, 2, cz - 6);
+  group.add(pole);
+  const signMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 0.1), signMat);
+  sign.position.set(cx - 6, 4.5, cz - 6);
+  sign.rotation.y = -heading;
+  group.add(sign);
+
+  scene.add(group);
+
+  return {
+    group,
+    cx, cz,
+    radius: 5,        // радиус срабатывания загрузки/разгрузки
+    padX: cx, padZ: cz,
+    ramp, // для возможной анимации
+  };
+}
+
+function disposeZone(zone) {
+  if (!zone) return;
+  scene.remove(zone.group);
+  zone.group.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material && o.material.dispose) o.material.dispose();
+  });
+}
+
+function rebuildZones() {
+  disposeZone(game.pickupZone);
+  disposeZone(game.dropoffZone);
+
+  const sA = sampleRoad(game.pickupZ);
+  game.pickupZone  = createDeliveryZone(sA.x, game.pickupZ,  sA.heading, 0x3ddc84);
+  game.pickupZone.group.visible = true;
+
+  const sB = sampleRoad(game.dropoffZ);
+  game.dropoffZone = createDeliveryZone(sB.x, game.dropoffZ, sB.heading, 0xffb020);
+  game.dropoffZone.group.visible = false; // пока груз не загружен
+}
+
+// ============================ ТРАФИК ============================
+const npcColors = [0xd94a4a, 0xe0b341, 0x4a7cd9, 0x53c46a, 0xb45ad6, 0xe07b28, 0xdddddd, 0x333333];
+const traffic = [];
+const SPAWN_AHEAD = 250;
+const DESPAWN_BEHIND = 80;
+const MAX_NPC = 18;
+
+function speedForLane(laneIndex, totalLanes, isOncoming) {
+  const t = totalLanes <= 1 ? 0.5 : laneIndex / (totalLanes - 1);
+  if (isOncoming) return 28 - t * 12;
+  return 26 - t * 13;
+}
+
+function npcWorldPos(npc) {
+  const s = sampleRoad(npc.z);
+  const isOncoming = npc.dir < 0;
+  const roadWidth = (s.playerLanes + s.oncomingLanes) * LANE_W;
+  const laneW = LANE_W;
+  let offset;
+  if (!isOncoming) {
+    offset = laneW / 2 + npc.lane * laneW;
+  } else {
+    offset = -(laneW / 2 + npc.lane * laneW);
+  }
+  const wx = s.x + s.nx * offset;
+  const wz = s.z + s.nz * offset;
+  const wh = isOncoming ? s.heading + Math.PI : s.heading;
+  return { x: wx, z: wz, heading: wh };
+}
+
+function spawnNpc() {
+  const isOncoming = Math.random() < 0.4;
+  const s = sampleRoad(player.z - SPAWN_AHEAD * (0.4 + Math.random()*0.6));
+  const totalLanes = isOncoming ? s.oncomingLanes : s.playerLanes;
+  const lane = Math.floor(Math.random() * totalLanes);
+  const zStart = s.z + (isOncoming ? -50 - Math.random()*80 : 50 + Math.random()*80);
+  for (const t of traffic) {
+    if (Math.abs(t.z - zStart) < 15 && t.lane === lane && t.dir === (isOncoming ? -1 : 1)) return;
+  }
+  const mesh = createNpcCar(npcColors[Math.floor(Math.random()*npcColors.length)]);
+  scene.add(mesh);
+  const npc = {
+    mesh, dir: isOncoming ? -1 : 1, lane, z: zStart,
+    speed: speedForLane(lane, totalLanes, isOncoming),
+    halfW: 1.0, halfL: 1.9,
+  };
+  traffic.push(npc);
+}
+
+let spawnTimer = 0;
+function updateTraffic(dt) {
+  spawnTimer -= dt;
+  if (spawnTimer <= 0 && traffic.length < MAX_NPC) {
+    spawnTimer = 0.6 + Math.random() * 0.8;
+    spawnNpc();
+  }
+  for (let i = traffic.length - 1; i >= 0; i--) {
+    const npc = traffic[i];
+    npc.z -= npc.dir * npc.speed * dt;
+    const pos = npcWorldPos(npc);
+    npc.mesh.position.set(pos.x, 0, pos.z);
+    npc.mesh.rotation.y = -pos.heading;
+    if (npc.dir > 0 && npc.z > player.z + DESPAWN_BEHIND) {
+      scene.remove(npc.mesh); traffic.splice(i, 1);
+    } else if (npc.dir < 0 && npc.z < player.z - SPAWN_AHEAD * 2) {
+      scene.remove(npc.mesh); traffic.splice(i, 1);
+    }
+  }
+}
+
+let hitFlash = 0;
+function checkCollisions() {
+  for (const npc of traffic) {
+    const dz = Math.abs(npc.z - player.z);
+    if (dz > 4.5) continue;
+    const dx = Math.abs(npc.mesh.position.x - player.x);
+    if (dx > 2.2) continue;
+    player.speed *= 0.3;
+    if (game.state === 'loaded') game.timeLeft = Math.max(0, game.timeLeft - 3);
+    hitFlash = 0.25;
+    document.getElementById('hit').style.background = 'rgba(255,0,0,0.25)';
+  }
+}
+
+// ============================ УПРАВЛЕНИЕ ============================
+const keys = {};
+addEventListener('keydown', e => keys[e.code] = true);
+addEventListener('keyup',   e => keys[e.code] = false);
+
+// ============================ ГЕНЕРАЦИЯ МИРА ============================
+let builtUntil = -1;
+function ensureChunks() {
+  const curSeg = findSegIndexByZ(player.z);
+  const needSeg = curSeg + 40;
+  while (builtUntil < needSeg) {
+    const start = builtUntil + 1;
+    if (start + CHUNK_SEGS >= roadPoints.length) {
+      for (let i = 0; i < CHUNK_SEGS + 4; i++) generateNextSegment();
+    }
+    buildChunk(start);
+    builtUntil += CHUNK_SEGS;
+  }
+  for (const [start, group] of chunks) {
+    const endIdx = Math.min(start + CHUNK_SEGS, roadPoints.length - 1);
+    if (roadPoints[endIdx].z > player.z + 80) {
+      scene.remove(group);
+      group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+      chunks.delete(start);
+    }
+  }
+}
+
+ensureChunks();
+const s0 = sampleRoad(0);
+player.x = s0.x;
+player.heading = s0.heading;
+
+// Стартовые зоны
+rebuildZones();
+
+// Стартовый трафик
+for (let i = 0; i < 6; i++) spawnNpc();
+
+// ============================ ЦИКЛ ============================
+const clock = new THREE.Clock();
+const centerEl = document.getElementById('center');
+
+// Расстояние от игрока до центра площадки (по XZ)
+function distToZone(zone) {
+  if (!zone) return Infinity;
+  const dx = player.x - zone.cx;
+  const dz = player.z - zone.cz;
+  return Math.hypot(dx, dz);
+}
+
+// Расстояние до зоны по Z для HUD (проще и понятнее игроку)
+function zDistToTarget() {
+  if (game.state === 'toPickup' && game.pickupZone) {
+    return Math.max(0, Math.round(player.z - game.pickupZone.cz));
+  }
+  if (game.state === 'loaded' && game.dropoffZone) {
+    return Math.max(0, Math.round(player.z - game.dropoffZone.cz));
+  }
+  return 0;
+}
+
+function update(dt) {
+  const throttle = (keys.KeyW || keys.ArrowUp) ? 1 : 0;
+  const braking  = (keys.KeyS || keys.ArrowDown) ? 1 : 0;
+  const steerLeft  = (keys.KeyA || keys.ArrowLeft)  ? 1 : 0;
+  const steerRight = (keys.KeyD || keys.ArrowRight) ? 1 : 0;
+
+  if (throttle) player.speed += player.accel * dt;
+  else if (braking) player.speed -= player.brake * dt;
+  else player.speed -= 5 * dt;
+  player.speed = Math.max(0, Math.min(player.maxSpeed, player.speed));
+
+  const steerTarget = (steerLeft ? 1 : 0) - (steerRight ? 1 : 0);
+  player.steer += (steerTarget - player.steer) * Math.min(1, player.steerSmooth * dt);
+
+  const speedFactor = Math.min(1, player.speed / 8);
+  player.heading += -player.steer * player.maxSteer * speedFactor * dt;
+
+  const dirX = Math.sin(player.heading);
+  const dirZ = -Math.cos(player.heading);
+  player.x += dirX * player.speed * dt;
+  player.z += dirZ * player.speed * dt;
+
+  truck.position.set(player.x, 0, player.z);
+  truck.rotation.y = -player.heading;
+  truck.rotation.z = THREE.MathUtils.clamp(-player.steer * 0.06 * (player.speed/player.maxSpeed), -0.15, 0.15);
+
+  // Камера
+  const camDist = 16 + player.speed * 0.5;
+  const camHeight = 10 + player.speed * 0.15;
+  camera.position.set(player.x - dirX * camDist, camHeight, player.z - dirZ * camDist);
+  camera.lookAt(player.x + dirX * 12, 1.5, player.z + dirZ * 12);
+
+  // Трафик
+  updateTraffic(dt);
+  checkCollisions();
+
+  if (hitFlash > 0) {
+    hitFlash -= dt;
+    if (hitFlash <= 0) document.getElementById('hit').style.background = 'rgba(255,0,0,0)';
+  }
+
+  // ---------- ЛОГИКА ДОСТАВКИ ----------
+  // Условие: игрок в радиусе зоны и почти стоит
+  if (game.state === 'toPickup' && game.pickupZone) {
+    const d = distToZone(game.pickupZone);
+    if (d < game.pickupZone.radius && player.speed < 4) {
+      game.state = 'loaded';
+      player.hasCargo = true;
+      truck.userData.cargo.visible = true;
+      game.timeTotal = 40;
+      game.timeLeft = game.timeTotal;
+      // спрятать точку А, показать точку Б
+      game.pickupZone.group.visible = false;
+      if (game.dropoffZone) game.dropoffZone.group.visible = true;
+      centerEl.textContent = 'Груз загружен! Гони в точку Б';
+      setTimeout(() => { if (game.state==='loaded') centerEl.textContent = ''; }, 2500);
+    }
+  } else if (game.state === 'loaded' && game.dropoffZone) {
+    game.timeLeft -= dt;
+    const d = distToZone(game.dropoffZone);
+    if (d < game.dropoffZone.radius && player.speed < 4) {
+      game.state = 'done';
+      player.hasCargo = false;
+      truck.userData.cargo.visible = false;
+      if (game.dropoffZone) game.dropoffZone.group.visible = false;
+      centerEl.textContent = 'Доставлено! ✅';
+      setTimeout(() => {
+        game.pickupZ  = player.z - 200 - Math.random()*100;
+        game.dropoffZ = game.pickupZ - 500 - Math.random()*300;
+        rebuildZones();
+        game.state = 'toPickup';
+        centerEl.textContent = 'Доезжай до зелёной зоны';
+        setTimeout(() => { if (game.state==='toPickup') centerEl.textContent = ''; }, 2000);
+      }, 2200);
+    }
+    if (game.timeLeft <= 0) {
+      game.timeLeft = 0;
+      game.state = 'failed';
+      centerEl.textContent = 'Время вышло! ❌';
+      setTimeout(() => {
+        game.state = 'toPickup';
+        player.hasCargo = false;
+        truck.userData.cargo.visible = false;
+        game.pickupZ  = player.z - 200;
+        game.dropoffZ = game.pickupZ - 600;
+        rebuildZones();
+        centerEl.textContent = 'Новый заказ. Доезжай до зелёной зоны';
+        setTimeout(() => { if (game.state==='toPickup') centerEl.textContent = ''; }, 2000);
+      }, 2200);
+    }
+  }
+
+  // ---------- HUD ----------
+  document.getElementById('speed').textContent = Math.round(player.speed * 3.6);
+  document.getElementById('cargo').textContent =
+    game.state==='loaded' ? 'в кузове' : game.state==='done' ? 'доставлен' : 'пусто';
+
+  document.getElementById('dist').textContent = zDistToTarget() || '—';
+
+  if (game.state === 'loaded') {
+    document.getElementById('time').textContent = game.timeLeft.toFixed(1) + ' с';
+    const bar = document.getElementById('timeBar');
+    const fill = document.getElementById('timeFill');
+    fill.style.width = (game.timeLeft / game.timeTotal * 100) + '%';
+    bar.className = 'bar' + (game.timeLeft < 10 ? ' crit' : game.timeLeft < 20 ? ' warn' : '');
+  } else {
+    document.getElementById('time').textContent = '—';
+    document.getElementById('timeFill').style.width = '0%';
+  }
+
+  ensureChunks();
+}
+
+function animate() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  update(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(animate);
+}
+animate();
+</script>
+</body>
+</html>
