@@ -342,7 +342,7 @@ select:hover{border-color:var(--amber)}
     <div class="ttotal"><span>ИТОГО</span><span id="tTotal">₽ 0</span></div>
   </div>
 
-  <div id="hintBar"><span class="kbd">W</span><span class="kbd">S</span> газ/тормоз &nbsp;•&nbsp; <span class="kbd">A</span><span class="kbd">D</span> руль &nbsp;•&nbsp; <span class="kbd">ПРОБЕЛ</span> гудок &nbsp;•&nbsp; <span class="kbd">P</span> пауза</div>
+  <div id="hintBar"><span class="kbd">W</span><span class="kbd">S</span> газ/тормоз &nbsp;•&nbsp; <span class="kbd">A</span> влево <span class="kbd">D</span> вправо &nbsp;•&nbsp; <span class="kbd">ПРОБЕЛ</span> гудок &nbsp;•&nbsp; <span class="kbd">P</span> пауза</div>
 
   <div id="touch">
     <div class="touch-cluster"><div id="tLeft" class="touch-btn">◀</div><div id="tRight" class="touch-btn">▶</div></div>
@@ -353,9 +353,9 @@ select:hover{border-color:var(--amber)}
 <!-- ==================== МЕНЮ ==================== -->
 <div id="menu" class="overlay hidden">
   <div class="sheet">
-    <div class="eyebrow">ПРОЦЕДУРНЫЕ ЗАКАТЫ • БЕСКОНЕЧНАЯ СМЕНА</div>
+    <div class="eyebrow">ПРАВОСТОРОННЕЕ ДВИЖЕНИЕ • БЕСКОНЕЧНАЯ СМЕНА</div>
     <h1 class="title">ГАЗЕЛЬ<em>// РЕЙС</em></h1>
-    <p class="tagline">Бортовая малотоннажка, изгибающаяся дорога и груз, который нужно успеть довезти до заката. Полосы меняются, встречка не прощает, таймер не ждёт.</p>
+    <p class="tagline">Бортовая малотоннажка, изгибающаяся дорога и груз, который нужно успеть довезти до заката. Твои полосы — справа, встречка — слева. Полосы меняются, таймер не ждёт.</p>
     <div class="roadline"></div>
     <div class="sect-label">СЛОЖНОСТЬ СМЕНЫ</div>
     <div id="diffRow">
@@ -375,7 +375,8 @@ select:hover{border-color:var(--amber)}
     <div class="controls-grid">
       <div><span class="kbd">W</span>/<span class="kbd">↑</span> газ</div>
       <div><span class="kbd">S</span>/<span class="kbd">↓</span> тормоз</div>
-      <div><span class="kbd">A</span><span class="kbd">D</span>/<span class="kbd">←</span><span class="kbd">→</span> руль</div>
+      <div><span class="kbd">A</span>/<span class="kbd">←</span> влево</div>
+      <div><span class="kbd">D</span>/<span class="kbd">→</span> вправо</div>
       <div><span class="kbd">SPACE</span> гудок</div>
       <div><span class="kbd">P</span> пауза</div>
       <div><span class="kbd">M</span> звук</div>
@@ -383,7 +384,7 @@ select:hover{border-color:var(--amber)}
     <button id="startBtn" class="btn btn-primary">▶ НАЧАТЬ СМЕНУ</button>
     <div id="bestLine">Рекорд смены: <b>—</b></div>
   </div>
-  <div class="ver">v1.1 • чистый three.js • один файл</div>
+  <div class="ver">v1.2 • правостороннее • three.js • один файл</div>
 </div>
 
 <!-- ==================== ПАУЗА ==================== -->
@@ -745,6 +746,8 @@ const wheelGeo=(()=>{const p=new PB();p.cyl(.42,.42,.3,10,0x17151f,0,0,0,0,0,Mat
 
 /* ============================================================
    §4. ПРОЦЕДУРНЫЙ ПУТЬ: Catmull-Rom по оси Z, случайные дуги
+   ПРАВОСТОРОННЕЕ ДВИЖЕНИЕ: +lat = правая сторона относительно
+   направления движения (и правая половина экрана камеры)
    ============================================================ */
 let nodes=[],genState={h:0,target:0,until:14},chunks=[],chunkCursor=-250;
 /* выделенные кадры-скретчи, чтобы не плодить векторы каждый кадр */
@@ -763,7 +766,7 @@ function ensureNodes(upTo){
     nodes.push({s:last.s+NODE_LEN,p:new THREE.Vector3(last.p.x+Math.sin(g.h)*NODE_LEN,0,last.p.z+Math.cos(g.h)*NODE_LEN)});
   }
 }
-function frameAt(s,f){ // позиция/касательная/правая нормаль на дуге s
+function frameAt(s,f){ // позиция/касательная/ПРАВАЯ нормаль на дуге s
   const first=nodes[0].s,u=clamp((s-first)/NODE_LEN,0,nodes.length-1-1e-4);
   const i=Math.floor(u),t=u-i;
   const p0=nodes[Math.max(0,i-1)].p,p1=nodes[i].p,p2=nodes[Math.min(nodes.length-1,i+1)].p,p3=nodes[Math.min(nodes.length-1,i+2)].p;
@@ -772,7 +775,8 @@ function frameAt(s,f){ // позиция/касательная/правая н�
   const dr=(a,b,c,d)=>.5*((-a+c)+2*(2*a-5*b+4*c-d)*t+3*(-a+3*b-3*c+d)*t2);
   f.p.set(cr(p0.x,p1.x,p2.x,p3.x),0,cr(p0.z,p1.z,p2.z,p3.z));
   f.t.set(dr(p0.x,p1.x,p2.x,p3.x),0,dr(p0.z,p1.z,p2.z,p3.z)).normalize();
-  f.r.set(f.t.z,0,-f.t.x);f.theta=Math.atan2(f.t.x,f.t.z);return f;
+  // right = tangent × up: при движении вперёд это правая сторона дороги
+  f.r.set(-f.t.z,0,f.t.x);f.theta=Math.atan2(f.t.x,f.t.z);return f;
 }
 function farRoadPoint(s,out){ // точка далеко впереди (за пределами узлов) — для стрелки HUD
   const lim=nodes[nodes.length-1].s-60;
@@ -784,7 +788,7 @@ function widthsAt(s){ // ширина сторон с плавным сужен�
   const c=chunkAt(s),e=smooth(clamp((s-c.s0)/TAPER,0,1));
   return {p:DIV+lerp(c.prevP,c.lanesP,e)*LANE_W,o:DIV+lerp(c.prevO,c.lanesO,e)*LANE_W,c};
 }
-const laneP=(i)=>DIV+(i+.5)*LANE_W, laneO=(i)=>-(DIV+(i+.5)*LANE_W);
+const laneP=(i)=>DIV+(i+.5)*LANE_W, laneO=(i)=>-(DIV+(i+.5)*LANE_W); // свои справа, встречка слева
 const pickLanes=()=>{const r=Math.random();return r<.25?2:r<.6?3:r<.85?4:5;};
 
 /* ============================================================
@@ -798,8 +802,8 @@ const treeTrunkMat=new THREE.MeshStandardMaterial({color:0x5a4232,flatShading:tr
 const treeCanMat=new THREE.MeshStandardMaterial({color:0xffffff,flatShading:true,roughness:1});
 const poleGeo=(()=>{const p=new PB();p.cyl(.11,.16,7,6,0x4a3a30,0,3.5,0);p.box(1.8,.12,.12,0x4a3a30,0,6.6,0);
   p.box(.1,.5,.1,0x3a2f28,-.7,6.85,0);p.box(.1,.5,.1,0x3a2f28,.7,6.85,0);
-  p.box(2.3,.09,.09,0x3a3440,-1.05,6.25,0);return p.build().geometry;})();
-const lampGeo=(()=>{const g=new THREE.BoxGeometry(.5,.14,.24);g.translate(-2.1,6.15,0);return g;})();
+  p.box(2.3,.09,.09,0x3a3440,1.05,6.25,0);return p.build().geometry;})(); // кронштейн смотрит на дорогу
+const lampGeo=(()=>{const g=new THREE.BoxGeometry(.5,.14,.24);g.translate(2.1,6.15,0);return g;})();
 const lampMat=new THREE.MeshBasicMaterial({color:0xffd9a0,toneMapped:false});
 const billMats=BILLS.map(t=>new THREE.MeshBasicMaterial({map:t,toneMapped:false}));
 const curveMatL=new THREE.MeshBasicMaterial({map:curveTexL,toneMapped:false});
@@ -822,7 +826,7 @@ function buildChunk(s0,len,lanesP_,lanesO_,prevP,prevO){
       const lats=[-(w.o+SHOULDER),-w.o,-DIV,DIV,w.p,w.p+SHOULDER];
       const cols=[cGravel,cAsph,cMed,cMed,cAsph,cGravel];
       lats.forEach((L,k)=>{tmpV.copy(f.p).addScaledVector(f.r,L);pos.push(tmpV.x,0,tmpV.z);uv.push(L/7,s/7);col.push(cols[k].r,cols[k].g,cols[k].b);});});
-    for(let r=0;r<frames.length-1;r++)for(let k=0;k<5;k++){const a=r*6+k,b=a+1,d=(r+1)*6+k,e=d+1;idx.push(a,d,b,b,d,e);}
+    for(let r=0;r<frames.length-1;r++)for(let k=0;k<5;k++){const a=r*6+k,b=a+1,d=(r+1)*6+k,e=d+1;idx.push(a,b,d,b,e,d);}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setIndex(idx);g.computeVertexNormals();
@@ -838,7 +842,7 @@ function buildChunk(s0,len,lanesP_,lanesO_,prevP,prevO){
         const h=hash2(Math.round(s/8),Math.round(L));const cc=h<.33?c1:h<.66?c2:c3;
         tmpC.copy(cc);if(Math.abs(L)<40)tmpC.lerp(dirt,.5);col.push(tmpC.r,tmpC.g,tmpC.b);});
       row++;}
-    for(let r=0;r<row-1;r++)for(let k=0;k<3;k++){const a=r*4+k,b=a+1,d=(r+1)*4+k,e=d+1;idx.push(a,d,b,b,d,e);}
+    for(let r=0;r<row-1;r++)for(let k=0;k<3;k++){const a=r*4+k,b=a+1,d=(r+1)*4+k,e=d+1;idx.push(a,b,d,b,e,d);}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();
     const m=new THREE.Mesh(g,matTerrain);m.receiveShadow=true;grp.add(m);c.disposables.push(g);
@@ -961,18 +965,18 @@ function buildChunk(s0,len,lanesP_,lanesO_,prevP,prevO){
         grp.add(new THREE.LineSegments(g,wireMat));c.disposables.push(g);}
     }
   }
-  // --- рекламный щит (иногда) ---
+  // --- рекламный щит (иногда), развёрнут к дороге ---
   if(Math.random()<.4){
     const s=rand(s0+40,c.s1-40),fq=F5;frameAt(s,fq);const w=wAt(s);
     const side=Math.random()<.6?-1:1;const L=side*((side>0?w.p:w.o)+SHOULDER+9);
     const g=new THREE.Group();tmpV.copy(fq.p).addScaledVector(fq.r,L);g.position.copy(tmpV);
-    g.rotation.y=fq.theta+Math.PI+(side>0?.3:-.3);
+    g.rotation.y=fq.theta+Math.PI+(side>0?-.3:.3);
     const fr=new PB();fr.box(.22,4.6,.22,0x3a3440,-2.6,2.3,0);fr.box(.22,4.6,.22,0x3a3440,2.6,2.3,0);fr.box(7.4,.24,.3,0x3a3440,0,6.2,0);
     const fm=fr.build();g.add(fm);c.disposables.push(fm.geometry);
     const panel=new THREE.Mesh(planeGeo,pick(billMats));
     panel.scale.set(7,3.5,1);panel.position.y=4.55;g.add(panel);grp.add(g);
   }
-  // --- знаки «крутой поворот» перед злыми дугами ---
+  // --- знаки «крутой поворот» перед злыми дугами (стрелка по стороне поворота) ---
   {
     let placed=0;
     for(let i=2;i<frames.length-2&&placed<2;i+=6){
@@ -981,7 +985,7 @@ function buildChunk(s0,len,lanesP_,lanesO_,prevP,prevO){
         const g=new THREE.Group();tmpV.copy(f.p).addScaledVector(f.r,w.p+SHOULDER+1.6);g.position.copy(tmpV);
         g.rotation.y=f.theta+Math.PI-.12;
         const fr=new PB();fr.box(.14,2.2,.14,0x3a3440,0,1.1,0);const fm=fr.build();g.add(fm);c.disposables.push(fm.geometry);
-        const sign=new THREE.Mesh(planeGeo,dth>0?curveMatR:curveMatL);
+        const sign=new THREE.Mesh(planeGeo,dth>0?curveMatL:curveMatR);
         sign.scale.set(1.7,1.7,1);sign.position.y=2.6;g.add(sign);grp.add(g);placed++;i+=14;}
     }
   }
@@ -1021,6 +1025,7 @@ function rebase(){
 
 /* ============================================================
    §6. ГАЗЕЛЬ ИГРОКА: кабина, борт, груз, фары, колёса
+   Локальная ось +X модели = левый борт, -X = правый борт
    ============================================================ */
 const truck={root:new THREE.Group(),body:new THREE.Group(),wheels:[],frontPivots:[],crates:[],cargoGroup:new THREE.Group()};
 {
@@ -1055,10 +1060,13 @@ const truck={root:new THREE.Group(),body:new THREE.Group(),wheels:[],frontPivots
   truck.brakeMat=new THREE.MeshBasicMaterial({color:0x8a2a22,toneMapped:false});
   const tl=new PB();tl.box(.26,.2,.06,0xffffff,-.8,.85,-2.86);tl.box(.26,.2,.06,0xffffff,.8,.85,-2.86);
   truck.body.add(tl.build(truck.brakeMat));
-  // поворотники игрока
-  truck.blinkL=new THREE.Mesh(new THREE.BoxGeometry(.12,.1,.06),new THREE.MeshBasicMaterial({color:0xffb020,toneMapped:false}));
-  truck.blinkL.position.set(-1.06,1.1,2.7);truck.blinkR=truck.blinkL.clone();truck.blinkR.position.x=1.06;
-  truck.blinkL.visible=truck.blinkR.visible=false;truck.body.add(truck.blinkL,truck.blinkR);
+  // поворотники: правый на локальном -X, левый на +X
+  const blMat=new THREE.MeshBasicMaterial({color:0xffb020,toneMapped:false});
+  truck.blinkRight=new THREE.Mesh(new THREE.BoxGeometry(.12,.1,.06),blMat);
+  truck.blinkRight.position.set(-1.06,1.1,2.7);
+  truck.blinkLeft=new THREE.Mesh(new THREE.BoxGeometry(.12,.1,.06),blMat);
+  truck.blinkLeft.position.set(1.06,1.1,2.7);
+  truck.blinkLeft.visible=truck.blinkRight.visible=false;truck.body.add(truck.blinkLeft,truck.blinkRight);
   // логотип на бортах
   const logoMat=new THREE.MeshBasicMaterial({map:logoTex,transparent:true,toneMapped:false});
   [-1,1].forEach(s=>{const m=new THREE.Mesh(planeGeo,logoMat);m.scale.set(3,.5,1);m.position.set(s*1.08,1.38,-1.05);m.rotation.y=s*Math.PI/2;truck.body.add(m);});
@@ -1100,6 +1108,7 @@ const truck={root:new THREE.Group(),body:new THREE.Group(),wheels:[],frontPivots
 
 /* ============================================================
    §7. ТРАФИК: 4 типа машин, пулы, ИИ перестроений и объезда
+   Попутные — на правой стороне (+lat), встречные — на левой (-lat)
    ============================================================ */
 const CAR_COLORS=[0xd84f5f,0x3fa7c9,0xe8dcc0,0x7a5fc9,0xe0863c,0x4f8f5a];
 const carGeoCache={};
@@ -1146,10 +1155,11 @@ function acquireCar(type){
     const blob=new THREE.Mesh(planeGeo,matBlob);blob.rotation.x=-Math.PI/2;blob.scale.set(ge.w+1,ge.len+1,1);blob.position.y=.02;root.add(blob);
     const blGeo=new THREE.BoxGeometry(.14,.12,.06);
     const blMat=new THREE.MeshBasicMaterial({color:0xffb020,toneMapped:false});
-    const blL=new THREE.Mesh(blGeo,blMat),blR=new THREE.Mesh(blGeo,blMat);
-    blL.position.set(-ge.w/2,.8,ge.len/2-.3);blR.position.set(ge.w/2,.8,ge.len/2-.3);
-    blL.visible=blR.visible=false;root.add(blL,blR);
-    g={root,wheels,blL,blR,ge,type,len:ge.len,w:ge.w,r:ge.r};
+    // правый поворотник на локальном -X, левый на +X (как у игрока)
+    const blRight=new THREE.Mesh(blGeo,blMat),blLeft=new THREE.Mesh(blGeo,blMat);
+    blRight.position.set(-ge.w/2,.8,ge.len/2-.3);blLeft.position.set(ge.w/2,.8,ge.len/2-.3);
+    blLeft.visible=blRight.visible=false;root.add(blLeft,blRight);
+    g={root,wheels,blLeft,blRight,ge,type,len:ge.len,w:ge.w,r:ge.r};
   }
   scene.add(g.root);
   return g;
@@ -1209,7 +1219,7 @@ function updateTraffic(dt){
           if(ds<13){blocked=true;if(player.speed<t.base-4&&t.honkCd<=0){t.honkCd=3;
             if(sound.ctx&&performance.now()-sound.lastHorn>1500){sound.lastHorn=performance.now();sound.beep(390,.25,.06,'square');sound.beep(470,.25,.05,'square');}}}}}
       t.honkCd=Math.max(0,t.honkCd-dt);
-      if(blocked&&t.dir>0){ // пробуем перестроиться с поворотником
+      if(blocked&&t.dir>0){ // обгон слева, как положено при правостороннем
         for(const cand of [t.lane-1,t.lane+1]){
           if(cand>=0&&cand<lanes&&laneFree(t.s,cand,t.dir,t)){
             t.blinkSide=cand>t.lane?1:-1;t.blinkT=1.4;t.lane=cand;break;}}}
@@ -1228,7 +1238,7 @@ function updateTraffic(dt){
     if(!t.hit)t.g.root.rotation.y=fq.theta+(t.dir<0?Math.PI:0);
     t.g.wheels.forEach(wm=>wm.rotation.x+=t.dir*t.speed*dt/t.r);
     const blinkOn=t.blinkT>0&&Math.floor(performance.now()/160)%2===0;
-    t.g.blL.visible=blinkOn&&t.blinkSide<0;t.g.blR.visible=blinkOn&&t.blinkSide>0;
+    t.g.blRight.visible=blinkOn&&t.blinkSide>0;t.g.blLeft.visible=blinkOn&&t.blinkSide<0;
     // деcпавн далеко позади/впереди
     if(t.s<player.s-160||t.s>player.s+820){releaseCar(t);traffic.splice(i,1);continue;}
     // столкновение с игроком (AABB в дорожных координатах s/lat)
@@ -1411,6 +1421,7 @@ function updateStreaks(dt){
 
 /* ============================================================
    §10. ИГРОК: АРКАДНАЯ ФИЗИКА, АВТОПИЛОТ ЗОН, ТАЙМЕР
+   D/→ = вправо (+lat), A/← = влево (-lat)
    ============================================================ */
 const player={s:40,lat:laneP(1),latV:0,speed:0,steerVis:0,accelVis:0,invuln:0,crashBlink:0,scraping:false,offroad:false,
   laneGuess:1,frame:mkFrame()};
@@ -1438,6 +1449,7 @@ function activeZone(){return game.phase==='toLoad'||game.phase==='loading'?zones
 function updatePlayer(dt){
   const autopilot=game.phase==='loading'||game.phase==='unloading';
   const throttle=(!autopilot&&keys.gas)?1:0,brake=(!autopilot&&keys.brake);
+  // D/→ даёт +1 → движение вправо; A/← даёт -1 → влево
   const steer=(!autopilot)?((keys.right?1:0)-(keys.left?1:0)):0;
   const loaded=game.cargo==='loaded';
   const vmax=loaded?30.5:33.3,accel=loaded?7.2:8.5;
@@ -1453,13 +1465,13 @@ function updatePlayer(dt){
     player.speed-=(2+player.speed*.02)*dt*(throttle?0.15:1);
     player.speed=clamp(player.speed,0,vmax);
   }
-  // поперечная: руль с инерцией + центробежный снос в дугах
+  // поперечная: руль с инерцией + центробежный снос наружу дуги
   const authority=clamp(player.speed/10,0,1)*(loaded?.9:1);
   player.latV+=steer*26*authority*dt;
   frameAt(player.s,player.frame);
   const thA=frameAt(player.s+6,F2).theta,thB=frameAt(player.s-6,F3).theta;
-  const kappa=(thA-thB)/12;
-  player.latV-=kappa*player.speed*player.speed*.5*dt;
+  const kappa=(thA-thB)/12; // kappa>0 = поворот влево → сносит вправо (+lat)
+  player.latV+=kappa*player.speed*player.speed*.5*dt;
   player.latV-=player.latV*5.5*dt;
   player.latV=clamp(player.latV,-8.5,8.5);
   // мягкая магнитная «полоса» без ввода
@@ -1541,11 +1553,11 @@ function updatePlayer(dt){
   }
   // груз уничтожен (скрежет/притирки тоже пилят целостность)
   if(state==='playing'&&game.cargo==='loaded'&&game.integrity<=0){failOrder('cargo');return;}
-  // выхлоп при газе
+  // выхлоп при газе (труба на правом борту)
   game.exhaustAcc+=dt;
   if(throttle&&game.exhaustAcc>.07){game.exhaustAcc=0;
     const p=truck.root.position,fr=player.frame;
-    smokeSys.spawn(p.x-fr.t.x*2.9-fr.r.x*.7,.5,p.z-fr.t.z*2.9-fr.r.z*.7,rand(-.4,.4),rand(.8,1.6),rand(-.4,.4),rand(.5,.9),rand(.3,.5),.3,.28,.33,1.2,2);}
+    smokeSys.spawn(p.x-fr.t.x*2.9+fr.r.x*.7,.5,p.z-fr.t.z*2.9+fr.r.z*.7,rand(-.4,.4),rand(.8,1.6),rand(-.4,.4),rand(.5,.9),rand(.3,.5),.3,.28,.33,1.2,2);}
   if(player.s>5200)rebase();
 }
 function scrapeFx(side,dt){
@@ -1660,6 +1672,7 @@ function startShift(){
   D.pauseDiff.textContent=DIFFS[settings.diff].name;
   setState('playing');
   banner('СМЕНА НАЧАЛАСЬ','Газуй к точке А — груз уже ждёт','',2.4);
+  toast('Правостороннее движение: твои полосы справа, встречка слева','good');
   for(let i=0;i<6;i++)spawnCar(1);for(let i=0;i<5;i++)spawnCar(-1);
   // камера сразу за машиной, без рывка из меню
   frameAt(player.s-16,F2);camState.pos.copy(F2.p).addScaledVector(F2.r,player.lat*.6);camState.pos.y=camH;
@@ -1676,16 +1689,17 @@ function flashRed(){D.redFlash.classList.remove('flash');void D.redFlash.offsetW
 function updateTruckVisual(dt,t){
   const f=player.frame;
   truck.root.position.copy(f.p).addScaledVector(f.r,player.lat);
+  // рыскание в сторону заноса: вправо (+latV) = минус угол вокруг Y
   const yawOff=Math.atan2(player.latV,Math.max(player.speed,4))*.6;
-  truck.root.rotation.y=f.theta+yawOff;
+  truck.root.rotation.y=f.theta-yawOff;
   const thA=frameAt(player.s+6,F2).theta,thB=frameAt(player.s-6,F3).theta,kappa=(thA-thB)/12;
-  truck.body.rotation.z=clamp(-player.latV*.028-kappa*player.speed*player.speed*.004,-.18,.18);
+  truck.body.rotation.z=clamp(-player.latV*.028+kappa*player.speed*player.speed*.004,-.18,.18);
   truck.body.rotation.x=clamp(-player.accelVis*.008,-.1,.12);
   truck.wheels.forEach(w=>w.rotation.x+=player.speed*dt/.42);
-  truck.frontPivots.forEach(p=>p.rotation.y=player.steerVis*.32);
+  truck.frontPivots.forEach(p=>p.rotation.y=-player.steerVis*.32); // D → колёса вправо
   truck.brakeMat.color.set(keys.brake&&state==='playing'?0xff6a5a:0x8a2a22);
   const blink=Math.floor(t*6)%2===0&&Math.abs(player.steerVis)>.5;
-  truck.blinkL.visible=blink&&player.steerVis<-.5;truck.blinkR.visible=blink&&player.steerVis>.5;
+  truck.blinkRight.visible=blink&&player.steerVis>.5;truck.blinkLeft.visible=blink&&player.steerVis<-.5;
   const loaded=game.cargo==='loaded';
   truck.beaconGlow.material.opacity=loaded?.5+.35*Math.sin(t*8):0;
   truck.root.visible=!(player.crashBlink>0&&Math.floor(t*10)%2===0);
@@ -1811,13 +1825,13 @@ function updateHUD(dt){
   D.distVal.textContent=fmtDist(dist);
   const w=widthsAt(player.s);
   D.lanesInfo.textContent=`${w.c.lanesP} ⇅ ${w.c.lanesO}`;
-  // стрелка к цели с учётом изгиба дороги
+  // стрелка к цели: экранное право = +lat, поэтому инвертируем мировой угол
   if(dist>25&&(game.phase==='toLoad'||game.phase==='deliver')){
     D.arrowWidget.style.opacity=1;
     farRoadPoint(targetS,_arrowV);
     const dx=_arrowV.x-truck.root.position.x,dz=_arrowV.z-truck.root.position.z;
     const rel=angNorm(Math.atan2(dx,dz)-player.frame.theta);
-    D.arrowRot.setAttribute('transform',`rotate(${(rel*180/Math.PI).toFixed(1)} 20 20)`);
+    D.arrowRot.setAttribute('transform',`rotate(${(-rel*180/Math.PI).toFixed(1)} 20 20)`);
     D.arrowDist.textContent=fmtDist(dist);
   }else D.arrowWidget.style.opacity=.35;
   // груз
@@ -1873,7 +1887,8 @@ function applyQuality(){
   D.qualitySel.value=settings.quality;D.pauseQualitySel.value=settings.quality;
   onResize();saveSettings();
 }
-/* клавиатура (физические коды — работает и на русской раскладке) */
+/* клавиатура (физические коды — работает и на русской раскладке)
+   A/← — влево, D/→ — вправо */
 addEventListener('keydown',e=>{
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();
   switch(e.code){
@@ -1897,7 +1912,7 @@ addEventListener('keyup',e=>{
     case 'KeyD':case 'ArrowRight':keys.right=false;break;
   }
 });
-/* сенсорные кнопки */
+/* сенсорные кнопки: ◀ влево, ▶ вправо */
 function bindTouch(el,key){
   const on=e=>{e.preventDefault();sound.ensure();keys[key]=true;el.classList.add('on');};
   const off=e=>{e.preventDefault();keys[key]=false;el.classList.remove('on');};
