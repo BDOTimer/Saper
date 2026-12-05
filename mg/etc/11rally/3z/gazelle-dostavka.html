@@ -186,10 +186,14 @@ kbd{background:#22303f;border:1px solid #3a4c5f;border-bottom-width:3px;border-r
       <div><kbd>S</kbd><i>тормоз / задний ход</i></div>
       <div><kbd>A</kbd><i>руль влево</i></div>
       <div><kbd>D</kbd><i>руль вправо</i></div>
+      <div><kbd>M</kbd><i>звук вкл / выкл</i></div>
     </div>
     <p class="note">Стрелки тоже работают, R — отменить заказ (−200 ₽). На телефоне — кнопки на экране.<br>
+      Звук автоматически выключается при переключении вкладки.<br>
+      Трасса идёт по холмам и горным серпантинам: каньоны, перевалы, посёлки.<br>
       Разметка: 2–5 полос в твою сторону и 1–4 навстречу — количество меняется по ходу трассы.<br>
-      Выезд на встречную полосу за отбойник — авария. Столкновения бьют груз и съедают время.</p>
+      Выезд на встречную полосу за отбойник — авария. Столкновения бьют груз и съедают время.<br>
+      Звук включается после нажатия «Начать смену».</p>
     <button id="startBtn">НАЧАТЬ СМЕНУ</button>
   </div>
 </div>
@@ -212,6 +216,7 @@ const rnd=(a,b)=>a+(b-a)*rand();                    // случайное чис
 const rndi=(a,b)=>Math.floor(rnd(a,b+1));           // случайное целое
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const lerp=(a,b,t)=>a+(b-a)*t;
+const smoothstep=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
 const wrapAngle=a=>{a=(a+Math.PI)%(2*Math.PI);if(a<0)a+=2*Math.PI;return a-Math.PI;};
 function fmtTime(t){t=Math.max(0,Math.ceil(t));const m=Math.floor(t/60),s=t%60;return m+':'+String(s).padStart(2,'0');}
 function plural(n,one,few,many){const m10=n%10,m100=n%100;
@@ -232,6 +237,24 @@ const CHUNK=180;         // длина чанка дороги, м
 const VMAX=33;           // максимальная скорость игрока, м/с (~119 км/ч)
 
 /* ============================================================
+   ШУМ ДЛЯ РЕЛЬЕФА: детерминированный value-noise + fbm.
+   Якорится к мировым координатам — терраин без швов между чанками.
+============================================================ */
+function hash2(ix,iz){let h=(ix*374761393+iz*668265263)|0;
+  h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return (h>>>0)/4294967296;}
+function vnoise(x,z){const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz;
+  const a=hash2(ix,iz),b=hash2(ix+1,iz),c=hash2(ix,iz+1),d=hash2(ix+1,iz+1);
+  const ux=fx*fx*(3-2*fx),uz=fz*fz*(3-2*fz);
+  return a+(b-a)*ux+(c-a)*uz+(a-b-c+d)*ux*uz;}
+function fbm(x,z,oct){let v=0,amp=0.5,f=1,norm=0;
+  for(let i=0;i<oct;i++){v+=amp*vnoise(x*f+i*17.17,z*f-i*9.13);norm+=amp;amp*=0.5;f*=2.03;}
+  return v/norm;}                                    // нормировка в 0..1
+// высотный профиль дороги: мягкие холмы + длинные подъёмы в горы
+function roadProfile(s){
+  return (fbm(s/430,11.2,3)-0.5)*2*8 + (fbm(s/1500,4.7,2)-0.5)*2*24;
+}
+
+/* ============================================================
    СЦЕНА / РЕНДЕР
 ============================================================ */
 const renderer=new THREE.WebGLRenderer({antialias:true});
@@ -242,9 +265,9 @@ document.body.appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 const SKY=0xaecbdd;
 scene.background=new THREE.Color(SKY);
-scene.fog=new THREE.Fog(SKY,140,540);
+scene.fog=new THREE.Fog(SKY,170,720);
 
-const camera=new THREE.PerspectiveCamera(56,innerWidth/innerHeight,0.5,760);
+const camera=new THREE.PerspectiveCamera(56,innerWidth/innerHeight,0.5,1000);
 addEventListener('resize',()=>{
   camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
   renderer.setSize(innerWidth,innerHeight);
@@ -263,13 +286,207 @@ ground.rotation.x=-Math.PI/2;
 ground.position.y=-0.12;
 scene.add(ground);
 
+/* ============================================================
+   ПРОЦЕДУРНЫЕ ТЕКСТУРЫ (canvas, без внешних файлов):
+   асфальт с зерном и трещинами, трава, скала со стратами,
+   снег, грунт с камешками. Все рисуются при старте.
+============================================================ */
+function makeTex(size,draw){
+  const cv=document.createElement('canvas');cv.width=cv.height=size;
+  const c=cv.getContext('2d');draw(c,size);
+  const t=new THREE.CanvasTexture(cv);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
+  return t;
+}
+const texAsphalt=makeTex(256,(c,S)=>{
+  c.fillStyle='#2f3237';c.fillRect(0,0,S,S);
+  for(let i=0;i<7000;i++){const g=34+Math.random()*46|0;
+    c.fillStyle='rgba('+g+','+g+','+(g+4)+','+(0.10+Math.random()*0.22).toFixed(2)+')';
+    c.fillRect(Math.random()*S,Math.random()*S,1.7,1.7);}
+  for(let i=0;i<24;i++){const r=5+Math.random()*20;
+    c.fillStyle='rgba('+(16+Math.random()*26|0)+','+(18+Math.random()*26|0)+','+(22+Math.random()*26|0)+',0.16)';
+    c.beginPath();c.arc(Math.random()*S,Math.random()*S,r,0,7);c.fill();}
+  c.strokeStyle='rgba(14,15,17,0.5)';c.lineWidth=1;
+  for(let i=0;i<9;i++){c.beginPath();let x=Math.random()*S,y=Math.random()*S;c.moveTo(x,y);
+    for(let k=0;k<5;k++){x+=(Math.random()-0.5)*46;y+=(Math.random()-0.5)*46;c.lineTo(x,y);}c.stroke();}
+});
+const texGrass=makeTex(256,(c,S)=>{
+  c.fillStyle='#4a7030';c.fillRect(0,0,S,S);
+  for(let i=0;i<5200;i++){const t=Math.random();
+    c.fillStyle=t<0.5
+      ?'rgba('+(44+Math.random()*26|0)+','+(82+Math.random()*34|0)+','+(34+Math.random()*20|0)+','+(0.22+Math.random()*0.4).toFixed(2)+')'
+      :'rgba('+(96+Math.random()*34|0)+','+(124+Math.random()*34|0)+','+(52+Math.random()*24|0)+','+(0.15+Math.random()*0.3).toFixed(2)+')';
+    c.fillRect(Math.random()*S,Math.random()*S,1.6,2+Math.random()*3);}
+});
+const texRock=makeTex(256,(c,S)=>{
+  c.fillStyle='#7d7872';c.fillRect(0,0,S,S);
+  for(let y=0;y<S;y+=3+Math.random()*7|0){          // слои-страты
+    const l=Math.random();
+    c.fillStyle=l<0.5
+      ?'rgba('+(58+Math.random()*30|0)+','+(56+Math.random()*28|0)+','+(52+Math.random()*26|0)+',0.3)'
+      :'rgba('+(150+Math.random()*40|0)+','+(146+Math.random()*36|0)+','+(138+Math.random()*34|0)+',0.22)';
+    c.fillRect(0,y,S,2+Math.random()*6);}
+  c.strokeStyle='rgba(40,38,36,0.5)';c.lineWidth=1.2;
+  for(let i=0;i<14;i++){c.beginPath();let x=Math.random()*S,y=Math.random()*S;c.moveTo(x,y);
+    for(let k=0;k<6;k++){x+=(Math.random()-0.5)*30;y+=(Math.random()-0.3)*34;c.lineTo(x,y);}c.stroke();}
+  for(let i=0;i<2200;i++){const g=90+Math.random()*90|0;
+    c.fillStyle='rgba('+g+','+(g-4)+','+(g-8)+','+(0.12+Math.random()*0.25).toFixed(2)+')';
+    c.fillRect(Math.random()*S,Math.random()*S,1.4,1.4);}
+});
+const texSnow=makeTex(128,(c,S)=>{
+  c.fillStyle='#e9eef6';c.fillRect(0,0,S,S);
+  for(let i=0;i<1600;i++){
+    c.fillStyle='rgba('+(170+Math.random()*40|0)+','+(190+Math.random()*36|0)+','+(214+Math.random()*30|0)+','+(0.14+Math.random()*0.3).toFixed(2)+')';
+    c.fillRect(Math.random()*S,Math.random()*S,2+Math.random()*3,2+Math.random()*3);}
+  c.fillStyle='rgba(255,255,255,0.85)';
+  for(let i=0;i<300;i++)c.fillRect(Math.random()*S,Math.random()*S,1.3,1.3);
+});
+const texDirt=makeTex(256,(c,S)=>{
+  c.fillStyle='#75603f';c.fillRect(0,0,S,S);
+  for(let i=0;i<2600;i++){const t=Math.random();
+    c.fillStyle=t<0.55
+      ?'rgba('+(84+Math.random()*32|0)+','+(66+Math.random()*26|0)+','+(44+Math.random()*18|0)+','+(0.2+Math.random()*0.35).toFixed(2)+')'
+      :'rgba('+(122+Math.random()*36|0)+','+(102+Math.random()*30|0)+','+(74+Math.random()*24|0)+','+(0.15+Math.random()*0.3).toFixed(2)+')';
+    c.fillRect(Math.random()*S,Math.random()*S,2+Math.random()*2.5,1.6+Math.random()*2);}
+  for(let i=0;i<160;i++){                            // камешки
+    c.fillStyle='rgba('+(62+Math.random()*46|0)+','+(56+Math.random()*40|0)+','+(48+Math.random()*34|0)+',0.8)';
+    c.beginPath();c.arc(Math.random()*S,Math.random()*S,1+Math.random()*2.2,0,7);c.fill();}
+});
+
+/* ============================================================
+   ШЕЙДЕРНЫЙ «ДВИЖОК»: общий GLSL для всех материалов сцены —
+   свет (солнце + небо), линейный туман, процедурный шум.
+   Цвет биома приходит в vertex-color, текстуры дают деталь,
+   шум — крупные пятна и мелкое зерно.
+============================================================ */
+const sunDir=new THREE.Vector3(80,120,40).normalize();
+const shU={
+  uSunDir:{value:sunDir},
+  uSunCol:{value:new THREE.Color(0xfff1d6).multiplyScalar(0.92)},
+  uSkyL:{value:new THREE.Color(0xdceafc)},
+  uGroundL:{value:new THREE.Color(0x6a7d55)},
+  uFogNear:{value:170},uFogFar:{value:720},
+  uFogColor:{value:new THREE.Color(SKY)}};
+const GLSL_VARY='varying vec3 vW;varying vec3 vN;varying vec3 vC;varying vec3 vVP;';
+const GLSL_LIB=`
+  uniform vec3 uSunDir;uniform vec3 uSunCol;uniform vec3 uSkyL;uniform vec3 uGroundL;
+  uniform vec3 uFogColor;uniform float uFogNear;uniform float uFogFar;
+  float hashg(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
+  float vnoiseg(vec2 p){vec2 i=floor(p);vec2 f=fract(p);f=f*f*(3.0-2.0*f);
+    return mix(mix(hashg(i),hashg(i+vec2(1.0,0.0)),f.x),
+               mix(hashg(i+vec2(0.0,1.0)),hashg(i+vec2(1.0,1.0)),f.x),f.y);}
+  float fbmg(vec2 p){float v=0.0;float a=0.5;
+    for(int i=0;i<4;i++){v+=a*vnoiseg(p);p=p*2.03+11.7;a*=0.5;}return v;}
+  vec3 shadeFog(vec3 alb,vec3 n,float d){
+    float hemi=clamp(n.y*0.5+0.5,0.0,1.0);
+    vec3 amb=mix(uGroundL,uSkyL,hemi);
+    float dif=max(dot(n,uSunDir),0.0);
+    vec3 col=alb*(amb+uSunCol*dif);
+    float ff=clamp((d-uFogNear)/(uFogFar-uFogNear),0.0,1.0);
+    return mix(col,uFogColor,ff);
+  }`;
+const GLSL_VERT=GLSL_VARY+'\nattribute vec3 acolor;\n'+GLSL_LIB+`
+  void main(){
+    vW=(modelMatrix*vec4(position,1.0)).xyz;
+    vN=normalize(mat3(modelMatrix)*normal);
+    vC=acolor;
+    vec4 mv=modelViewMatrix*vec4(position,1.0);
+    vVP=mv.xyz;
+    gl_Position=projectionMatrix*mv;
+  }`;
+const GLSL_FRAG=GLSL_VARY+GLSL_LIB;
+function chunkMat(frag,extra,dbl){
+  return new THREE.ShaderMaterial({
+    uniforms:Object.assign({},shU,extra||{}),
+    vertexShader:GLSL_VERT,fragmentShader:GLSL_FRAG+frag,
+    side:dbl?THREE.DoubleSide:THREE.FrontSide});
+}
+
 // общие материалы чанков (не освобождаются)
-const matRoad=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+const matRoad=chunkMat(`
+  uniform sampler2D tAsphalt;
+  void main(){
+    vec3 n=normalize(vN);
+    vec3 tex=texture2D(tAsphalt,vW.xz*0.14).rgb;      // зерно асфальта
+    vec3 alb=vC*(0.5+2.1*tex);
+    alb*=0.84+0.32*fbmg(vW.xz*0.017);                 // макро-пятна
+    alb*=0.90+0.20*vnoiseg(vW.xz*0.85);
+    gl_FragColor=vec4(shadeFog(alb,n,length(vVP)),1.0);
+  }`,{tAsphalt:{value:texAsphalt}},true);
+const matDirt=chunkMat(`
+  uniform sampler2D tDirt;uniform sampler2D tGrass;
+  void main(){
+    vec3 n=normalize(vN);
+    vec2 uv=vW.xz*0.12;
+    vec3 tex=mix(texture2D(tDirt,uv).rgb,texture2D(tGrass,uv*0.8).rgb,
+                 clamp(fbmg(vW.xz*0.05)*1.5-0.55,0.0,1.0)); // грунт -> трава пятнами
+    vec3 alb=vC*(0.40+1.15*tex);
+    alb*=0.88+0.24*fbmg(vW.xz*0.03);
+    gl_FragColor=vec4(shadeFog(alb,n,length(vVP)),1.0);
+  }`,{tDirt:{value:texDirt},tGrass:{value:texGrass}},true);
+const matTerr=chunkMat(`
+  uniform sampler2D tGrass;uniform sampler2D tRock;uniform sampler2D tSnow;
+  void main(){
+    vec3 n=normalize(vN);
+    float lum=dot(vC,vec3(0.299,0.587,0.114));
+    vec2 uv=vW.xz;
+    float macro=fbmg(uv*0.023);
+    vec3 g=texture2D(tGrass,uv*0.11).rgb;
+    vec3 r=texture2D(tRock,uv*0.075).rgb;
+    vec3 s=texture2D(tSnow,uv*0.05).rgb;
+    float slope=clamp(1.0-n.y,0.0,1.0);
+    float rockW=clamp(slope*3.4+macro*0.7-0.34,0.0,1.0);      // крутизна -> скала
+    float snowW=smoothstep(0.68,0.78,lum+macro*0.14-0.07);    // снежные шапки
+    vec3 tex=mix(g,r,rockW);
+    tex=mix(tex,s,snowW);
+    vec3 alb=vC*(0.36+1.05*tex);
+    alb*=0.84+0.28*macro;
+    alb*=0.92+0.16*vnoiseg(uv*1.35);
+    alb*=mix(1.0,0.87,clamp(slope*1.3,0.0,1.0)*(1.0-snowW)); // склоны чуть темнее
+    gl_FragColor=vec4(shadeFog(alb,n,length(vVP)),1.0);
+  }`,{tGrass:{value:texGrass},tRock:{value:texRock},tSnow:{value:texSnow}},true);
 const matMarkW=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
 const matMarkY=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
-const matSolid=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
-const matTraffic=new THREE.MeshLambertMaterial({vertexColors:true});
+const matSolid=chunkMat(`
+  void main(){
+    vec3 n=normalize(vN);
+    vec3 alb=vC*(0.86+0.26*fbmg(vW.xz*0.30+vW.y*0.55));
+    alb*=0.92+0.16*vnoiseg(vW.xz*2.1+vW.y);
+    gl_FragColor=vec4(shadeFog(alb,n,length(vVP)),1.0);
+  }`);
+const matTraffic=chunkMat(`
+  void main(){
+    vec3 n=normalize(vN);
+    vec3 alb=vC*(0.88+0.22*fbmg(vW.xz*0.25+vW.y*0.6));
+    gl_FragColor=vec4(shadeFog(alb,n,length(vVP)),1.0);
+  }`);
 const shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.25,depthWrite:false});
+
+/* небо-купол: градиент зенит->горизонт, солнце с ореолом;
+   горизонт = цвет тумана, рельеф растворяется в небе без шва */
+const skyMat=new THREE.ShaderMaterial({
+  side:THREE.BackSide,depthWrite:false,
+  uniforms:{uTop:{value:new THREE.Color(0x6d9bd6)},
+            uHor:{value:new THREE.Color(SKY)},
+            uSunDir:{value:sunDir},
+            uSunCol:{value:new THREE.Color(0xfff1d6)}},
+  vertexShader:`varying vec3 vP;
+    void main(){vP=position;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
+  fragmentShader:`varying vec3 vP;
+    uniform vec3 uTop;uniform vec3 uHor;uniform vec3 uSunDir;uniform vec3 uSunCol;
+    void main(){
+      vec3 d=normalize(vP);
+      float h=clamp(d.y,0.0,1.0);
+      vec3 col=mix(uHor,uTop,pow(h,0.6));
+      float s=max(dot(d,uSunDir),0.0);
+      col+=uSunCol*(pow(s,180.0)*0.85+pow(s,8.0)*0.16);
+      col=mix(col,uHor*0.9,smoothstep(0.0,0.15,-d.y));
+      gl_FragColor=vec4(col,1.0);
+    }`});
+const sky=new THREE.Mesh(new THREE.SphereGeometry(850,32,16),skyMat);
+sky.renderOrder=-1;sky.frustumCulled=false;
+scene.add(sky);
 
 /* ============================================================
    ПРОЦЕДУРНАЯ ДОРОГА: СПЛАЙН С НАКОПЛЕНИЕМ КУРСА
@@ -307,7 +524,7 @@ class RoadPath{
     this.secLen=rnd(320,640);
     this.secDone=0;
   }
-  _pushPoint(){this.pts.push({x:this.x,z:this.z,head:this.head});}
+  _pushPoint(){this.pts.push({x:this.x,y:roadProfile(this.s),z:this.z,head:this.head});}
   ensure(sMax){
     while(this.s<sMax){
       if(this.segDone>=this.segLen){this.kCur=this.kTarget;this._newCurveSeg();}
@@ -334,14 +551,15 @@ class RoadPath{
     const t2=t*t,t3=t2*t;
     return {
       x:0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+      y:0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3),
       z:0.5*((2*p1.z)+(-p0.z+p2.z)*t+(2*p0.z-5*p1.z+4*p2.z-p3.z)*t2+(-p0.z+3*p1.z-3*p2.z+p3.z)*t3),
       head:p1.head+(p2.head-p1.head)*t
     };
   }
-  // локальный базис дороги в точке s
+  // локальный базис дороги в точке s (py — высота полотна)
   frame(s){
     const p=this.sample(s);
-    return {px:p.x,pz:p.z,head:p.head,
+    return {px:p.x,py:p.y,pz:p.z,head:p.head,
       fx:Math.sin(p.head),fz:Math.cos(p.head),   // вперёд по дороге
       lx:Math.cos(p.head),lz:-Math.sin(p.head)}; // «влево на экране» (+ к встречным)
   }
@@ -430,23 +648,133 @@ function pushQuad(out,a,b,c,d,r,g,b2){
   const v=[a,b,c,a,c,d];
   for(const p of v){out.pos.push(p[0],p[1],p[2]);out.norm.push(0,1,0);out.col.push(r,g,b2);}
 }
+// квад с реальной нормалью из вершин (для склонов рельефа)
+function pushQuadN(out,a,b,c,d,r,g,b2){
+  const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+  const vx=d[0]-a[0],vy=d[1]-a[1],vz=d[2]-a[2];
+  let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+  if(ny<0){nx=-nx;ny=-ny;nz=-nz;}
+  const v=[a,b,c,a,c,d];
+  for(const p of v){out.pos.push(p[0],p[1],p[2]);out.norm.push(nx,ny,nz);out.col.push(r,g,b2);}
+}
 const mkOut=()=>({pos:[],norm:[],col:[]});
 // собрать меш из буфера; static=true — матрица не меняется
-function meshFrom(out,mat,frozen=true){
+function meshFrom(out,mat,frozen=true,attr='color'){
   if(out.pos.length===0)return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(out.pos,3));
   g.setAttribute('normal',new THREE.Float32BufferAttribute(out.norm,3));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(out.col,3));
+  g.setAttribute(attr,new THREE.Float32BufferAttribute(out.col,3));
   const m=new THREE.Mesh(g,mat);
   m.matrixAutoUpdate=!frozen;
   return m;
 }
 
 /* ============================================================
+   РЕЛЬЕФ: горы, холмы, каньоны. Терраин привязан к дороге:
+   (s — вдоль, off — поперёк) -> высота. У полотна почти плоско,
+   дальше рельеф «отпускает» вверх: холмы, перевалы, стены каньонов.
+   Макро-зоны (горность/каньонность/посёлки) — шум вдоль s,
+   сами горы — fbm в мировых координатах (без швов между чанками).
+============================================================ */
+function mtnAt(s){return smoothstep(0.42,0.62,fbm(s/1150,8.8,2));}       // 0 равнина … 1 горы
+function canyonAt(s){return smoothstep(0.48,0.62,fbm(s/760,4.4,2))*mtnAt(s);} // узкие стены
+function villageAt(s){return fbm(s/650,13.3,2);}                          // зоны посёлков
+function ampAt(s){
+  let amp=6+110*mtnAt(s);                      // холмы ~6 м … горы до ~120 м
+  if(nearPad(s,60))amp*=0.3;                   // у станций рельеф спокойнее
+  return amp;
+}
+// относительная высота гор в мировой точке (минус — долины, плюс — пики)
+function mtnRel(wx,wz,amp){
+  return (fbm(wx/150,wz/150,4)-0.35)*amp + (vnoise(wx/34,wz/34)-0.5)*amp*0.22
+       + (vnoise(wx/13.7,wz/13.7)-0.5)*amp*0.08;   // мелкие скальные детали
+}
+/* --- высота колонки рельефа: ЕДИНСТВЕННАЯ формула высоты.
+   По ней строится меш рельефа, и по ней же ставится КАЖДЫЙ объект
+   сцены (деревья, домики, столбы, кольцо доставки) — поэтому
+   ничего не проваливается под холмы и не висит в воздухе. --- */
+function terrColY(s,off){
+  const f=path.frame(s),w=path.widthsAt(s);
+  const d=Math.abs(off)-(off>=0?w.wO:w.wP);
+  if(d<=0.01)return f.py-0.06;                     // первая колонка чуть ниже полотна
+  const pw=padWeight(s,off);                       // выравнивание под площадку станции
+  if(pw>=0.999)return f.py;
+  const amp=ampAt(s),B=34-26*canyonAt(s);          // равнина 34 м, каньон 8 м
+  const t=smoothstep(0,B,d);
+  const y=f.py+t*mtnRel(f.px+f.lx*off,f.pz+f.lz*off,amp);
+  return pw>0?lerp(y,f.py,pw):y;
+}
+// вес выравнивания рельефа под прямоугольник станции: 1 — на площадке,
+// плавный спад по краям (въезд, задняя граница у склада, вдоль дороги)
+function padWeight(s,off){
+  if(off>=-1||stations.length===0)return 0;
+  let best=0;
+  for(const st of stations){
+    const dS=Math.abs(s-st.s);
+    if(dS>36)continue;
+    const wP=st._wP||path.widthsAt(st.s).wP;
+    const dIn=clamp((-off-wP-0.3)/1.6,0,1);        // въезд от кромки асфальта
+    const dOut=clamp((wP+22.5-(-off))/2.2,0,1);    // задняя граница (склад)
+    const wS=clamp((27-dS)/8,0,1);                 // вдоль дороги
+    const w=clamp(dIn*dOut*wS,0,1);
+    if(w>best)best=w;
+  }
+  return best;
+}
+// барицентрическая высота в треугольнике (меш рельефа состоит именно
+// из таких треугольников) — null, если точка вне треугольника
+function triY(px,pz,A,B,C){
+  const v0x=C.x-A.x,v0z=C.z-A.z,v1x=B.x-A.x,v1z=B.z-A.z;
+  const v2x=px-A.x,v2z=pz-A.z;
+  const d00=v0x*v0x+v0z*v0z,d01=v0x*v1x+v0z*v1z,d11=v1x*v1x+v1z*v1z;
+  const den=d00*d11-d01*d01;
+  if(Math.abs(den)<1e-9)return null;
+  const d20=v2x*v0x+v2z*v0z,d21=v2x*v1x+v2z*v1z;
+  const v=(d11*d20-d01*d21)/den,w=(d00*d21-d01*d20)/den,u=1-v-w;
+  if(u<-0.001||v<-0.001||w<-0.001)return null;
+  return u*A.y+v*C.y+w*B.y;
+}
+// точка колонки сетки рельефа (та же, что вершина меша)
+function colPt(sg,side,dist){
+  const f=path.frame(sg),w=path.widthsAt(sg);
+  const off=side>0?w.wO+dist:-(w.wP+dist);
+  return {x:f.px+f.lx*off,y:terrColY(sg,off),z:f.pz+f.lz*off};
+}
+// высота поверхности в дорожных координатах: ТОЧНО по треугольникам
+// построенного меша (те же ряды TROW и колонки TERR_OFFS). Все объекты
+// сцены ставятся по этой функции — на поверхности, а не внутри гор.
+function groundY(s,off){
+  const f=path.frame(s);
+  const wx=f.px+f.lx*off,wz=f.pz+f.lz*off;
+  const side=off>=0?1:-1;
+  const w=path.widthsAt(s);
+  const d=Math.abs(off)-(side>0?w.wO:w.wP);
+  if(d<=0.02)return f.py;                        // на полотне дороги
+  const T=TERR_OFFS;
+  let i=0;while(i<T.length-2&&d>T[i+1])i++;
+  const sg=Math.floor(s/TROW)*TROW;
+  for(const ii of [i,i-1,i+1]){                  // ячейка может сместиться из-за кривизны
+    if(ii<0||ii>T.length-2)continue;
+    const A=colPt(sg,side,T[ii]),B=colPt(sg,side,T[ii+1]),
+          C=colPt(sg+TROW,side,T[ii+1]),D=colPt(sg+TROW,side,T[ii]);
+    let h=triY(wx,wz,A,B,C);if(h!==null)return h;   // как в pushQuadN: (a,b,c)
+    h=triY(wx,wz,A,C,D);if(h!==null)return h;       // и (a,c,d)
+  }
+  // запасной вариант (за границей сетки) — билинейная оценка
+  const ii=clamp(i,0,T.length-2);
+  const A=colPt(sg,side,T[ii]),B=colPt(sg,side,T[ii+1]),
+        C=colPt(sg+TROW,side,T[ii+1]),D=colPt(sg+TROW,side,T[ii]);
+  const vd=clamp((d-T[ii])/(T[ii+1]-T[ii]),0,1),us=clamp((s-sg)/TROW,0,1);
+  return lerp(lerp(A.y,B.y,vd),lerp(D.y,C.y,vd),us);
+}
+
+/* ============================================================
    ЧАНКИ ДОРОГИ
    Каждый чанк — полотно+обочины, разметка, медианный барьер,
-   отбойники, столбы, деревья. Старые чанки освобождаются.
+   отбойники, столбы, деревья, рельеф, посёлки. Старые чанки
+   освобождаются.
 ============================================================ */
 const chunks=new Map();     // ci -> [meshes]
 
@@ -456,26 +784,67 @@ function nearPad(s,margin){
   return false;
 }
 
+// колонны рельефа: расстояния от кромки полотна (плотная сетка — детализация)
+const TROW=9;                                          // шаг рядов рельефа вдоль дороги, м
+const TERR_OFFS=[0,4,9,15,22,30,39,50,63,78,96,117,142,170,202,238,280,330];
+
+// цвет квада рельефа: трава / скала / снег по высоте и крутизне
+function terrainQuad(out,a,b,c,d){
+  const rel=(a[3]+b[3]+c[3]+d[3])*0.25;
+  const dy=Math.max(Math.abs(a[1]-b[1]),Math.abs(c[1]-d[1]),
+                    Math.abs(a[1]-d[1]),Math.abs(b[1]-c[1]));
+  const j=vnoise(a[0]*0.11,a[2]*0.11);
+  let r,g,bl;
+  if(rel>15+j*10){                                    // снежные шапки
+    r=0.88+0.07*j;g=0.91+0.05*j;bl=0.96;
+  }else if(rel>5+j*8||dy>3.2){                        // скальные склоны
+    const dk=1-clamp(dy/16,0,0.35);
+    r=(0.40+0.09*j)*dk;g=(0.38+0.08*j)*dk;bl=(0.36+0.07*j)*dk;
+  }else{                                              // альпийские луга
+    r=0.20+0.11*j;g=0.37+0.15*j;bl=0.13+0.08*j;
+  }
+  pushQuadN(out,a,b,c,d,r,g,bl);
+}
+
 function buildChunk(ci){
   const s0=ci*CHUNK,s1=s0+CHUNK;
-  const road=mkOut(),markW=mkOut(),markY=mkOut(),solid=mkOut();
+  const road=mkOut(),dirt=mkOut(),terr=mkOut(),markW=mkOut(),markY=mkOut(),solid=mkOut();
 
-  /* --- полотно и обочины лентой поперёк сплайна --- */
-  const step=12,n=Math.ceil(CHUNK/step);
-  let prev=null;
+  /* --- полотно, обочины и рельеф лентой поперёк сплайна --- */
+  const n=Math.ceil(CHUNK/TROW);
+  let prev=null,prevT=null;
   for(let k=0;k<=n;k++){
-    const s=Math.min(s0+k*step,s1);
+    const s=Math.min(s0+k*TROW,s1);
     const f=path.frame(s),w=path.widthsAt(s);
     const j=rand()*0.02-0.01;                       // лёгкий шум оттенка
-    const rowL=[f.px+f.lx*w.wO,0,f.pz+f.lz*w.wO];
-    const rowR=[f.px-f.lx*w.wP,0,f.pz-f.lz*w.wP];
-    const shL=[f.px+f.lx*(w.wO+DIRT_O),0.004,f.pz+f.lz*(w.wO+DIRT_O)];
-    const shR=[f.px-f.lx*(w.wP+DIRT_P),0.004,f.pz-f.lz*(w.wP+DIRT_P)];
+    const rowL=[f.px+f.lx*w.wO,f.py,f.pz+f.lz*w.wO];
+    const rowR=[f.px-f.lx*w.wP,f.py,f.pz-f.lz*w.wP];
+    const shL=[f.px+f.lx*(w.wO+DIRT_O),f.py+0.004,f.pz+f.lz*(w.wO+DIRT_O)];
+    const shR=[f.px-f.lx*(w.wP+DIRT_P),f.py+0.004,f.pz-f.lz*(w.wP+DIRT_P)];
     if(prev){
       pushQuad(road,prev.L,prev.R,rowR,rowL,0.075+j*0.5,0.082+j*0.5,0.09+j*0.5);  // асфальт
-      pushQuad(road,prev.shL,prev.L,rowL,shL,0.21+j,0.16+j,0.1+j);                // грунт слева
-      pushQuad(road,prev.R,prev.shR,shR,rowR,0.21+j,0.16+j,0.1+j);                // грунт справа
+      pushQuad(dirt,prev.shL,prev.L,rowL,shL,0.21+j,0.16+j,0.1+j);                // грунт слева
+      pushQuad(dirt,prev.R,prev.shR,shR,rowR,0.21+j,0.16+j,0.1+j);                // грунт справа
     }
+    /* рельеф по обе стороны: колонны от кромки в горы.
+       Высота — terrColY, та же формула, по которой ставятся объекты */
+    const tL=[],tR=[];
+    for(let i=0;i<TERR_OFFS.length;i++){
+      const d=TERR_OFFS[i];
+      let off=w.wO+d;
+      let y=terrColY(s,off);
+      tL.push([f.px+f.lx*off,y,f.pz+f.lz*off,y-f.py]);
+      off=-(w.wP+d);
+      y=terrColY(s,off);
+      tR.push([f.px+f.lx*off,y,f.pz+f.lz*off,y-f.py]);
+    }
+    if(prevT){
+      for(let i=0;i<TERR_OFFS.length-1;i++){
+        terrainQuad(terr,prevT.L[i],prevT.L[i+1],tL[i+1],tL[i]);
+        terrainQuad(terr,prevT.R[i],prevT.R[i+1],tR[i+1],tR[i]);
+      }
+    }
+    prevT={L:tL,R:tR};
     prev={L:rowL,R:rowR,shL,shR};
   }
 
@@ -489,13 +858,16 @@ function buildChunk(ci){
   buildRails(solid,s0,s1);   // отбойники по внешним краям
   buildMedian(solid,s0,s1);  // разделительный барьер
   buildPoles(solid,s0,s1,ci);// фонарные столбы
-  buildTrees(solid,s0,s1);   // деревья и кусты
+  buildTrees(solid,s0,s1);   // деревья, кусты, трава, валуны
+  buildVillage(solid,s0,s1); // домики посёлков в равнинных зонах
 
   const rec=[];
-  const list=[[road,matRoad],[markW,matMarkW],[markY,matMarkY],[solid,matSolid]];
-  for(const [o,mat] of list){
-    const m=meshFrom(o,mat,true);
-    if(m){scene.add(m);rec.push(m);}
+  const list=[[road,matRoad,'acolor',true],[dirt,matDirt,'acolor',true],
+              [terr,matTerr,'acolor',true],[markW,matMarkW,'color',true],
+              [markY,matMarkY,'color',true],[solid,matSolid,'acolor',false]];
+  for(const [o,mat,at,sf] of list){
+    const m=meshFrom(o,mat,true,at);
+    if(m){m.userData.surf=sf;scene.add(m);rec.push(m);}
   }
   return rec;
 }
@@ -512,10 +884,10 @@ function solidLine(out,s0,s1,offFn,wdt,cr,cg,cb){
 function lineQuad(out,fa,oa,fb,ob,wdt,cr,cg,cb){
   const h=wdt/2,y=0.035;
   const p=[
-    [fa.px+fa.lx*(oa-h),y,fa.pz+fa.lz*(oa-h)],
-    [fa.px+fa.lx*(oa+h),y,fa.pz+fa.lz*(oa+h)],
-    [fb.px+fb.lx*(ob+h),y,fb.pz+fb.lz*(ob+h)],
-    [fb.px+fb.lx*(ob-h),y,fb.pz+fb.lz*(ob-h)]];
+    [fa.px+fa.lx*(oa-h),fa.py+y,fa.pz+fa.lz*(oa-h)],
+    [fa.px+fa.lx*(oa+h),fa.py+y,fa.pz+fa.lz*(oa+h)],
+    [fb.px+fb.lx*(ob+h),fb.py+y,fb.pz+fb.lz*(ob+h)],
+    [fb.px+fb.lx*(ob-h),fb.py+y,fb.pz+fb.lz*(ob-h)]];
   pushQuad(out,p[0],p[1],p[2],p[3],cr,cg,cb);
 }
 // пунктир между полосами одной стороны (3 м линия / 5 м промежуток)
@@ -530,18 +902,21 @@ function dashLines(out,s0,s1){
     for(let i=1;i<sec.lanesO;i++) lineQuad(out,fa, (MEDIAN_HALF+i*LANE_W),fb, (MEDIAN_HALF+i*LANE_W),0.13,0.88,0.88,0.9);
   }
 }
-// отбойники по внешним краям (с разрывом у площадок станций)
+// отбойники по внешним краям (с разрывом у площадок станций).
+// Основание ставится на groundY — на склонах отбойник не висит в воздухе
 function buildRails(out,s0,s1){
   for(let s=s0;s<s1;s+=4){
     if(nearPad(s,30))continue;
+    if(canyonAt(s)>0.25)continue;              // в каньоне — скальная стена вместо отбойника
     const w=path.widthsAt(s),f=path.frame(s);
     _q.setFromAxisAngle(UP_Y,f.head);
     for(const side of [1,-1]){
       const off=side===1?w.wO+DIRT_O-0.4:-(w.wP+DIRT_P-0.4);
       const px=f.px+f.lx*off,pz=f.pz+f.lz*off;
-      pushTpl(out,T_BOX,[px,0.62,pz],_q,[0.07,0.26,4.05],0.74,0.76,0.79);   // рельс
+      const gy=groundY(s+2,off);               // середина сегмента — плавнее на склонах
+      pushTpl(out,T_BOX,[px,gy+0.62,pz],_q,[0.07,0.26,4.05],0.74,0.76,0.79);   // рельс
       if(Math.round(s/4)%2===0)
-        pushTpl(out,T_BOX,[px,0.36,pz],_q,[0.13,0.72,0.13],0.42,0.44,0.47); // стойка
+        pushTpl(out,T_BOX,[px,gy+0.36,pz],_q,[0.13,0.72,0.13],0.42,0.44,0.47); // стойка
     }
   }
 }
@@ -550,7 +925,7 @@ function buildMedian(out,s0,s1){
   for(let s=s0;s<s1;s+=4.5){
     const f=path.frame(s);
     _q.setFromAxisAngle(UP_Y,f.head);
-    pushTpl(out,T_BOX,[f.px,0.30,f.pz],_q,[0.44,0.6,4.5],0.77,0.79,0.82);
+    pushTpl(out,T_BOX,[f.px,0.30+f.py,f.pz],_q,[0.44,0.6,4.5],0.77,0.79,0.82);
   }
 }
 // фонарные столбы с кронштейном над дорогой
@@ -561,43 +936,133 @@ function buildPoles(out,s0,s1,ci){
     const w=path.widthsAt(sp),f=path.frame(sp);
     const side=(((ci*2+i)%2)===0)?1:-1;
     const off=side===1?w.wO+DIRT_O+0.8:-(w.wP+DIRT_P+0.8);
+    const gy=groundY(sp,off);                    // основание столба — на поверхности склона
     _q.setFromAxisAngle(UP_Y,f.head);
-    pushTpl(out,T_CYL,[f.px+f.lx*off,2.9,f.pz+f.lz*off],_q,[0.09,5.8,0.09],0.5,0.52,0.55);
+    pushTpl(out,T_CYL,[f.px+f.lx*off,gy+2.9,f.pz+f.lz*off],_q,[0.09,5.8,0.09],0.5,0.52,0.55);
     const armOff=off-side*1.35;
-    pushTpl(out,T_BOX,[f.px+f.lx*armOff,5.72,f.pz+f.lz*armOff],_q,[2.8,0.1,0.12],0.5,0.52,0.55);
+    pushTpl(out,T_BOX,[f.px+f.lx*armOff,gy+5.72,f.pz+f.lz*armOff],_q,[2.8,0.1,0.12],0.5,0.52,0.55);
     const lampOff=off-side*2.55;
-    pushTpl(out,T_BOX,[f.px+f.lx*lampOff,5.62,f.pz+f.lz*lampOff],_q,[0.5,0.14,0.24],1,0.96,0.72);
+    pushTpl(out,T_BOX,[f.px+f.lx*lampOff,gy+5.62,f.pz+f.lz*lampOff],_q,[0.5,0.14,0.24],1,0.96,0.72);
   });
 }
-// деревья и кусты (исключая зоны станций)
+// растительность: деревья, кусты, пучки травы и валуны на склонах
 function buildTrees(out,s0,s1){
-  const nT=rndi(7,12);
+  const nT=rndi(12,18);
   for(let i=0;i<nT;i++){
     const s=rnd(s0,s1);
     if(nearPad(s,52))continue;
     const w=path.widthsAt(s),f=path.frame(s);
     const side=rand()<0.5?1:-1;
-    const off=side===1?w.wO+rnd(4.5,30):-(w.wP+rnd(4.5,30));
+    const d=rnd(5,64);
+    const off=side===1?w.wO+d:-(w.wP+d);
     const px=f.px+f.lx*off,pz=f.pz+f.lz*off;
+    const gy=groundY(s,off)-0.15;                // ствол чуть утоплен в склон
     _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
-    const sc=rnd(0.8,1.5);
+    const sc=rnd(0.8,1.6)*(mtnAt(s)>0.5?1.15:1); // в горах ели выше
     if(rand()<0.55){ // ель: конус на стволе
-      pushTpl(out,T_CYL,[px,0.6*sc,pz],_q,[0.16*sc,1.2*sc,0.16*sc],0.4,0.28,0.18);
-      pushTpl(out,T_CONE,[px,3.2*sc,pz],_q,[1.25*sc,4.0*sc,1.25*sc],0.23,0.45,0.25);
+      pushTpl(out,T_CYL,[px,gy+0.6*sc,pz],_q,[0.16*sc,1.2*sc,0.16*sc],0.34,0.24,0.15);
+      pushTpl(out,T_CONE,[px,gy+3.1*sc,pz],_q,[1.3*sc,4.4*sc,1.3*sc],0.15,0.36,0.19);
     }else{           // лиственное: шар на стволе
-      pushTpl(out,T_CYL,[px,1.0*sc,pz],_q,[0.18*sc,2.0*sc,0.18*sc],0.44,0.31,0.2);
-      pushTpl(out,T_SPH,[px,2.6*sc,pz],_q,[1.7*sc,1.5*sc,1.7*sc],0.3,0.55,0.28);
+      pushTpl(out,T_CYL,[px,gy+1.0*sc,pz],_q,[0.18*sc,2.0*sc,0.18*sc],0.40,0.28,0.18);
+      pushTpl(out,T_SPH,[px,gy+2.7*sc,pz],_q,[1.8*sc,1.5*sc,1.8*sc],0.25,0.48,0.22);
     }
   }
-  for(let i=0;i<5;i++){
+  for(let i=0;i<7;i++){ // кусты
+    const s=rnd(s0,s1);
+    if(nearPad(s,45))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    const side=rand()<0.5?1:-1;
+    const d=rnd(2,10);
+    const off=side===1?w.wO+d:-(w.wP+d);
+    const gy=groundY(s,off);
+    _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
+    const sc=rnd(0.5,1.0);
+    pushTpl(out,T_SPH,[f.px+f.lx*off,gy+0.3*sc,f.pz+f.lz*off],_q,
+      [0.9*sc,0.6*sc,0.9*sc],0.30,0.46,0.20);
+  }
+  for(let i=0;i<14;i++){ // пучки травы у обочины
+    const s=rnd(s0,s1);
+    if(nearPad(s,34))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    const side=rand()<0.5?1:-1;
+    const d=rnd(1.5,8);
+    const off=side===1?w.wO+d:-(w.wP+d);
+    const gy=groundY(s,off);
+    _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
+    pushTpl(out,T_CONE,[f.px+f.lx*off,gy+0.24,f.pz+f.lz*off],_q,
+      [rnd(0.3,0.55),rnd(0.45,0.75),rnd(0.3,0.55)],0.36,0.54,0.18);
+  }
+  for(let i=0;i<6;i++){ // валуны на склонах
     const s=rnd(s0,s1);
     if(nearPad(s,52))continue;
     const w=path.widthsAt(s),f=path.frame(s);
     const side=rand()<0.5?1:-1;
-    const off=side===1?w.wO+rnd(2.2,6):-(w.wP+rnd(2.2,6));
+    const d=rnd(14,85);
+    const off=side===1?w.wO+d:-(w.wP+d);
+    const gy=groundY(s,off);
+    const sc=rnd(0.5,2.4);
     _q.setFromAxisAngle(UP_Y,rnd(0,6.28));
-    const sc=rnd(0.5,1.0);
-    pushTpl(out,T_SPH,[f.px+f.lx*off,0.35*sc,f.pz+f.lz*off],_q,[0.8*sc,0.55*sc,0.8*sc],0.33,0.5,0.26);
+    pushTpl(out,T_BOX,[f.px+f.lx*off,gy+sc*0.28,f.pz+f.lz*off],_q,
+      [sc*1.7,sc*0.8,sc*1.35],0.42,0.41,0.40);
+  }
+}
+// посёлки: домики с двускатной крышей, забор и садовое дерево
+function buildVillage(out,s0,s1){
+  let zone=false;                              // зона — в любой трети чанка
+  for(const q of [s0+45,s0+90,s0+135])
+    if(villageAt(q)>0.58&&mtnAt(q)<0.35){zone=true;break;}
+  if(!zone)return;
+  const nH=rndi(2,6);
+  for(let i=0;i<nH;i++){
+    const s=rnd(s0+10,s1-10);
+    if(nearPad(s,55))continue;
+    const w=path.widthsAt(s),f=path.frame(s);
+    const side=rand()<0.5?1:-1;
+    const d=rnd(13,34);
+    const off=side===1?w.wO+d:-(w.wP+d);
+    // участок должен быть достаточно плоским под дом (высота — groundY, как у меша)
+    const y0=groundY(s,off),y1=groundY(s+4,off),y2=groundY(s-4,off),
+          y3=groundY(s,off-side*4),y4=groundY(s,off+side*4);
+    if(Math.max(Math.abs(y1-y0),Math.abs(y2-y0),Math.abs(y3-y0),Math.abs(y4-y0))>1.3)continue;
+    const px=f.px+f.lx*off,pz=f.pz+f.lz*off;
+    const gy=y0-0.3;                              // фундамент утоплен в склон
+    const h2=f.head+rnd(-0.15,0.15);
+    const qh=new THREE.Quaternion().setFromAxisAngle(UP_Y,h2);
+    const hw=5.4,hh=3.0,hd=4.4;
+    /* цоколь: широкий бетонный «фундамент» прячет низ стен на склоне —
+       дом всегда стоит на поверхности, щелей под ним не видно */
+    pushTpl(out,T_BOX,[px,gy-0.55,pz],qh,[hw+0.8,2.0,hd+0.8],0.40,0.39,0.38);
+    const wallC=rand()<0.5?[0.78,0.72,0.58]:[0.62,0.50,0.38];
+    const roofC=rand()<0.5?[0.44,0.24,0.17]:[0.34,0.37,0.42];
+    /* сруб */
+    pushTpl(out,T_BOX,[px,gy+hh/2,pz],qh,[hw,hh,hd],wallC[0],wallC[1],wallC[2]);
+    /* двускатная крыша: конёк вдоль дороги */
+    const ql=qh.clone().multiply(Q_ROOF_L),qr=qh.clone().multiply(Q_ROOF_R);
+    const cx=1.5*Math.cos(h2),cz=-1.5*Math.sin(h2);
+    pushTpl(out,T_BOX,[px+cx,gy+hh+0.95,pz+cz],ql,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
+    pushTpl(out,T_BOX,[px-cx,gy+hh+0.95,pz-cz],qr,[3.5,0.16,hd+0.7],roofC[0],roofC[1],roofC[2]);
+    pushTpl(out,T_BOX,[px,gy+hh+1.72,pz],qh,[0.7,0.15,hd+0.7],roofC[0],roofC[1],roofC[2]); // конёк
+    const fx=-side*(hw/2+0.08),fc=Math.cos(h2),fs=Math.sin(h2);
+    /* труба на скате крыши (локальная точка 0.9, крыша, -0.8) */
+    pushTpl(out,T_BOX,[px+0.9*fc-0.8*fs,gy+hh+1.15,pz-0.9*fs-0.8*fc],qh,[0.45,1.0,0.45],0.5,0.48,0.46);
+    /* дверь и окна на фасаде (в сторону дороги) */
+    pushTpl(out,T_BOX,[px+fx*fc,gy+1.1,pz-fx*fs],qh,[0.14,2.2,1.3],0.30,0.20,0.12);
+    for(const wz of [-1.3,1.3])
+      pushTpl(out,T_BOX,[px+fx*fc+Math.sin(h2)*wz,gy+1.8,pz-fx*fs+Math.cos(h2)*wz],qh,
+        [0.14,0.9,1.0],0.75,0.88,0.95);
+    /* забор вдоль дороги */
+    const foff=off-side*3.4;
+    for(const ds of [-2.4,2.4]){
+      const ff=path.frame(s+ds);
+      pushTpl(out,T_BOX,[ff.px+ff.lx*foff,groundY(s+ds,foff)+0.45,ff.pz+ff.lz*foff],
+        _q.setFromAxisAngle(UP_Y,ff.head),[0.09,0.55,2.3],0.55,0.42,0.28);
+    }
+    /* садовое дерево */
+    const goff=off+side*rnd(4,6);
+    pushTpl(out,T_CYL,[f.px+f.lx*goff,groundY(s,goff)+0.7,f.pz+f.lz*goff],
+      _q.setFromAxisAngle(UP_Y,rnd(0,6.28)),[0.14,1.4,0.14],0.40,0.28,0.18);
+    pushTpl(out,T_SPH,[f.px+f.lx*goff,groundY(s,goff)+1.9,f.pz+f.lz*goff],Q0,
+      [1.2,1.0,1.2],0.28,0.52,0.23);
   }
 }
 
@@ -737,10 +1202,10 @@ function buildTrafficMesh(kind,c){
       pushTpl(out,T_BOX,[x,0.7,-2.33],Q0,[0.3,0.12,0.06],lightR[0],lightR[1],lightR[2]);
     }
   }
-  const mesh=meshFrom(out,matTraffic,false);
+  const mesh=meshFrom(out,matTraffic,false,'acolor');
   const sh=new THREE.Mesh(new THREE.PlaneGeometry(hw*2.3,hl*2.05),shadowMat);
   sh.rotation.x=-Math.PI/2;sh.position.y=0.055;
-  const gr=new THREE.Group();gr.add(mesh);gr.add(sh);
+  const gr=new THREE.Group();gr.rotation.order='YXZ';gr.add(mesh);gr.add(sh);
   return {gr,hw,hl};
 }
 function initTraffic(){
@@ -773,7 +1238,7 @@ function trySpawn(){
     v:laneSpeed(side,lane,nL)*rnd(0.92,1.08),
     offCur:off,offTgt:off,
     x:f.px+f.lx*off,z:f.pz+f.lz*off};
-  slot.gr.position.set(car.x,0,car.z);
+  slot.gr.position.set(car.x,f.py,car.z);
   slot.gr.rotation.y=f.head+(side==='O'?Math.PI:0);
   active.push(car);
 }
@@ -805,8 +1270,11 @@ function updateTraffic(dt){
     const f=path.frame(c.s);                     // позиция по сплайну + нормаль полосы
     c.x=f.px+f.lx*c.offCur;
     c.z=f.pz+f.lz*c.offCur;
-    c.p.gr.position.set(c.x,0,c.z);
+    // уклон дороги впереди/позади: машина наклоняется по склону
+    const k=(path.frame(c.s+2.5).py-path.frame(c.s-2.5).py)*0.2;
+    c.p.gr.position.set(c.x,f.py,c.z);
     c.p.gr.rotation.y=f.head+(c.side==='O'?Math.PI:0);  // нос по ходу движения
+    c.p.gr.rotation.x=-Math.atan(k)*(c.side==='P'?1:-1); // тангаж по склону
     // удаление вне зоны видимости
     const behind=c.side==='P'?c.s<player.s-70:c.s<player.s-45;
     const far=c.s>player.s+950;
@@ -897,7 +1365,7 @@ function buildStation(s,type){
   path.ensure(s+140);
   const f=path.frame(s),w=path.widthsAt(s);
   const g=new THREE.Group();
-  g.position.set(f.px,0,f.pz);
+  g.position.set(f.px,f.py,f.pz);            // площадка на высоте полотна
   g.rotation.y=f.head;                       // ориентация по курсу дороги
   const out=mkOut();
   const isLoad=type==='load';
@@ -921,7 +1389,7 @@ function buildStation(s,type){
       [rnd(0.7,1),rnd(0.7,1),rnd(0.7,1)],0.65,0.47,0.27);
   /* столб с вывеской перед съездом */
   pushTpl(out,T_CYL,[-(w.wP+1.2),1.5,-12.5],Q0,[0.09,3,0.09],0.45,0.47,0.5);
-  const mesh=meshFrom(out,matSolid,true);
+  const mesh=meshFrom(out,matSolid,true,'acolor');
   g.add(mesh);
   /* вывеска (отдельный меш с текстурой) */
   const sign=new THREE.Mesh(new THREE.PlaneGeometry(3.4,0.95),
@@ -936,12 +1404,12 @@ function buildStation(s,type){
   ringM._own=true;
   const ring=new THREE.Mesh(new THREE.RingGeometry(2.5,3.3,28),ringM);
   ring.rotation.x=-Math.PI/2;
-  ring.position.set(padCX,0.17,0);
+  ring.position.set(padCX,0.19,0);          // над плитой площадки — на поверхности рельефа
   g.add(ring);
   scene.add(g);
   /* мировая точка центра площадки (для триггера и стрелки) */
   const wx=f.px+f.lx*padCX,wz=f.pz+f.lz*padCX;
-  stations.push({s,type,group:g,ring,ringM,padCX,wx,wz,
+  stations.push({s,type,group:g,ring,ringM,padCX,wx,wz,_wP:w.wP,
     fx:f.fx,fz:f.fz,lx:f.lx,lz:f.lz});
 }
 /* триггер: 2D-проверка в плоскости XZ (в локальном базисе станции) */
@@ -961,7 +1429,9 @@ const game={state:'MENU',order:0,money:0,done:0,cargo:'empty',cargoHP:1,
   timerT:0,timerMax:0,loadT:0,crashT:0,endT:0,aS:0,bS:0,stA:null,stB:null,hintT:0};
 
 function newOrder(){
+  const olds=stations.map(st=>st.s);
   clearStations();
+  for(const os of olds)rebuildChunksAround(os,55);  // вернуть рельеф там, где были площадки
   game.order++;
   game.aS=player.s+300+rnd(0,180);
   game.bS=game.aS+480+rnd(0,420);
@@ -984,6 +1454,7 @@ function fail(reason){
   game.money=Math.max(0,game.money-200);
   game.state='FAIL';game.endT=3;
   player.speed=0;
+  sfxFail();
   setMsg('Заказ провален: '+reason,'Штраф −200 ₽, груз передадут другому водителю',3);
 }
 
@@ -997,6 +1468,7 @@ function triggerCrash(){
     if(game.cargoHP<=0){game.cargoHP=0;fail('Груз уничтожен в аварии');return;}
   }
   game.state='CRASH';game.crashT=2.2;
+  sfxCrash();
   flash();
   setMsg('АВАРИЯ! Выезд на встречную полосу',
     wasUnload?'Ремонт: −10 секунд, груз повреждён':'Ремонт машины: пара секунд',2.4);
@@ -1009,6 +1481,7 @@ function updateGame(dt){
       if(onPad(game.stA)){
         if(player.speed<16){
           game.state='LOADING';game.loadT=0;player.speed=0;
+          sfxLoad();
           setMsg('Идёт загрузка…','Погрузка паллет в кузов',2.8);
         }else if(game.hintT<=0){
           game.hintT=2.5;
@@ -1031,6 +1504,7 @@ function updateGame(dt){
       if(onPad(game.stB)){
         if(player.speed<16){
           game.state='UNLOADING';game.loadT=0;player.speed=0;
+          sfxUnload();
           setMsg('Идёт разгрузка…','Принимаем груз',2.6);
         }else if(game.hintT<=0){
           game.hintT=2.5;
@@ -1051,6 +1525,7 @@ function updateGame(dt){
         const sum=Math.round((350+(game.bS-game.aS)*0.45)*(0.55+0.45*timeF)*(0.45+0.55*game.cargoHP));
         game.money+=sum;game.done++;
         game.state='DONE';game.endT=3;
+        sfxSuccess();
         setMsg('Доставлено! +'+sum+' ₽',
           'Целостность груза: '+Math.round(game.cargoHP*100)+'% · в запасе '+fmtTime(Math.max(0,game.timerT)),3);
       }
@@ -1080,7 +1555,12 @@ const keyMap={KeyW:'w',ArrowUp:'w',KeyS:'s',ArrowDown:'s',
 addEventListener('keydown',e=>{
   const k=keyMap[e.code];
   if(k){keys[k]=true;e.preventDefault();}
+  if(audio.ctx&&audio.ctx.state==='suspended')audio.ctx.resume(); // оживить звук по жесту
   if(!started&&(e.code==='Enter'||e.code==='Space'))startGame();
+  if(e.code==='KeyM'&&audio.master){                    // звук вкл/выкл
+    audio.muted=!audio.muted;
+    audio.master.gain.value=audio.muted?0:0.45;
+  }
   if(e.code==='KeyR'&&started&&(game.state==='TO_LOAD'||game.state==='TO_UNLOAD'))
     fail('Заказ отменён водителем');
 });
@@ -1097,6 +1577,119 @@ for(const [id,k] of [['btnL','a'],['btnR','d'],['btnGas','w'],['btnBrake','s']])
   elB.addEventListener('pointercancel',off);
   elB.addEventListener('pointerleave',off);
 }
+
+/* ============================================================
+   ЗВУК (WebAudio, без аудиофайлов)
+   Мотор: три осциллятора + шум впуска, частота/громкость от
+   скорости с «передачами»; ветер от квадрата скорости.
+   События: погрузка/разгрузка (гидравлика + бипы), удар,
+   авария, доставка, провал. Клавиша M — выключить звук.
+============================================================ */
+const audio={ctx:null,master:null,eng:null,lp:null,o1:null,o2:null,o3:null,
+             gn:null,gw:null,noise:null,muted:false};
+function initAudio(){
+  if(audio.ctx){if(audio.ctx.state==='suspended')audio.ctx.resume();return;}
+  const C=new (window.AudioContext||window.webkitAudioContext)();
+  audio.ctx=C;
+  const master=C.createGain();master.gain.value=0.45;master.connect(C.destination);
+  audio.master=master;
+  const eng=C.createGain();eng.gain.value=0;eng.connect(master);audio.eng=eng;
+  const lp=C.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;lp.Q.value=0.7;
+  lp.connect(eng);audio.lp=lp;
+  const mk=(type,gain)=>{const o=C.createOscillator(),g=C.createGain();
+    o.type=type;g.gain.value=gain;o.connect(g);g.connect(lp);o.start();return o;};
+  audio.o1=mk('sawtooth',0.5);   // основной тон мотора
+  audio.o2=mk('square',0.13);    // жёсткая гармоника
+  audio.o3=mk('sine',0.6);       // низкий гул
+  /* общий белый шум: впуск мотора + набегающий поток */
+  const buf=C.createBuffer(1,C.sampleRate,C.sampleRate);
+  const d=buf.getChannelData(0);
+  for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  audio.noise=buf;
+  const mkN=(freq,q)=>{const src=C.createBufferSource();src.buffer=buf;src.loop=true;
+    const f=C.createBiquadFilter();f.type='bandpass';f.frequency.value=freq;f.Q.value=q;
+    const g=C.createGain();g.gain.value=0;src.connect(f);f.connect(g);g.connect(eng);
+    src.start();return g;};
+  audio.gn=mkN(520,0.8);         // впуск
+  audio.gw=mkN(1600,0.5);        // ветер
+  audio.gw.disconnect();audio.gw.connect(master); // ветер громче всех — мимо движка
+}
+function updateEngine(){
+  if(!audio.ctx||audio.ctx.state!=='running')return;
+  const t=audio.ctx.currentTime,sp=Math.abs(player.speed);
+  const gear=Math.min(4,Math.floor(sp/7.5));            // «передачи»
+  const tt=clamp((sp-gear*7.5)/7.5,0,1);
+  const idle=sp<0.4?0.16:0;                             // холостой ход
+  const rpm=clamp(0.22+0.78*tt+idle,0,1.05);
+  const f=34+rpm*76;                                    // 34…110 Гц
+  const th=(keys.w&&(game.state==='TO_LOAD'||game.state==='TO_UNLOAD'))?0.25:0;
+  audio.o1.frequency.setTargetAtTime(f,t,0.08);
+  audio.o2.frequency.setTargetAtTime(f*2.02,t,0.08);
+  audio.o3.frequency.setTargetAtTime(f*0.5,t,0.08);
+  audio.lp.frequency.setTargetAtTime(300+rpm*1900+th*400,t,0.1);
+  audio.eng.gain.setTargetAtTime(0.055+rpm*0.075+th*0.05,t,0.1);
+  audio.gn.gain.setTargetAtTime(rpm*0.12+th*0.1,t,0.1);
+  audio.gw.gain.setTargetAtTime(Math.min((sp/VMAX)*(sp/VMAX)*0.22,0.22),t,0.15);
+}
+function tone(f0,f1,dur,type,vol,delay=0){
+  if(!audio.ctx)return;
+  const t=audio.ctx.currentTime+delay;
+  const o=audio.ctx.createOscillator(),g=audio.ctx.createGain();
+  o.type=type;o.frequency.setValueAtTime(Math.max(f0,1),t);
+  o.frequency.exponentialRampToValueAtTime(Math.max(f1,1),t+dur);
+  g.gain.setValueAtTime(0.0001,t);
+  g.gain.exponentialRampToValueAtTime(vol,t+0.03);
+  g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  o.connect(g);g.connect(audio.master);o.start(t);o.stop(t+dur+0.1);
+}
+function noiseBurst(dur,freq,vol,delay=0){
+  if(!audio.ctx)return;
+  const t=audio.ctx.currentTime+delay;
+  const src=audio.ctx.createBufferSource();src.buffer=audio.noise;
+  const f=audio.ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=freq;
+  const g=audio.ctx.createGain();
+  g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+  src.connect(f);f.connect(g);g.connect(audio.master);src.start(t);src.stop(t+dur+0.1);
+}
+function hum(dur,vol){                       // гидравлика погрузчика
+  if(!audio.ctx)return;
+  const t=audio.ctx.currentTime;
+  const src=audio.ctx.createBufferSource();src.buffer=audio.noise;src.loop=true;
+  const f=audio.ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=240;
+  const g=audio.ctx.createGain();
+  g.gain.setValueAtTime(0.0001,t);g.gain.linearRampToValueAtTime(vol,t+0.4);
+  g.gain.setValueAtTime(vol,t+Math.max(0.5,dur-0.4));
+  g.gain.linearRampToValueAtTime(0.0001,t+dur);
+  src.connect(f);f.connect(g);g.connect(audio.master);src.start(t);src.stop(t+dur+0.1);
+}
+function sfxLoad(){hum(2.7,0.16);
+  tone(392,392,0.16,'triangle',0.22,0.3);tone(523,523,0.16,'triangle',0.22,1.2);
+  tone(659,659,0.24,'triangle',0.24,2.1);}
+function sfxUnload(){hum(2.7,0.16);
+  tone(659,659,0.16,'triangle',0.22,0.3);tone(523,523,0.16,'triangle',0.22,1.2);
+  tone(392,392,0.24,'triangle',0.24,2.1);}
+function sfxSuccess(){tone(523,523,0.12,'triangle',0.25);tone(659,659,0.12,'triangle',0.25,0.12);
+  tone(784,784,0.12,'triangle',0.25,0.24);tone(1046,1046,0.3,'triangle',0.28,0.36);}
+function sfxFail(){tone(233,116,0.7,'sawtooth',0.2);noiseBurst(0.3,400,0.18,0.5);}
+function sfxThud(){noiseBurst(0.16,500,0.5);tone(110,36,0.28,'sine',0.5);}
+function sfxCrash(){noiseBurst(0.5,900,0.6);tone(140,30,0.5,'sine',0.6);
+  tone(800,220,0.2,'square',0.15);}
+
+/* ============================================================
+   АВТОТИШИНА: rAF в скрытой вкладке останавливается сам, а
+   AudioContext — нет: мотор продолжал бы гудеть в фоне.
+   Поэтому при уходе со вкладки (или потере фокуса окном)
+   приостанавливаем контекст, при возврате — оживляем.
+============================================================ */
+document.addEventListener('visibilitychange',()=>{
+  if(!audio.ctx)return;
+  if(document.hidden)audio.ctx.suspend();
+  else if(started&&!audio.muted)audio.ctx.resume();
+});
+addEventListener('blur',()=>{if(audio.ctx&&audio.ctx.state==='running')audio.ctx.suspend();});
+addEventListener('focus',()=>{
+  if(audio.ctx&&!document.hidden&&!audio.muted&&started)audio.ctx.resume();
+});
 
 /* ============================================================
    ФИЗИКА ИГРОКА (упрощённая аркадная)
@@ -1155,6 +1748,7 @@ function updatePlayer(dt){
   const f=path.frame(p.s);
   p.wx=f.px+f.lx*p.off;
   p.wz=f.pz+f.lz*p.off;
+  p.wy=f.py;                         // высота машины над уровнем моря
   const yaw=f.head+p.psi;            // нос по курсу
   /* столкновения с трафиком (точные OBB-коллайдеры) */
   if(game.state==='TO_LOAD'||game.state==='TO_UNLOAD'){
@@ -1166,6 +1760,7 @@ function updatePlayer(dt){
       p.off-=Math.sign(dOff||1)*0.5;   // отталкивание
       p.psi-=Math.sign(dOff||1)*0.1;
       hit.v*=0.55;
+      sfxThud();
       if(game.state==='TO_UNLOAD'){
         game.timerT-=4;game.cargoHP-=0.12;
         flash();
@@ -1177,12 +1772,15 @@ function updatePlayer(dt){
       }
     }
   }
-  /* ориентация модели */
-  truck.position.set(p.wx,0,p.wz);
+  /* ориентация модели: высота полотна + тангаж по склону */
+  const f2=path.frame(p.s+4);
+  const slope=(f2.py-f.py)/4;
+  truck.position.set(p.wx,f.py,p.wz);
   truck.rotation.y=yaw;
   const onGrass=p.off<-(path.widthsAt(p.s).wP+0.45)&&!nearPad(p.s,30)&&Math.abs(p.speed)>1;
   truck.rotation.z=(-p.steer*0.35-p.psi)*0.09+(onGrass?rnd(-0.02,0.02):0); // крен
-  truck.rotation.x=clamp((keys.w&&driving?-0.012:0)+(keys.s&&p.speed>1?0.02:0),-0.03,0.03);
+  truck.rotation.x=clamp(-Math.atan(slope)*0.9
+    +(keys.w&&driving?-0.012:0)+(keys.s&&p.speed>1?0.02:0),-0.22,0.22);
   const spin=p.speed*dt/0.42;
   for(const wg of allWheels)wg.rotation.x+=spin;
   wheelFL.rotation.y=wheelFR.rotation.y=p.steer*0.45;
@@ -1195,14 +1793,15 @@ let camHead=0,camInit=false;
 const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();
 function updateCamera(dt){
   const f=path.frame(player.s);
+  const py=player.wy||0;
   camHead+=wrapAngle(f.head-camHead)*(1-Math.exp(-3.2*dt));
   const fx=Math.sin(camHead),fz=Math.cos(camHead);
   const dx=player.wx-fx*8.5,dz=player.wz-fz*8.5;
   const lx=player.wx+fx*11.5,lz=player.wz+fz*11.5;
-  if(!camInit){camPos.set(dx,13.6,dz);camLook.set(lx,0,lz);camInit=true;}
+  if(!camInit){camPos.set(dx,py+13.6,dz);camLook.set(lx,py,lz);camInit=true;}
   const k=1-Math.exp(-6*dt);
-  camPos.x+=(dx-camPos.x)*k;camPos.y+=(13.6-camPos.y)*k;camPos.z+=(dz-camPos.z)*k;
-  camLook.x+=(lx-camLook.x)*k;camLook.z+=(lz-camLook.z)*k;
+  camPos.x+=(dx-camPos.x)*k;camPos.y+=(py+13.6-camPos.y)*k;camPos.z+=(dz-camPos.z)*k;
+  camLook.x+=(lx-camLook.x)*k;camLook.y+=(py-camLook.y)*k;camLook.z+=(lz-camLook.z)*k;
   camera.position.copy(camPos);
   camera.lookAt(camLook);
 }
@@ -1302,14 +1901,17 @@ function tick(){
     st.ringM.opacity=0.6+0.3*Math.sin(t*4.2+1);
   }
   updateCamera(dt);
+  sky.position.copy(camera.position);   // небо-купол всегда вокруг камеры
   updateHUD();
-  ground.position.set(Math.round(player.wx/80)*80,-0.12,Math.round(player.wz/80)*80);
+  updateEngine();                    // частота/громкость мотора от скорости
+  ground.position.set(Math.round(player.wx/80)*80,(player.wy||0)-6,Math.round(player.wz/80)*80);
   renderer.render(scene,camera);
 }
 function startGame(){
   if(started)return;
   started=true;
   $('start').style.display='none';
+  initAudio();                      // звук стартует по клику/клавише (жест пользователя)
   newOrder();
 }
 $('startBtn').addEventListener('click',startGame);
@@ -1327,10 +1929,24 @@ updateCamera(0.016);
 tick();
 
 /* отладочные хуки (не влияют на игру) */
-window.__g={game,player,path,stations,active,scene,
+window.__g={game,player,path,stations,active,scene,chunks,
   start:()=>startGame(),
   tp:(s,off)=>{player.s=s;if(off!==undefined)player.off=off;},
-  key:(k,v)=>{keys[k]=v!==undefined?v:true;}};
+  key:(k,v)=>{keys[k]=v!==undefined?v:true;},
+  audio:()=>({st:audio.ctx?audio.ctx.state:'none',
+    f:audio.o1?+audio.o1.frequency.value.toFixed(1):0,
+    eng:audio.eng?+audio.eng.gain.value.toFixed(3):0,
+    wind:audio.gw?+audio.gw.gain.value.toFixed(3):0,muted:audio.muted}),
+  info:()=>renderer.info.render,
+  rayY:(x,z)=>{                       // высота поверхности лучом вниз (для тестов)
+    const rc=new THREE.Raycaster(new THREE.Vector3(x,420,z),new THREE.Vector3(0,-1,0),0,1500);
+    const arr=[];for(const rec of chunks.values())for(const m of rec)
+      if(m.userData.surf)arr.push(m);
+    const h=rc.intersectObjects(arr,false);
+    for(const it of h)if(it.object.userData.surf)return it.point.y;
+    return null;
+  },
+  dbg:{groundY,ampAt,canyonAt,mtnAt,villageAt,padWeight}};
 </script>
 </body>
 </html>
