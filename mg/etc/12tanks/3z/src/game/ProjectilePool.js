@@ -1,7 +1,10 @@
-// ===== Пул снарядов: аркадные светящиеся шары с гравитацией, рикошетами и сплэшем =====
+// ===== Пул снарядов: шары с процедурной текстурой и PBR-освещением =====
+// Шары отбрасывают настоящие тени на стол и предметы, покрытие — мраморный металл
+// с прозрачным лаком, отражения из процедурного окружения, светящиеся жилы под bloom.
 import * as THREE from 'three';
 import { CONFIG } from '../config.js';
 import { dist2 } from '../utils.js';
+import { initShellAssets, getShellMaterial } from './ShellMaterials.js';
 
 const MAX_SHELLS = 72;
 
@@ -9,15 +12,17 @@ export class ProjectilePool {
   constructor(game) {
     this.game = game;
     this.items = [];
-    const geo = new THREE.SphereGeometry(1, 10, 8);
+    initShellAssets(game.renderer);       // процедурные карты + окружение генерируются один раз
+    const geo = new THREE.SphereGeometry(1, 24, 18); // гладкая сфера под PBR-блики
 
     for (let i = 0; i < MAX_SHELLS; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0x64e0ff });
-      const mesh = new THREE.Mesh(geo, mat);
+      const mesh = new THREE.Mesh(geo, getShellMaterial(0x64e0ff));
       mesh.visible = false;
+      mesh.castShadow = true;             // шар отбрасывает настоящую тень на стол и предметы
       game.scene.add(mesh);
       this.items.push({
-        mesh, mat, active: false,
+        mesh, active: false,
+        trailColor: 0x64e0ff,
         pos: new THREE.Vector3(), vel: new THREE.Vector3(),
         owner: 'player', damage: 0, splash: 0, bounces: 0, radius: 0.18,
         trailTimer: 0, life: 0, spin: Math.random() * 7,
@@ -40,7 +45,8 @@ export class ProjectilePool {
     s.radius = radius;
     s.life = 5;
     s.trailTimer = 0;
-    s.mat.color.set(color);
+    s.trailColor = color;
+    s.mesh.material = getShellMaterial(color); // кешированный PBR-материал под цвет снаряда
     s.mesh.scale.setScalar(radius / 0.18);
     s.mesh.visible = true;
     s.mesh.position.copy(pos);
@@ -63,7 +69,7 @@ export class ProjectilePool {
       s.trailTimer -= dt;
       if (s.trailTimer <= 0) {
         s.trailTimer = 0.024;
-        g.effects.trail(s.pos.x, s.pos.y, s.pos.z, s.mat.color.getHex(), s.owner === 'player' ? 0.52 : 0.42);
+        g.effects.trail(s.pos.x, s.pos.y, s.pos.z, s.trailColor, s.owner === 'player' ? 0.52 : 0.42);
       }
 
       // Время жизни истекло
@@ -135,7 +141,7 @@ export class ProjectilePool {
     const g = this.game;
     const p = s.pos;
 
-    g.effects.explosion(p.x, Math.max(p.y, 0.4), p.z, s.owner === 'player' ? (s.splash > 3 ? 1.4 : 0.85) : 0.75, s.mat.color.getHex());
+    g.effects.explosion(p.x, Math.max(p.y, 0.4), p.z, s.owner === 'player' ? (s.splash > 3 ? 1.4 : 0.85) : 0.75, s.trailColor);
     if (s.owner === 'player') g.sound.explosion(0.8);
     else g.sound.explosion(0.5);
 
