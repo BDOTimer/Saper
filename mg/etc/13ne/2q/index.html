@@ -837,7 +837,9 @@ const GEO={
   scout:merge([cone(.15,.55,6,.34,0,0,-Math.PI/2),box(.5,.13,.26,-.05,0,0),box(.22,.035,.95,-.12,0,0),box(.16,.22,.035,-.3,.12,0),cyl(.07,.09,.16,6,-.36,0,0,Math.PI/2)]),
   base:merge([cyl(3.2,3.6,.5,8,0,.25,0),box(2.6,.9,2.6,0,.95,0),box(1.7,.8,1.7,0,1.8,0),cyl(.25,.35,2.2,6,0,3.2,0),cone(.85,.55,8,0,4.35,0,0,Math.PI),box(.5,.5,.5,1.1,1.6,1.1),box(.5,.5,.5,-1.1,1.6,-1.1)]),
   ruin:merge([cyl(3.2,3.6,.4,8,0,.2,0),box(2.2,.6,2.4,.2,.6,.1,.28),box(1.2,.9,1.1,-.6,.7,.4,-.4),cyl(.2,.3,1.4,5,.8,1,0,.9)]),
-  pad:cyl(1.35,1.55,.28,8,0,.14,0)
+  pad:cyl(1.35,1.55,.28,8,0,.14,0),
+  tree:merge([cyl(.13,.22,1.5,5,0,.75,0),octa(.92,0,1.95,0,1.4),octa(.55,.4,1.35,0,1.05),octa(.5,-.44,1.5,0,1.05)]),
+  wall:box(1,1,1,0,.5,0)
 };
 const FGEO={
   chassis:merge([GEO.pad.clone(),box(.2,.9,.2,-.5,.7,-.4),box(.2,.9,.2,.5,.7,-.4),box(1.3,.16,.24,0,1.15,-.4),box(.4,.3,.4,0,.5,.2)]),
@@ -877,6 +879,254 @@ gl_Position=projectionMatrix*viewMatrix*modelMatrix*p;}`,
   const mesh=new THREE.InstancedMesh(g,m,64);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.count=0;mesh.frustumCulled=false;mesh.renderOrder=1;scene.add(mesh);return mesh;
 })();
+
+/* ────────────────────────── препятствия: стены / деревья / ямы ──────────────────────────
+   Наземные юниты не проходят сквозь них: физическое расталкивание + обход по A*-сетке.
+   Разведчик летит поверх. Раскладка детерминированная (seed), чтобы сейвы не ломались. */
+const obstacles=[];
+const OB_RAD={walker:.72,tracked:.88,grav:.62};
+const NAV_CELL=1.2,NAV_MINX=MAP.minX,NAV_MINZ=-7.6,NAV_SPANZ=15.2;
+const NAV_W=Math.floor((MAP.maxX-NAV_MINX)/NAV_CELL)+1;
+const NAV_H=Math.floor(NAV_SPANZ/NAV_CELL)+1;
+const NAV_N=NAV_W*NAV_H;
+const navBlocked=new Uint8Array(NAV_N);
+const navG=new Float32Array(NAV_N),navCame=new Int32Array(NAV_N),navState=new Uint8Array(NAV_N);
+const navHeapI=new Int32Array(NAV_N+1),navHeapF=new Float32Array(NAV_N+1);
+let navHeapN=0;
+const NAV_DIRS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.41421],[1,-1,1.41421],[-1,1,1.41421],[-1,-1,1.41421]];
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function segPoint(px,pz,ax,az,bx,bz){
+  const abx=bx-ax,abz=bz-az,L=abx*abx+abz*abz||1;
+  const t=clamp(((px-ax)*abx+(pz-az)*abz)/L,0,1);
+  return{x:ax+abx*t,z:az+abz*t};
+}
+function makeWall(x,z,ang,len,thick){
+  const hx=Math.cos(ang)*len/2,hz=Math.sin(ang)*len/2;
+  return{type:'wall',x,z,ang,len,thick,h:1.4,e:{ax:x-hx,az:z-hz,bx:x+hx,bz:z+hz}};
+}
+function obsPointBlocked(x,z,pad){
+  for(let i=0;i<obstacles.length;i++){
+    const o=obstacles[i];
+    if(o.type==='wall'){
+      const c=segPoint(x,z,o.e.ax,o.e.az,o.e.bx,o.e.bz),r=o.thick*.5+pad;
+      if(dist2(x,z,c.x,c.z)<r*r)return true;
+    }else{
+      const r=o.r+pad;
+      if(dist2(x,z,o.x,o.z)<r*r)return true;
+    }
+  }
+  return false;
+}
+function obsFree(x,z,r){
+  for(const b of BASES)if(dist2(x,z,b.x,b.z)<(r+11.5)*(r+11.5))return false;
+  for(const f of FACTS)if(dist2(x,z,f[0],f[1])<(r+6)*(r+6))return false;
+  for(const o of obstacles){
+    if(o.type==='wall'){
+      const c=segPoint(x,z,o.e.ax,o.e.az,o.e.bx,o.e.bz),m=o.thick*.5;
+      if(dist2(x,z,c.x,c.z)<(r+m+1.3)*(r+m+1.3))return false;
+    }else{
+      const m=o.r;
+      if(dist2(x,z,o.x,o.z)<(r+m+1.3)*(r+m+1.3))return false;
+    }
+  }
+  return true;
+}
+function lineClear(x1,z1,x2,z2,pad){
+  const dx=x2-x1,dz=z2-z1,d=Math.hypot(dx,dz);
+  const n=Math.max(1,Math.ceil(d/.45));
+  for(let k=1;k<=n;k++){const t=k/n;if(obsPointBlocked(x1+dx*t,z1+dz*t,pad))return false;}
+  return true;
+}
+function collideObstacles(p,rad){
+  let x=p.x,z=p.z;
+  for(let it=0;it<3;it++){
+    let moved=false;
+    for(let i=0;i<obstacles.length;i++){
+      const o=obstacles[i];
+      let dx,dz,min;
+      if(o.type==='wall'){
+        const c=segPoint(x,z,o.e.ax,o.e.az,o.e.bx,o.e.bz);dx=x-c.x;dz=z-c.z;min=o.thick*.5+rad;
+      }else{dx=x-o.x;dz=z-o.z;min=o.r+rad;}
+      const d2=dx*dx+dz*dz;
+      if(d2<min*min){
+        const d=Math.sqrt(d2);
+        if(d<1e-4){x+=min;moved=true;}
+        else{const s=(min-d)/d;x+=dx*s;z+=dz*s;moved=true;}
+      }
+    }
+    if(!moved)break;
+  }
+  p.x=clamp(x,MAP.minX,MAP.maxX);p.z=clamp(z,MAP.minZ,MAP.maxZ);
+}
+function buildNavGrid(){
+  navBlocked.fill(1);
+  for(let j=0;j<NAV_H;j++)for(let i=0;i<NAV_W;i++){
+    const x=NAV_MINX+(i+.5)*NAV_CELL,z=NAV_MINZ+(j+.5)*NAV_CELL;
+    if(x<MAP.minX+.4||x>MAP.maxX-.4||z<-7.4||z>7.4)continue;
+    navBlocked[j*NAV_W+i]=obsPointBlocked(x,z,1.1)?1:0;
+  }
+}
+function navPush(i,f){
+  let k=navHeapN++;navHeapI[k]=i;navHeapF[k]=f;
+  while(k>0){const p=(k-1)>>1;if(navHeapF[p]<=navHeapF[k])break;
+    let t=navHeapI[p];navHeapI[p]=navHeapI[k];navHeapI[k]=t;
+    t=navHeapF[p];navHeapF[p]=navHeapF[k];navHeapF[k]=t;k=p;}
+}
+function navPop(){
+  const top=navHeapI[0];navHeapN--;
+  if(navHeapN>0){
+    navHeapI[0]=navHeapI[navHeapN];navHeapF[0]=navHeapF[navHeapN];
+    let k=0;
+    for(;;){let l=k*2+1,r=l+1,m=k;
+      if(l<navHeapN&&navHeapF[l]<navHeapF[m])m=l;
+      if(r<navHeapN&&navHeapF[r]<navHeapF[m])m=r;
+      if(m===k)break;
+      let t=navHeapI[m];navHeapI[m]=navHeapI[k];navHeapI[k]=t;
+      t=navHeapF[m];navHeapF[m]=navHeapF[k];navHeapF[k]=t;k=m;}
+  }
+  return top;
+}
+function navNearestOpen(i,j){
+  let idx=j*NAV_W+i;
+  if(!navBlocked[idx])return idx;
+  let best=-1,bd=1e9;
+  for(let r=1;r<=12;r++){
+    for(let dj=-r;dj<=r;dj++)for(let di=-r;di<=r;di++){
+      if(Math.max(Math.abs(di),Math.abs(dj))!==r)continue;
+      const ni=i+di,nj=j+dj;
+      if(ni<0||nj<0||ni>=NAV_W||nj>=NAV_H)continue;
+      const k=nj*NAV_W+ni;if(navBlocked[k])continue;
+      const d=di*di+dj*dj;if(d<bd){bd=d;best=k;}
+    }
+    if(best>=0)return best;
+  }
+  return -1;
+}
+function findPath(sx,sz,tx,tz){
+  const si=clamp(Math.floor((sx-NAV_MINX)/NAV_CELL),0,NAV_W-1);
+  const sj=clamp(Math.floor((sz-NAV_MINZ)/NAV_CELL),0,NAV_H-1);
+  const ti=clamp(Math.floor((tx-NAV_MINX)/NAV_CELL),0,NAV_W-1);
+  const tj=clamp(Math.floor((tz-NAV_MINZ)/NAV_CELL),0,NAV_H-1);
+  const sIdx=navNearestOpen(si,sj),tIdx=navNearestOpen(ti,tj);
+  if(sIdx<0||tIdx<0)return null;
+  if(sIdx===tIdx)return [{x:tx,z:tz}];
+  const tgx=NAV_MINX+((tIdx%NAV_W)+.5)*NAV_CELL,tgz=NAV_MINZ+(((tIdx/NAV_W)|0)+.5)*NAV_CELL;
+  navG.fill(1e9);navState.fill(0);navHeapN=0;
+  navG[sIdx]=0;navCame[sIdx]=-1;navPush(sIdx,0);
+  let found=false;
+  while(navHeapN>0){
+    const cur=navPop();
+    if(navState[cur]===2)continue;
+    if(cur===tIdx){found=true;break;}
+    navState[cur]=2;
+    const ci=cur%NAV_W,cj=(cur/NAV_W)|0;
+    for(let d=0;d<8;d++){
+      const di=NAV_DIRS[d][0],dj=NAV_DIRS[d][1],w=NAV_DIRS[d][2];
+      const ni=ci+di,nj=cj+dj;
+      if(ni<0||nj<0||ni>=NAV_W||nj>=NAV_H)continue;
+      const nb=nj*NAV_W+ni;
+      if(navBlocked[nb]||navState[nb]===2)continue;
+      if(di&&dj&&(navBlocked[cj*NAV_W+ni]||navBlocked[nj*NAV_W+ci]))continue;
+      const ng=navG[cur]+w;
+      if(ng>=navG[nb])continue;
+      navG[nb]=ng;navCame[nb]=cur;navState[nb]=1;
+      const hx=Math.abs(NAV_MINX+(ni+.5)*NAV_CELL-tgx),hz=Math.abs(NAV_MINZ+(nj+.5)*NAV_CELL-tgz);
+      navPush(nb,ng+Math.max(hx,hz)+.41421*Math.min(hx,hz));
+    }
+  }
+  if(!found)return null;
+  const cells=[];let cur=tIdx,guard=0;
+  while(cur!==-1&&cur!==sIdx&&guard++<NAV_N){cells.push(cur);cur=navCame[cur];}
+  cells.reverse();
+  const pts=[{x:sx,z:sz}];
+  for(const idx of cells)pts.push({x:NAV_MINX+((idx%NAV_W)+.5)*NAV_CELL,z:NAV_MINZ+(((idx/NAV_W)|0)+.5)*NAV_CELL});
+  const last=pts[pts.length-1];
+  if(!obsPointBlocked(tx,tz,.6)&&lineClear(last.x,last.z,tx,tz,.7))pts.push({x:tx,z:tz});
+  const out=[];let i0=0;
+  while(i0<pts.length-1){
+    let j=pts.length-1;
+    while(j>i0+1&&!lineClear(pts[i0].x,pts[i0].z,pts[j].x,pts[j].z,.95))j--;
+    out.push(pts[j]);i0=j;
+  }
+  if(out.length&&dist2(out[0].x,out[0].z,sx,sz)<.36)out.shift();
+  return out.length?out:null;
+}
+const _obsM=new THREE.Matrix4(),_obsQ=new THREE.Quaternion(),_obsP=new THREE.Vector3(),_obsS=new THREE.Vector3(),_obsE=new THREE.Euler();
+function setInstM(inst,i,x,y,z,ry,sx,sy,sz){
+  _obsP.set(x,y,z);_obsE.set(0,ry,0);_obsQ.setFromEuler(_obsE);_obsS.set(sx,sy,sz);
+  _obsM.compose(_obsP,_obsQ,_obsS);inst.setMatrixAt(i,_obsM);
+}
+function pitMat(){
+  return new THREE.ShaderMaterial({transparent:true,depthWrite:false,
+    uniforms:Object.assign({},SH,{uColor:{value:new THREE.Color(0xffb300)}}),
+    vertexShader:`varying vec2 vUv;varying vec3 vW;void main(){vUv=uv;vec4 p=vec4(position,1.);
+#ifdef USE_INSTANCING
+p=instanceMatrix*p;
+#endif
+vec4 w=modelMatrix*p;vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`,
+    fragmentShader:`uniform vec3 uColor;varying vec2 vUv;varying vec3 vW;
+${FOG_GLSL}
+void main(){float r=length(vUv-.5)*2.;
+float rim=exp(-abs(r-.84)*17.);
+vec3 col=vec3(.0015,.0025,.005)+uColor*rim*.9+uColor*smoothstep(.55,.8,r)*.06;
+gl_FragColor=vec4(applyFog(col,vW),1.-smoothstep(.9,1.,r));}`
+  });
+}
+function buildObstacleMeshes(){
+  const trees=obstacles.filter(o=>o.type==='tree');
+  if(trees.length){
+    const im=makeInst(GEO.tree,tronMat(0x3dff8c,1.65),trees.length);
+    trees.forEach((o,i)=>setInstM(im,i,o.x,hgt(o.x,o.z)-.06,o.z,o.ry,o.scale,o.scale,o.scale));
+    im.instanceMatrix.needsUpdate=true;im.count=trees.length;
+  }
+  const walls=obstacles.filter(o=>o.type==='wall');
+  if(walls.length){
+    const im=makeInst(GEO.wall,tronMat(0xff2bd6,1.7),walls.length);
+    walls.forEach((o,i)=>setInstM(im,i,o.x,hgt(o.x,o.z)-.08,o.z,-o.ang,o.len,o.h,o.thick));
+    im.instanceMatrix.needsUpdate=true;im.count=walls.length;
+  }
+  const pits=obstacles.filter(o=>o.type==='pit');
+  if(pits.length){
+    const g=new THREE.CircleGeometry(1,24);g.rotateX(-Math.PI/2);
+    const im=makeInst(g,pitMat(),pits.length);
+    pits.forEach((o,i)=>setInstM(im,i,o.x,hgt(o.x,o.z)+.05,o.z,0,o.r,1,o.r));
+    im.instanceMatrix.needsUpdate=true;im.count=pits.length;im.renderOrder=2;
+  }
+}
+function buildObstacles(){
+  if(obstacles.length)return;
+  const R=mulberry32(0x13ce2a),rr=(a,b)=>a+R()*(b-a);
+  for(let i=0;i<52;i++){
+    for(let t=0;t<180;t++){
+      const x=rr(38,502),z=rr(-6.6,6.6),rad=rr(.8,1.35);
+      if(!obsFree(x,z,rad))continue;
+      obstacles.push({type:'tree',x,z,r:rad,scale:rr(.85,1.4),ry:rr(0,Math.PI*2)});break;
+    }
+  }
+  for(let i=0;i<10;i++){
+    for(let t=0;t<220;t++){
+      const x=rr(60,500),z=rr(-5.3,5.3),rad=rr(1.6,2.5);
+      if(!obsFree(x,z,rad))continue;
+      obstacles.push({type:'pit',x,z,r:rad});break;
+    }
+  }
+  const wallXs=[68,116,170,226,284,342,400,455];
+  for(const wx of wallXs){
+    for(let t=0;t<60;t++){
+      const side=R()<.5?-1:1,len=rr(5.5,8.5);
+      const ax=wx+rr(-7,7),az=side*7.1;
+      const bx=ax+rr(-2.5,2.5),bz=side*(7.1-len);
+      const w=makeWall((ax+bx)/2,(az+bz)/2,Math.atan2(bz-az,bx-ax),Math.hypot(bx-ax,bz-az),.9);
+      w.h=rr(1.05,1.65);
+      let ok=true;
+      const steps=Math.max(2,Math.ceil(w.len/2));
+      for(let k=0;k<=steps;k++){const tt=k/steps;
+        if(!obsFree(lerp(w.e.ax,w.e.bx,tt),lerp(w.e.az,w.e.bz,tt),w.thick*.5)){ok=false;break;}}
+      if(ok){obstacles.push(w);break;}
+    }
+  }
+  buildNavGrid();buildObstacleMeshes();
+}
 
 /* ── пул партиклей (Points, этапы 7/8) ── */
 const P_MAX=2048;
@@ -1207,6 +1457,7 @@ function giveOrder(r,type,extra={}){
   else if(type==='attack')r.order={type:'attack',tgt:null};
   else if(type==='capture'){const f=factFor(r.team,r.x,r.z);if(!f){if(r.team===0)toast('НЕТ ДОСТУПНЫХ ЗАВОДОВ','warn');r.order={type:'defend',ax:r.x,az:r.z};}else r.order={type:'capture',fid:f.id};}
   else if(type==='nuke')r.order={type:'nuke',tx:extra.x,tz:extra.z};
+  r.navPath=null;r.navGoal=null;r.navT=0;r.navDirect=false;
   G.uiDirty=true;
 }
 function moveToward(r,tx,tz,dt,arrive=.5){
@@ -1227,24 +1478,47 @@ function moveToward(r,tx,tz,dt,arrive=.5){
   }
   return false;
 }
+function navigate(r,tx,tz,dt,arrive=.6){
+  if(dist2(r.x,r.z,tx,tz)<arrive*arrive)return true;
+  const goalMoved=!r.navGoal||dist2(r.navGoal.x,r.navGoal.z,tx,tz)>4;
+  const age=G.T-(r.navT??-9);
+  const pathMode=r.navPath&&r.navPath.length;
+  if(goalMoved||age>(pathMode?1.1:.8)){
+    r.navGoal={x:tx,z:tz};r.navT=G.T;
+    if(lineClear(r.x,r.z,tx,tz,.95)){r.navPath=null;r.navDirect=true;}
+    else{r.navPath=findPath(r.x,r.z,tx,tz);r.navDirect=!(r.navPath&&r.navPath.length);}
+  }
+  if(r.navDirect)return moveToward(r,tx,tz,dt,arrive);
+  const pts=r.navPath;
+  if(!pts||!pts.length){r.navDirect=true;return moveToward(r,tx,tz,dt,arrive);}
+  while(pts.length>1&&dist2(r.x,r.z,pts[0].x,pts[0].z)<1.0)pts.shift();
+  const wp=pts[0],last=pts.length===1;
+  const done=moveToward(r,wp.x,wp.z,dt,last?Math.min(arrive,1):.6);
+  if(done&&last){
+    r.navPath=null;r.navDirect=true;r.navT=0;
+    if(obsPointBlocked(tx,tz,.6))return true;
+    return moveToward(r,tx,tz,dt,arrive);
+  }
+  return false;
+}
 function robotAI(r,dt){
   const o=r.order;
   if(o.type==='defend'){
     const e=nearestEnemy(r,Math.max(r.range,6)+4);
     if(e&&dist2(r.x,r.z,o.ax,o.az)<144){
       const d=Math.hypot(e.x-r.x,e.z-r.z);
-      if(d>r.range*.7)moveToward(r,e.x,e.z,dt);else{r.vx*=1-4*dt;r.vz*=1-4*dt;}
+      if(d>r.range*.7)navigate(r,e.x,e.z,dt);else{r.vx*=1-4*dt;r.vz*=1-4*dt;}
     }else{
-      if(dist2(r.x,r.z,o.ax,o.az)>1)moveToward(r,o.ax,o.az,dt,.7);else{r.vx*=1-4*dt;r.vz*=1-4*dt;}
+      if(dist2(r.x,r.z,o.ax,o.az)>1)navigate(r,o.ax,o.az,dt,.7);else{r.vx*=1-4*dt;r.vz*=1-4*dt;}
     }
   }else if(o.type==='move'){
-    if(moveToward(r,o.tx,o.tz,dt,.8))giveOrder(r,'defend');
+    if(navigate(r,o.tx,o.tz,dt,.8))giveOrder(r,'defend');
   }else if(o.type==='attack'){
     let t=o.tgt?G.robots.find(q=>q.id===o.tgt):null;
     if(!robotAlive(t)||!t||t.team===r.team){t=nearestEnemy(r,70);o.tgt=t?t.id:null;}
     if(t){
       const d=Math.max(Math.hypot(t.x-r.x,t.z-r.z),.001);
-      if(d>r.range*.72)moveToward(r,t.x,t.z,dt);
+      if(d>r.range*.72)navigate(r,t.x,t.z,dt);
       else{const px=-(t.z-r.z)/d,pz=(t.x-r.x)/d,s=Math.sin(G.T*.8+r.strafe)*r.speed*.35;
         r.vx=lerp(r.vx,px*s,3*dt);r.vz=lerp(r.vz,pz*s,3*dt);}
       r.idleBaseT=0;
@@ -1252,7 +1526,7 @@ function robotAI(r,dt){
       const goal=r.team===0?nearestAliveBase(1,r.x,r.z):bases[0];
       if(goal&&goal.alive){
         const d=Math.hypot(goal.x-r.x,goal.z-r.z);
-        if(d>7){moveToward(r,goal.x+(r.team?8:-8),goal.z+Math.sin(r.id)*3,dt);r.idleBaseT=0;}
+        if(d>7){navigate(r,goal.x+(r.team?8:-8),goal.z+Math.sin(r.id)*3,dt);r.idleBaseT=0;}
         else{r.vx*=1-3*dt;r.vz*=1-3*dt;r.idleBaseT+=dt;
           if(r.team===0&&r.idleBaseT>4&&G.T-G.baseHintT>40){G.baseHintT=G.T;toast('БАЗА НЕУЯЗВИМА К ОРУЖИЮ — НУЖЕН ЯДЕРНЫЙ ЗАРЯД [N]','warn','big');}}
       }else{r.vx*=1-3*dt;r.vz*=1-3*dt;}
@@ -1260,9 +1534,9 @@ function robotAI(r,dt){
   }else if(o.type==='capture'){
     const f=facts[o.fid];
     if(!f||f.owner===r.team){giveOrder(r,'defend');return;}
-    if(moveToward(r,f.x,f.z,dt,1.2)){r.vx*=1-5*dt;r.vz*=1-5*dt;}
+    if(navigate(r,f.x,f.z,dt,1.2)){r.vx*=1-5*dt;r.vz*=1-5*dt;}
   }else if(o.type==='nuke'){
-    if(moveToward(r,o.tx,o.tz,dt,1.2)){r.vx*=1-6*dt;r.vz*=1-6*dt;r.armT+=dt;
+    if(navigate(r,o.tx,o.tz,dt,1.2)){r.vx*=1-6*dt;r.vz*=1-6*dt;r.armT+=dt;
       if(r.armT>=(r.team===0?3:4.5))detonate(r.x,r.z,r.team);
     }
   }
@@ -1350,6 +1624,7 @@ function updateRobot(r,dt){
     if(d2<1.21&&d2>.0001){const d=Math.sqrt(d2),push=(1.1-d)*3*dt;r.vx+=(r.x-o.x)/d*push;r.vz+=(r.z-o.z)/d*push;}}
   r.x=clamp(r.x+r.vx*dt,MAP.minX,MAP.maxX);
   r.z=clamp(r.z+r.vz*dt,MAP.minZ,MAP.maxZ);
+  collideObstacles(r,OB_RAD[r.cfg.chassis]||.75);
   const ground=hgt(r.x,r.z);
   const spd=Math.hypot(r.vx,r.vz);
   r.bob+=spd*dt*2.4;
@@ -2702,7 +2977,7 @@ function resetWorld(){
   terrainMat.uniforms.uNukeAim.value.z=0;terrainMat.uniforms.uArm.value.z=0;
   document.body.classList.remove('threat');
   Object.assign(EAI,{buildT:10,waveT:DIFF[G.diff].waveInt*.7,defT:0,nukeCd:0,trickleT:0});
-  buildBases();buildFacts();
+  buildBases();buildFacts();buildObstacles();
   for(const f of facts){
     let own=-1;
     for(const b of BASES){if(b.team===1&&Math.abs(f.x-b.x)<40&&f.x>150){own=1;break;}}
