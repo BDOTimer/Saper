@@ -36,6 +36,33 @@
     display: block; margin-top: 6px;
   }
   .controls { font-size: 12px; line-height: 1.6; color: #a9bde6; max-width: 360px; }
+  .top-right { position: fixed; top: 18px; right: 18px; display:flex; gap:10px; z-index: 20; pointer-events:auto; }
+  .btn-ui {
+    padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(90,130,255,0.35);
+    background: rgba(12,10,30,0.6); color:#dff6ff; cursor:pointer; font-weight:700; letter-spacing:1px;
+    backdrop-filter: blur(8px); box-shadow: 0 0 16px rgba(60,120,255,0.15);
+  }
+  .btn-ui:hover { background: rgba(51,225,255,0.16); }
+  .overlay {
+    position: fixed; inset: 0; display:none; align-items:center; justify-content:center; z-index: 30;
+    background: rgba(4,2,12,0.45); backdrop-filter: blur(4px);
+  }
+  .overlay.show { display:flex; }
+  .overlay .modal { min-width: 320px; max-width: 520px; pointer-events:auto; }
+  .modal-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+  .modal-title { font-size:13px; letter-spacing:2px; text-transform:uppercase; color:#9fc2ff; }
+  .close-x { background:transparent; border:none; color:#cfe3ff; font-size:20px; cursor:pointer; line-height:1; padding:2px 6px; }
+  .settings { font-size: 12px; color: #b9cbea; min-width: 280px; }
+  .settings .row2 { display:flex; align-items:center; gap:8px; margin:8px 0; }
+  .settings .row2 label { flex: 1; color:#9fb4dd; }
+  .settings .row2 span { width: 28px; text-align:right; color:#e6f2ff; font-variant-numeric: tabular-nums; }
+  .settings input[type=range] { width: 140px; accent-color: #33e1ff; }
+  .settings .actions { display:flex; gap:8px; margin-top: 12px; }
+  .settings .actions button {
+    flex:1; padding: 9px 10px; border-radius: 8px; border: 1px solid rgba(90,130,255,0.35);
+    background: rgba(51,225,255,0.12); color:#dff6ff; cursor:pointer; font-weight:600; letter-spacing:1px;
+  }
+  .settings .actions button:hover { background: rgba(51,225,255,0.22); }
   .controls kbd {
     display: inline-block; background: rgba(90,130,255,0.18);
     border: 1px solid rgba(90,130,255,0.35); border-radius: 6px;
@@ -83,32 +110,63 @@
 
 <div id="hud">
   <div class="row">
-    <div class="panel"><div class="label">Score</div><div class="value" id="score">0</div></div>
-    <div class="panel"><div class="label">Level</div><div class="value" id="level">1</div></div>
-    <div class="panel"><div class="label">Layers</div><div class="value" id="layers">0</div></div>
+    <div class="panel"><div class="label">Счёт</div><div class="value" id="score">0</div></div>
+    <div class="panel"><div class="label">Уровень</div><div class="value" id="level">1</div></div>
+    <div class="panel"><div class="label">Слои</div><div class="value" id="layers">0</div></div>
   </div>
-  <div class="row" style="justify-content: space-between; align-items: flex-end;">
-    <div class="panel controls">
-      <div class="label">Controls</div>
-      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows move &nbsp;
-      <kbd>Q</kbd><kbd>E</kbd> rotate Y &nbsp;
-      <kbd>R</kbd><kbd>F</kbd> rotate X<br/>
-      <kbd>Space</kbd> hard drop &nbsp;
-      <kbd>Shift</kbd> soft drop &nbsp;
-      <kbd>Esc</kbd> pause<br/>
-      Mouse: orbit / wheel zoom
-    </div>
+  <div class="row" style="justify-content: flex-end; align-items: flex-end;">
     <div class="panel">
-      <div class="label">Next</div>
+      <div class="label">Следующая</div>
       <canvas id="nextCanvas" width="240" height="240"></canvas>
     </div>
   </div>
 </div>
 
+<div class="top-right">
+  <button id="btnSettings" class="btn-ui">НАСТРОЙКИ</button>
+  <button id="btnHelp" class="btn-ui">ПОМОЩЬ</button>
+</div>
+
+<div id="settingsOverlay" class="overlay">
+  <div class="panel modal settings">
+    <div class="modal-header">
+      <div class="modal-title">Настройки</div>
+      <button class="close-x" data-close="settingsOverlay" aria-label="Закрыть">×</button>
+    </div>
+    <div class="row2"><label for="cfgWidth">Ширина корзины</label><input id="cfgWidth" type="range" min="5" max="25" value="5"><span id="cfgWidthVal">5</span></div>
+    <div class="row2"><label for="cfgHeight">Высота корзины</label><input id="cfgHeight" type="range" min="5" max="30" value="12"><span id="cfgHeightVal">12</span></div>
+    <div class="row2"><label for="cfgDepth">Глубина корзины</label><input id="cfgDepth" type="range" min="2" max="10" value="5"><span id="cfgDepthVal">5</span></div>
+    <div class="row2"><label for="cfgBlocks">Кубиков в фигуре</label><input id="cfgBlocks" type="range" min="1" max="5" value="4"><span id="cfgBlocksVal">4</span></div>
+    <div class="row2"><label for="cfgTypes">Типов фигур</label><input id="cfgTypes" type="range" min="5" max="25" value="10"><span id="cfgTypesVal">10</span></div>
+    <div class="actions">
+      <button id="applySettings">Применить / Рестарт</button>
+      <button data-close="settingsOverlay">Закрыть</button>
+    </div>
+  </div>
+</div>
+
+<div id="helpOverlay" class="overlay">
+  <div class="panel modal controls">
+    <div class="modal-header">
+      <div class="modal-title">Управление</div>
+      <button class="close-x" data-close="helpOverlay" aria-label="Закрыть">×</button>
+    </div>
+    <div style="line-height:1.8; font-size:13px; color:#cfe0ff;">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / стрелки — движение фигуры</div>
+      <div><kbd>Q</kbd><kbd>E</kbd> — поворот вокруг оси Y</div>
+      <div><kbd>R</kbd><kbd>F</kbd> — поворот вокруг оси X</div>
+      <div><kbd>Space</kbd> — быстрое падение (hard drop)</div>
+      <div><kbd>Shift</kbd> — мягкое падение (soft drop)</div>
+      <div><kbd>Esc</kbd> — пауза</div>
+      <div>Мышь — вращение камеры / колесо — зум</div>
+    </div>
+  </div>
+</div>
+
 <div id="gameover">
-  <h1>GAME OVER</h1>
-  <div class="final">Score: <span id="finalScore">0</span></div>
-  <button id="restartBtn">Restart</button>
+  <h1>ИГРА ОКОНЧЕНА</h1>
+  <div class="final">Счёт: <span id="finalScore">0</span></div>
+  <button id="restartBtn">Заново</button>
 </div>
 
 <script type="module">
@@ -123,12 +181,13 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
    CONFIG (all tunables in one place)
    ========================================================= */
 const CONFIG = {
-  WIDTH: 5,             // field width (X)
-  HEIGHT: 12,           // field height (Y)
-  DEPTH: 5,             // field depth (Z)
-  PIECE_MIN_BLOCKS: 3,  // min cubes per piece
-  PIECE_MAX_BLOCKS: 6,  // max cubes per piece
-  SHAPE_COUNT: 10,      // number of distinct shapes to generate
+  WIDTH: 5,             // field width (X)  [5..25]
+  HEIGHT: 12,           // field height (Y) [5..30]
+  DEPTH: 5,             // field depth (Z)  [2..10]
+  PIECE_BLOCKS: 4,      // cubes per piece  [1..5] (used as min/max)
+  PIECE_MIN_BLOCKS: 4,  // derived from PIECE_BLOCKS
+  PIECE_MAX_BLOCKS: 4,  // derived from PIECE_BLOCKS
+  SHAPE_COUNT: 10,      // number of distinct shapes [5..25]
   SEED: 1337,           // seed for procedural shape generation
 
   // derived/visual tuning (safe to tweak)
@@ -138,6 +197,38 @@ const CONFIG = {
   FALL_MIN_MS: 120,
   LINES_PER_LEVEL: 4,
 };
+
+function applyConfigFromUI() {
+  const w = clampInt(document.getElementById('cfgWidth').value, 5, 25);
+  const h = clampInt(document.getElementById('cfgHeight').value, 5, 30);
+  const d = clampInt(document.getElementById('cfgDepth').value, 2, 10);
+  const b = clampInt(document.getElementById('cfgBlocks').value, 1, 5);
+  const t = clampInt(document.getElementById('cfgTypes').value, 5, 25);
+  CONFIG.WIDTH = w; CONFIG.HEIGHT = h; CONFIG.DEPTH = d;
+  CONFIG.PIECE_BLOCKS = b; CONFIG.PIECE_MIN_BLOCKS = b; CONFIG.PIECE_MAX_BLOCKS = b;
+  CONFIG.SHAPE_COUNT = t;
+  syncSettingsUI();
+}
+
+function syncSettingsUI() {
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    const out = document.getElementById(id + 'Val');
+    if (el) el.value = String(val);
+    if (out) out.textContent = String(val);
+  };
+  set('cfgWidth', CONFIG.WIDTH);
+  set('cfgHeight', CONFIG.HEIGHT);
+  set('cfgDepth', CONFIG.DEPTH);
+  set('cfgBlocks', CONFIG.PIECE_BLOCKS);
+  set('cfgTypes', CONFIG.SHAPE_COUNT);
+}
+
+function clampInt(v, min, max) {
+  v = parseInt(v, 10);
+  if (!Number.isFinite(v)) v = min;
+  return Math.max(min, Math.min(max, v));
+}
 /* =========================================================
    RNG (seeded)
    ========================================================= */
@@ -589,6 +680,13 @@ class Game {
     this.listeners = {};
   }
 
+  reconfigureFromConfig() {
+    this.grid = new Grid(this.cfg.WIDTH, this.cfg.HEIGHT, this.cfg.DEPTH);
+    this.factory = new PieceFactory(this.cfg);
+    this.nextShape = this.factory.getRandomShape();
+    this.reset();
+  }
+
   on(evt, fn) { (this.listeners[evt] ||= []).push(fn); }
   emit(evt, ...args) { (this.listeners[evt] || []).forEach(fn => fn(...args)); }
 
@@ -598,7 +696,7 @@ class Game {
     this.fallInterval = this.cfg.FALL_BASE_MS;
     this.state = 'playing';
     this.current = null;
-    this.nextShape = this.factory.getRandomShape();
+    if (!this.nextShape) this.nextShape = this.factory.getRandomShape();
     this.emit('reset');
     this.emit('score', this.score);
     this.emit('level', this.level);
@@ -1150,9 +1248,7 @@ class Renderer3D {
     const y1 = H * CELL;
 
     // Only basket grid (cell boundaries). No extra floor/scan grid.
-    // Vertical corner lines
     [[x0,z0],[x1,z0],[x0,z1],[x1,z1]].forEach(([x,z]) => { positions.push(x,0,z, x,y1,z); });
-    // Horizontal rings at each layer boundary
     for (let y = 0; y <= H; y++) {
       const yy = y * CELL;
       positions.push(x0,yy,z0, x1,yy,z0);
@@ -1160,7 +1256,6 @@ class Renderer3D {
       positions.push(x0,yy,z0, x0,yy,z1);
       positions.push(x1,yy,z0, x1,yy,z1);
     }
-    // Bottom cell grid (basket floor cells)
     for (let x = 1; x < W; x++) {
       const xx = x0 + x * CELL;
       positions.push(xx,0,z0, xx,0,z1);
@@ -1169,7 +1264,6 @@ class Renderer3D {
       const zz = z0 + z * CELL;
       positions.push(x0,0,zz, x1,0,zz);
     }
-    // Vertical grid lines on walls (cell columns)
     for (let x = 1; x < W; x++) {
       const xx = x0 + x * CELL;
       positions.push(xx,0,z0, xx,y1,z0);
@@ -1193,7 +1287,6 @@ class Renderer3D {
     this.gridLines.frustumCulled = false;
     this.scene.add(this.gridLines);
 
-    // Invisible plane to receive shadows on basket floor (no visual grid)
     const shadowGeo = new THREE.PlaneGeometry(W * CELL, D * CELL);
     const shadowMat = new THREE.ShadowMaterial({ opacity: 0.32 });
     this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
@@ -1201,6 +1294,49 @@ class Renderer3D {
     this.shadowPlane.position.y = 0.0;
     this.shadowPlane.receiveShadow = true;
     this.scene.add(this.shadowPlane);
+  }
+
+  rebuildForConfig() {
+    // remove grid/shadow
+    if (this.gridLines) { this.scene.remove(this.gridLines); this.gridLines.geometry.dispose(); this.gridLines.material.dispose(); this.gridLines = null; }
+    if (this.shadowPlane) { this.scene.remove(this.shadowPlane); this.shadowPlane.geometry.dispose(); this.shadowPlane.material.dispose(); this.shadowPlane = null; }
+    // clear field blocks
+    for (const m of this.fieldPool) { this.scene.remove(m); m.material.dispose(); }
+    this.fieldPool = [];
+    this.fieldGroup.clear();
+    // clear active/dying
+    this.activePieceMesh.clear();
+    for (const m of this._dyingMeshes) { this.scene.remove(m); m.material.dispose(); }
+    this._dyingMeshes = [];
+
+    this._buildGridLines();
+
+    // update camera/controls for new basket size
+    this.cameraBase.set(
+      Math.max(10, this.cfg.WIDTH * 2.2),
+      this.cfg.HEIGHT * 1.2 + 2,
+      Math.max(10, this.cfg.DEPTH * 2.2 + 6)
+    );
+    this.cameraLookBase.set(0, this.cfg.HEIGHT * 0.38, 0);
+    this.controls.target.copy(this.cameraLookBase);
+    this.camera.position.copy(this.cameraBase);
+    this.camera.lookAt(this.cameraLookBase);
+    this.controls.update();
+
+    // fit shadow camera
+    if (this.keyLight) {
+      const d = Math.max(this.cfg.WIDTH, this.cfg.DEPTH, this.cfg.HEIGHT) * 0.8 + 4;
+      this.keyLight.shadow.camera.left = -d;
+      this.keyLight.shadow.camera.right = d;
+      this.keyLight.shadow.camera.top = d;
+      this.keyLight.shadow.camera.bottom = -d;
+      this.keyLight.shadow.camera.updateProjectionMatrix();
+      this.keyLight.position.set(0, Math.max(30, this.cfg.HEIGHT * 2.5), 0);
+      this.keyLight.target.position.set(0, 0, 0);
+      this.keyLight.target.updateMatrixWorld();
+    }
+
+    this.syncFromGrid();
   }
 
   worldPosForCell(x, y, z) {
@@ -1486,16 +1622,51 @@ const ui = new UIRenderer(game);
 
 window.__tetris = { game, renderer3d, ui, CONFIG };
 
+syncSettingsUI();
+for (const id of ['cfgWidth','cfgHeight','cfgDepth','cfgBlocks','cfgTypes']) {
+  const el = document.getElementById(id);
+  el.addEventListener('input', () => {
+    const out = document.getElementById(id + 'Val');
+    if (out) out.textContent = el.value;
+  });
+}
+document.getElementById('applySettings').addEventListener('click', () => {
+  applyConfigFromUI();
+  renderer3d.rebuildForConfig();
+  game.reconfigureFromConfig();
+  ui.setNextShape(game.nextShape);
+  closeOverlay('settingsOverlay');
+});
+
+function openOverlay(id) { document.getElementById(id).classList.add('show'); }
+function closeOverlay(id) { document.getElementById(id).classList.remove('show'); }
+document.getElementById('btnSettings').addEventListener('click', () => openOverlay('settingsOverlay'));
+document.getElementById('btnHelp').addEventListener('click', () => openOverlay('helpOverlay'));
+for (const btn of document.querySelectorAll('[data-close]')) {
+  btn.addEventListener('click', () => closeOverlay(btn.getAttribute('data-close')));
+}
+for (const ov of document.querySelectorAll('.overlay')) {
+  ov.addEventListener('click', (e) => { if (e.target === ov) ov.classList.remove('show'); });
+}
+
 game.reset();
 
 window.addEventListener('keydown', (e) => {
   // Use physical key code so controls work on any keyboard layout (RU/EN etc.)
   const code = e.code;
   if (code === 'Escape') {
+    const settingsOpen = document.getElementById('settingsOverlay').classList.contains('show');
+    const helpOpen = document.getElementById('helpOverlay').classList.contains('show');
+    if (settingsOpen || helpOpen) {
+      closeOverlay('settingsOverlay'); closeOverlay('helpOverlay');
+      return;
+    }
     if (game.state === 'playing') game.state = 'paused';
     else if (game.state === 'paused') game.state = 'playing';
     return;
   }
+  const modalOpen = document.getElementById('settingsOverlay').classList.contains('show') || document.getElementById('helpOverlay').classList.contains('show');
+  if (modalOpen) return;
   if (game.state === 'gameover' || game.state === 'paused') return;
 
   switch (code) {
