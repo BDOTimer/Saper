@@ -98,6 +98,8 @@ export class Game {
     this._projVec = new THREE.Vector3();
     this._planeY1 = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1);
     this._raycaster = new THREE.Raycaster();
+    this._ndc = new THREE.Vector2();      // NDC-координаты мыши для рейкаста
+    this._aimHit = new THREE.Vector3();   // буфер точки пересечения луча с плоскостью
     this.mouseWorld = new THREE.Vector3(0, 1, -10);
     this.bestScore = 0;
     try { this.bestScore = parseInt(localStorage.getItem('kb_best') || '0', 10) || 0; } catch (e) { /* приватный режим */ }
@@ -389,9 +391,13 @@ export class Game {
     this._lastPX = p.pos.x;
     this._lastPZ = p.pos.z;
 
-    // Точка прицеливания на «уровне пушки»
-    this._raycaster.setFromCamera(this.input.mouse, this.camera);
-    const hit = this._raycaster.ray.intersectPlane(this._planeY1, this.mouseWorld);
+    // Точка прицеливания на «уровне пушки»: пушка всегда следит за прицелом на экране.
+    // ВАЖНО: setFromCamera ждёт {x, y} (NDC), а не объект input.mouse целиком —
+    // раньше из-за этого луч был NaN и точка прицеливания никогда не обновлялась.
+    this._ndc.set(this.input.mouse.ndcX, this.input.mouse.ndcY);
+    this._raycaster.setFromCamera(this._ndc, this.camera);
+    const aimHit = this._raycaster.ray.intersectPlane(this._planeY1, this._aimHit);
+    if (aimHit) this.mouseWorld.copy(aimHit); // при скользящем луче держим последнюю валидную точку
 
     // Обновление сущностей
     p.update(dt);

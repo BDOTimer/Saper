@@ -29,6 +29,7 @@ export class PlayerTank {
 
     this.trackTimer = 0;
     this.recoil = 0;
+    this._muzzleWorld = new THREE.Vector3(); // буфер для мировой позиции дула
     this.upgrades = { damage: 1, reload: 1, maxhp: 0, shield: 0, speed: 1, splash: 1, turret: 1 };
     this.buffs = { rapidfire: 0, heavyshell: 0, nitro: 0 };
     this.reset();
@@ -128,7 +129,7 @@ export class PlayerTank {
       this.game.hud.toast(o.kind === 'plate' ? 'ХРУСТ! Тарелка разбита' : 'Хруст...');
     }
 
-    // ---- башня: прицеливание мышью ----
+    // ---- башня: прицеливание мышью (пушка всегда следит за прицелом) ----
     const aim = this.game.mouseWorld;
     if (aim) {
       const targetYaw = Math.atan2(aim.x - nx, aim.z - nz);
@@ -138,12 +139,13 @@ export class PlayerTank {
     // Башня в локальных координатах корпуса
     this.turretGroup.rotation.y = this.turretYaw - this.yaw;
 
-    // ---- наклон пушки (колесо мыши / Q / E) ----
-    const pitchAxis = input.pitchAxis();
-    if (pitchAxis !== 0) {
-      this.gunPitch = clamp(this.gunPitch + pitchAxis * CONFIG.player.wheelStep * DEG2RAD,
-        CONFIG.player.gunPitchMin * DEG2RAD, CONFIG.player.gunPitchMax * DEG2RAD);
-    }
+    // ---- наклон пушки: АВТОПРИЦЕЛ по баллистике ----
+    // Решаем задачу от ДУЛА: снаряд должен взорваться в точке под прицелом.
+    // Снаряд взрывается при y ≈ 0.22 (уровень стола), дуло на y ≈ 1.6.
+    // tan(θ) = (v² − √(v⁴ − g(g·d² + 2·h·v²))) / (g·d) — настильный (нижний) корень
+    this.muzzle.getWorldPosition(this._muzzleWorld);
+    const aimDistMuzzle = Math.hypot(aim.x - this._muzzleWorld.x, aim.z - this._muzzleWorld.z);
+    this.gunPitch = this.aimPitch(aimDistMuzzle, this._muzzleWorld.y - 0.22);
     this.barrelGroup.rotation.x = -this.gunPitch;
 
     // ---- выстрел ----
@@ -170,6 +172,23 @@ export class PlayerTank {
 
     // ---- таймеры бонусов ----
     for (const k in this.buffs) if (this.buffs[k] > 0) this.buffs[k] -= dt;
+  }
+
+  /**
+   * Угол возвышения пушки (рад): снаряд (скорость v, гравитация g) из дула на высоте h
+   * над целью взорвётся на горизонтальной дистанции d. При h > 0 цель ниже дула.
+   * Если цель дальше максимальной дальности — задираем пушку до предела (навесная стрельба).
+   */
+  aimPitch(d, h = 0) {
+    const v = CONFIG.player.shellSpeed, g = CONFIG.physics.gravity;
+    const pitchMin = CONFIG.player.gunPitchMin * DEG2RAD;
+    const pitchMax = CONFIG.player.gunPitchMax * DEG2RAD;
+    if (d < 1.2) return 0;                       // в упор — стреляем настильно
+    // h — на сколько дуло ВЫШЕ точки взрыва: стрельба вниз облегчает задачу (−2·h·v²)
+    const disc = v * v * v * v - g * (g * d * d - 2 * h * v * v);
+    if (disc < 0) return pitchMax;               // дальше дальности — максимальный навес
+    const tanP = (v * v - Math.sqrt(disc)) / (g * d);
+    return clamp(Math.atan(tanP), pitchMin, pitchMax);
   }
 
   fire() {
