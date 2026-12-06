@@ -702,17 +702,17 @@ class Game {
     const moved = this.current.cells.map(c => ({ x: c.x + dx, y: c.y + dy, z: c.z + dz }));
     if (!this.canPlace(moved)) return false;
     this.current.cells = moved;
-    this.emit('moved', this.current);
+    this.emit('moved', this.current, { dx, dy, dz });
     return true;
   }
 
   tryRotate(axis, dir) {
     if (!this.current || this.state !== 'playing') return false;
-    const rot = (c) => {
+    const rotCell = (c) => {
       if (axis === 'y') return dir > 0 ? { x: c.z, y: c.y, z: -c.x } : { x: -c.z, y: c.y, z: c.x };
       return dir > 0 ? { x: c.x, y: -c.z, z: c.y } : { x: c.x, y: c.z, z: -c.y }; // around X
     };
-    // rotate around piece bounding-box center (keeps it stable)
+    // rotate around piece bounding-box center (stable integer pivot)
     let minX = Infinity, minY = Infinity, minZ = Infinity;
     let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
     for (const c of this.current.cells) {
@@ -720,21 +720,26 @@ class Game {
       minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
       minZ = Math.min(minZ, c.z); maxZ = Math.max(maxZ, c.z);
     }
-    const cx = Math.round((minX + maxX) / 2);
-    const cy = Math.round((minY + maxY) / 2);
-    const cz = Math.round((minZ + maxZ) / 2);
-    const rotated = this.current.cells.map(c => {
-      const r = rot({ x: c.x - cx, y: c.y - cy, z: c.z - cz });
-      return { x: r.x + cx, y: r.y + cy, z: r.z + cz };
-    });
-    // basic wall kicks
-    const kicks = [{x:0,y:0,z:0},{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1},{x:0,y:1,z:0}];
-    for (const k of kicks) {
-      const kicked = rotated.map(c => ({ x: c.x + k.x, y: c.y + k.y, z: c.z + k.z }));
-      if (this.canPlace(kicked)) {
-        this.current.cells = kicked;
-        this.emit('moved', this.current);
-        return true;
+    const pivots = [
+      { cx: Math.floor((minX + maxX) / 2), cy: Math.floor((minY + maxY) / 2), cz: Math.floor((minZ + maxZ) / 2) },
+      { cx: Math.ceil((minX + maxX) / 2),  cy: Math.floor((minY + maxY) / 2), cz: Math.ceil((minZ + maxZ) / 2)  },
+    ];
+    const kicks = [
+      {x:0,y:0,z:0},{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1},
+      {x:0,y:1,z:0},{x:0,y:-1,z:0},{x:2,y:0,z:0},{x:-2,y:0,z:0},{x:0,y:0,z:2},{x:0,y:0,z:-2}
+    ];
+    for (const p of pivots) {
+      const rotated = this.current.cells.map(c => {
+        const r = rotCell({ x: c.x - p.cx, y: c.y - p.cy, z: c.z - p.cz });
+        return { x: r.x + p.cx, y: r.y + p.cy, z: r.z + p.cz };
+      });
+      for (const k of kicks) {
+        const kicked = rotated.map(c => ({ x: c.x + k.x, y: c.y + k.y, z: c.z + k.z }));
+        if (this.canPlace(kicked)) {
+          this.current.cells = kicked;
+          this.emit('moved', this.current, { dx: 0, dy: 0, dz: 0, rotate: axis });
+          return true;
+        }
       }
     }
     return false;
@@ -742,11 +747,8 @@ class Game {
 
   softDrop() {
     if (!this.current || this.state !== 'playing') return;
-    if (this.tryMove(0, -1, 0)) {
-      this.score += 1;
-      this.emit('score', this.score);
-      this.fallTimer = 0;
-    }
+    // Smooth mode: accelerate fall instead of stepping instantly.
+    this.fallTimer += this.fallInterval * 0.5;
   }
 
   hardDrop() {
@@ -757,7 +759,9 @@ class Game {
       this.score += dropped * 2;
       this.emit('score', this.score);
     }
+    // snap visual immediately
     this.emit('harddrop', dropped);
+    this.emit('moved', this.current, { dx:0, dy:-dropped, dz:0, snap:true });
     this.lockPiece();
   }
 
@@ -844,8 +848,9 @@ class Game {
     if (this.state === 'playing') {
       this.fallInterval = this.getFallInterval();
       this.fallTimer += dt * 1000;
-      while (this.fallTimer >= this.fallInterval) {
-        this.fallTimer -= this.fallInterval;
+      // step at most once per update; visual interpolation makes fall smooth
+      if (this.fallTimer >= this.fallInterval) {
+        this.fallTimer = 0;
         if (!this.tryMove(0, -1, 0)) {
           this.lockPiece();
           return; // lock may change state
@@ -1062,7 +1067,6 @@ class Renderer3D {
 
     this.effects = new Effects(this.scene);
     this.activePieceMesh = new PieceMesh(this.scene, this.boxGeo, this.blockTemplate);
-    this.ghostPieceMesh = null; // not used, but architecture allows
 
     this.clock = new THREE.Clock();
     this._lastActiveSig = null;
@@ -1070,8 +1074,8 @@ class Renderer3D {
 
     // Game events
     game.on('sync', () => this.syncFromGrid());
-    game.on('spawn', (piece) => this.buildActivePiece(piece));
-    game.on('moved', (piece) => this.buildActivePiece(piece));
+    game.on('spawn', (piece) => { this.buildActivePiece(piece); });
+    game.on('moved', (piece) => { this.buildActivePiece(piece); });
     game.on('lock', () => { this.activePieceMesh.clear(); this._lastActiveSig = null; this.syncFromGrid(); });
     game.on('layerclear', (n, cells) => this.onLayerClear(n, cells));
     game.on('harddrop', (n) => this.effects.triggerShake(0.06 + Math.min(n, 10) * 0.008, 0.28));
@@ -1106,15 +1110,15 @@ class Renderer3D {
     const hemi = new THREE.HemisphereLight(0xbcd7ff, 0x1a1030, 0.45);
     this.scene.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xffffff, 1.15);
-    dir.position.set(12, 24, 10);
+    const dir = new THREE.DirectionalLight(0xffffff, 1.2);
+    dir.position.set(10, 28, 12);
     dir.castShadow = true;
     dir.shadow.mapSize.set(2048, 2048);
-    const d = 18;
+    const d = 22;
     dir.shadow.camera.left = -d; dir.shadow.camera.right = d;
     dir.shadow.camera.top = d; dir.shadow.camera.bottom = -d;
-    dir.shadow.camera.near = 1; dir.shadow.camera.far = 60;
-    dir.shadow.bias = -0.0005;
+    dir.shadow.camera.near = 1; dir.shadow.camera.far = 80;
+    dir.shadow.bias = -0.0004;
     dir.shadow.normalBias = 0.02;
     this.scene.add(dir);
     this.scene.add(dir.target);
@@ -1360,6 +1364,25 @@ class Renderer3D {
     }
     this.activePieceMesh.update(time, camPos);
 
+    // Smooth falling: visually interpolate active piece between grid steps.
+    // Logic remains discrete (grid collisions); this only offsets rendering.
+    if (this.game.current && this.game.state === 'playing') {
+      const interval = Math.max(1, this.game.fallInterval);
+      const t = Math.min(1, this.game.fallTimer / interval);
+      // Ease-in (gravity feel): start slower, end faster right before the next grid step.
+      const smoothT = t * t;
+      // At t=0 (just stepped) show piece 1 cell above logical pos; at t=1 at logical pos.
+      const visualY = (1 - smoothT) * this.cfg.CELL;
+      const piece = this.game.current;
+      for (let i = 0; i < piece.cells.length; i++) {
+        const m = this.activePieceMesh.meshes[i];
+        if (!m || !m.visible) continue;
+        const c = piece.cells[i];
+        const pos = this.worldPosForCell(c.x, c.y, c.z);
+        m.position.set(pos.x, pos.y + visualY, pos.z);
+      }
+    }
+
     // animate dying (cleared layer) blocks
     for (let i = this._dyingMeshes.length - 1; i >= 0; i--) {
       const mesh = this._dyingMeshes[i];
@@ -1504,28 +1527,26 @@ window.__tetris = { game, renderer3d, ui, CONFIG };
 game.reset();
 
 window.addEventListener('keydown', (e) => {
-  if (e.repeat && e.key.toLowerCase() !== 'shift') {
-    // allow hold for movement/soft drop but not spam rotations/drop
-  }
-  const k = e.key.toLowerCase();
-  if (k === 'escape') {
+  // Use physical key code so controls work on any keyboard layout (RU/EN etc.)
+  const code = e.code;
+  if (code === 'Escape') {
     if (game.state === 'playing') game.state = 'paused';
     else if (game.state === 'paused') game.state = 'playing';
     return;
   }
   if (game.state === 'gameover' || game.state === 'paused') return;
 
-  switch (k) {
-    case 'arrowleft': case 'a': e.preventDefault(); game.tryMove(-1, 0, 0); break;
-    case 'arrowright': case 'd': e.preventDefault(); game.tryMove(1, 0, 0); break;
-    case 'arrowup': case 'w': e.preventDefault(); game.tryMove(0, 0, -1); break;
-    case 'arrowdown': case 's': e.preventDefault(); game.tryMove(0, 0, 1); break;
-    case 'q': e.preventDefault(); game.tryRotate('y', -1); break;
-    case 'e': e.preventDefault(); game.tryRotate('y', 1); break;
-    case 'r': e.preventDefault(); game.tryRotate('x', -1); break;
-    case 'f': e.preventDefault(); game.tryRotate('x', 1); break;
-    case ' ': e.preventDefault(); game.hardDrop(); break;
-    case 'shift': e.preventDefault(); game.softDrop(); break;
+  switch (code) {
+    case 'ArrowLeft':  case 'KeyA': e.preventDefault(); game.tryMove(-1, 0, 0); break;
+    case 'ArrowRight': case 'KeyD': e.preventDefault(); game.tryMove(1, 0, 0); break;
+    case 'ArrowUp':    case 'KeyW': e.preventDefault(); game.tryMove(0, 0, -1); break;
+    case 'ArrowDown':  case 'KeyS': e.preventDefault(); game.tryMove(0, 0, 1); break;
+    case 'KeyQ': e.preventDefault(); game.tryRotate('y', -1); break;
+    case 'KeyE': e.preventDefault(); game.tryRotate('y', 1); break;
+    case 'KeyR': e.preventDefault(); game.tryRotate('x', -1); break;
+    case 'KeyF': e.preventDefault(); game.tryRotate('x', 1); break;
+    case 'Space': e.preventDefault(); if (!e.repeat) game.hardDrop(); break;
+    case 'ShiftLeft': case 'ShiftRight': e.preventDefault(); game.softDrop(); break;
   }
 });
 
