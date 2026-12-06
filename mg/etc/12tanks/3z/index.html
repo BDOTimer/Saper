@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Кухонный блиц — танковая аркада на кухонном столе</title>
+  <link rel="stylesheet" href="./styles.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='24' font-size='24'>🍟</text></svg>">
+  <!-- Диагностика загрузки: работает даже если ES-модули не запустились (file://, старый браузер) -->
+  <script>
+  (function () {
+    window.__KB_ERRORS = [];
+    window.addEventListener('error', function (e) {
+      var msg = (e && e.message) ? e.message : '';
+      var src = (e && e.target && e.target.tagName) ? ('Ошибка загрузки: ' + e.target.tagName + ' ' + (e.target.src || e.target.href || '')) : msg;
+      if (src || msg) window.__KB_ERRORS.push(src || msg);
+    }, true);
+
+    function showBootError() {
+      if (document.getElementById('boot-error-overlay')) return;
+      var isFile = location.protocol === 'file:';
+      var errs = (window.__KB_ERRORS || []).slice(0, 4).join('\n');
+      var overlay = document.createElement('div');
+      overlay.id = 'boot-error-overlay';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(15,10,6,.94);color:#f7ead8;display:flex;align-items:center;justify-content:center;font-family:Arial,sans-serif;padding:20px;';
+      var reasons = isFile
+        ? '<p>Страница открыта как локальный файл (<b>file://</b>), поэтому браузер заблокировал игровые модули.</p>'
+        : '<p>Игровые модули не загрузились (возможно, устаревший браузер или обрыв сети).</p>';
+      overlay.innerHTML =
+        '<div style="max-width:640px;background:#241a12;border:1px solid #5a4632;border-radius:12px;padding:28px;line-height:1.6;">' +
+        '<h2 style="margin:0 0 12px;color:#ffb14d;">Игра не смогла запуститься</h2>' +
+        reasons +
+        '<p style="margin:12px 0;"><b>Как запустить:</b></p>' +
+        '<ul style="margin:0 0 12px 18px;padding:0;">' +
+        '<li>Откройте файл <b>kitchen-blitz-standalone.html</b> — он работает двойным кликом, без сервера;</li>' +
+        '<li>либо запустите в папке игры <b>node server.mjs</b> и откройте <b>http://localhost:3000</b>;</li>' +
+        '<li>либо используйте современный браузер (Chrome 89+, Firefox 108+, Safari 16.4+).</li>' +
+        '</ul>' +
+        (errs ? '<pre style="color:#e2574c;font-size:11px;white-space:pre-wrap;max-height:120px;overflow:auto;background:#1a120c;padding:8px;border-radius:6px;">' + errs.replace(/[<>&]/g, '') + '</pre>' : '') +
+        '<button style="margin-top:8px;background:#e2574c;color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer;">Понятно</button>' +
+        '</div>';
+      overlay.querySelector('button').onclick = function () { overlay.remove(); };
+      document.body.appendChild(overlay);
+    }
+
+    // Клик по «В БОЙ!» до загрузки игры = показать объяснение, а не молчание
+    document.addEventListener('DOMContentLoaded', function () {
+      var btn = document.getElementById('btn-play');
+      if (btn) btn.addEventListener('click', function (e) {
+        if (window.__KB_BOOT !== 'game-created') { e.preventDefault(); e.stopImmediatePropagation(); showBootError(); }
+      });
+      // Подсказка, если модули так и не загрузились
+      setTimeout(function () {
+        if (window.__KB_BOOT !== 'game-created' && !document.getElementById('boot-error-overlay')) {
+          var hint = document.createElement('div');
+          hint.style.cssText = 'position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9000;background:#3a2a1a;color:#ffd9a0;border:1px solid #7a5c38;border-radius:8px;padding:8px 14px;font-family:Arial,sans-serif;font-size:13px;';
+          hint.textContent = 'Игровой движок не загрузился. Нажмите «В БОЙ!» для подсказки.';
+          hint.id = 'boot-hint';
+          document.body.appendChild(hint);
+        }
+      }, 8000);
+    });
+  })();
+  </script>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js",
+      "three/addons/": "./vendor/addons/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- Контейнер 3D-сцены -->
+  <div id="app"></div>
+
+  <!-- ===== HUD ===== -->
+  <div id="hud">
+    <!-- Левый верх: здоровье и щит -->
+    <div id="status-panel">
+      <div class="bar-row">
+        <span class="bar-icon hp-icon">✚</span>
+        <div class="bar hp-bar"><div id="hp-fill"></div><span id="hp-text">100</span></div>
+      </div>
+      <div class="bar-row">
+        <span class="bar-icon shield-icon">⛨</span>
+        <div class="bar shield-bar"><div id="shield-fill"></div></div>
+      </div>
+      <div class="bar-row">
+        <span class="bar-icon reload-icon">⟳</span>
+        <div class="bar reload-bar"><div id="reload-fill"></div><span id="reload-label">ГОТОВ</span></div>
+      </div>
+      <div id="buffs"></div>
+    </div>
+
+    <!-- Правый верх: счёт, волна, комбо -->
+    <div id="score-panel">
+      <div id="score-val">0</div>
+      <div id="score-label">ОЧКИ</div>
+      <div id="wave-row">ВОЛНА <span id="wave-val">1</span></div>
+      <div id="combo-box"><span id="combo-val">×1.0</span><div id="combo-timer"><div id="combo-timer-fill"></div></div></div>
+    </div>
+
+    <!-- Полоса здоровья босса -->
+    <div id="boss-bar"><div id="boss-name">ШЕФ-КАСТРЮЛЯ</div><div class="boss-track"><div id="boss-fill"></div></div></div>
+
+    <!-- Центральный баннер волны -->
+    <div id="banner"><div id="banner-main"></div><div id="banner-sub"></div></div>
+
+    <!-- Миникарта -->
+    <canvas id="minimap" width="200" height="140"></canvas>
+
+    <!-- Стрелки угроз по краям экрана -->
+    <div id="arrows"></div>
+
+    <!-- Всплывающие очки -->
+    <div id="popups"></div>
+
+    <!-- Всплывающие уведомления -->
+    <div id="toasts"></div>
+
+    <!-- Прицел -->
+    <div id="crosshair"><div class="ch-ring"></div><div class="ch-dot"></div><div class="ch-mark ch-t"></div><div class="ch-mark ch-b"></div><div class="ch-mark ch-l"></div><div class="ch-mark ch-r"></div></div>
+
+    <!-- Виньетки -->
+    <div id="vignette-damage"></div>
+    <div id="vignette-edge"></div>
+  </div>
+
+  <!-- ===== Экран старта ===== -->
+  <div class="screen" id="screen-start">
+    <div class="panel">
+      <div class="game-title">КУХОННЫЙ<br><span>БЛИЦ</span></div>
+      <div class="subtitle">Танковая аркада на гигантском кухонном столе.<br>Танк размером с палец. Стол — целая война.</div>
+      <div class="controls-grid">
+        <div class="ctrl"><span class="key">W A S D</span><span class="what">движение корпуса</span></div>
+        <div class="ctrl"><span class="key">МЫШЬ</span><span class="what">прицел башни</span></div>
+        <div class="ctrl"><span class="key">ЛКМ</span><span class="what">огонь</span></div>
+        <div class="ctrl"><span class="key">КОЛЕСО / Q E</span><span class="what">наклон пушки</span></div>
+        <div class="ctrl"><span class="key">ESC</span><span class="what">пауза</span></div>
+        <div class="ctrl"><span class="key">M</span><span class="what">звук вкл/выкл</span></div>
+      </div>
+      <button class="big-btn" id="btn-play">В БОЙ!</button>
+      <div class="hint">Стреляй навесом — снаряды рикошетят от чашек и кастрюль. Разбивай посуду, ловите бонусы, выживай в волнах.</div>
+    </div>
+  </div>
+
+  <!-- ===== Экран паузы ===== -->
+  <div class="screen hidden" id="screen-pause">
+    <div class="panel">
+      <div class="screen-title">ПАУЗА</div>
+      <div class="btn-col">
+        <button class="big-btn" id="btn-resume">ПРОДОЛЖИТЬ</button>
+        <button class="mid-btn" id="btn-restart-p">НАЧАТЬ ЗАНОВО</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== Экран выбора улучшения ===== -->
+  <div class="screen hidden" id="screen-upgrade">
+    <div class="panel wide">
+      <div class="screen-title" id="upgrade-title">ВОЛНА ЗАЧИЩЕНА!</div>
+      <div class="upgrade-sub">Выбери улучшение (клик или клавиши 1–3):</div>
+      <div id="cards"></div>
+    </div>
+  </div>
+
+  <!-- ===== Экран Game Over ===== -->
+  <div class="screen hidden" id="screen-over">
+    <div class="panel">
+      <div class="screen-title over">ТАНК РАЗБИТ</div>
+      <div class="over-stats">
+        <div class="stat"><div id="over-score">0</div><div class="stat-label">ОЧКИ</div></div>
+        <div class="stat"><div id="over-wave">1</div><div class="stat-label">ВОЛНА</div></div>
+        <div class="stat"><div id="over-kills">0</div><div class="stat-label">ПОБЕД</div></div>
+        <div class="stat"><div id="over-best">0</div><div class="stat-label">РЕКОРД</div></div>
+      </div>
+      <button class="big-btn" id="btn-restart">ЕЩЁ РАЗ!</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
