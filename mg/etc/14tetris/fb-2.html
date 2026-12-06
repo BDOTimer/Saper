@@ -339,23 +339,21 @@ function buildStadium(scene,world){
  ];
  const crowdPos=[];
  for(const c of configs){
-  const tiers=6;
+  const end=c.x===0,sign=end?Math.sign(c.z):Math.sign(c.x);
+  const tiers=6,tierH=1.4,thick=end?c.d:c.w,tierD=thick/tiers;
+  const len=end?c.w:c.d,half=thick/2;
   for(let t=0;t<tiers;t++){
-   const yy=1.2+t*1.5,inset=t*1.4;
-   const step=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),conMat);
-   let bw,bd;
-   if(c.x===0){bw=c.w;bd=c.d-inset*2;step.position.set(c.x,yy,c.z+Math.sign(c.z)*(-inset));}
-   else{bw=c.d-inset*2;bd=c.w;step.position.set(c.x+Math.sign(c.x)*(-inset),yy,c.z);}
-   step.geometry.dispose();step.geometry=new THREE.BoxGeometry(bw,1.4,bd);
-   step.receiveShadow=true;grp.add(step);
-   const along=c.x===0?bw:bd,count=Math.floor(along/1.1);
-   for(let i=0;i<count;i++){const f=(i/count-.5)*along;let px,pz;
-    if(c.x===0){px=f;pz=step.position.z;}else{px=step.position.x;pz=f;}
-    crowdPos.push([px,yy+.9,pz]);}
+   const y=0.7+t*tierH,off=-half+(t+.5)*tierD;
+   const px=end?0:c.x+sign*off,pz=end?c.z+sign*off:0;
+   const step=new THREE.Mesh(new THREE.BoxGeometry(end?len:tierD,tierH,end?tierD:len),conMat);
+   step.position.set(px,y,pz);step.receiveShadow=true;grp.add(step);
+   const along=len,count=Math.floor(along/1.1),den=count>1?count-1:1,by=y+tierH/2+.47;
+   for(let i=0;i<count;i++){const f=(i/den-.5)*along;
+    crowdPos.push(end?[f,by,pz]:[px,by,f]);}
   }
-  const roof=new THREE.Mesh(new THREE.BoxGeometry(c.x===0?c.w:6,0.4,c.x===0?6:c.w),
+  const roof=new THREE.Mesh(new THREE.BoxGeometry(end?len+2:thick+2,0.4,end?thick+2:len+2),
    new THREE.MeshStandardMaterial({color:0x222833,roughness:.7,metalness:.3}));
-  roof.position.set(c.x+Math.sign(c.x)*6,11.5,c.z+Math.sign(c.z)*6);roof.castShadow=true;grp.add(roof);
+  roof.position.set(c.x,0.7+tiers*tierH+1.6,c.z);roof.castShadow=true;grp.add(roof);
  }
  scene.add(grp);
  const n=crowdPos.length;
