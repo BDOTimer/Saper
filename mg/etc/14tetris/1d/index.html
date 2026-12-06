@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>3D Tetris - Three.js</title>
+<style>
+  :root { --neon-cyan: #33e1ff; --neon-magenta: #ff4ad8; --neon-purple: #9b6dff; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #05030f; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: #d9e8ff; }
+  #app { position: fixed; inset: 0; }
+  canvas { display: block; }
+
+  #hud {
+    position: fixed; inset: 0; pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between; padding: 18px;
+  }
+  .row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+  .panel {
+    background: rgba(12, 10, 30, 0.55);
+    border: 1px solid rgba(90, 130, 255, 0.25);
+    border-radius: 14px; padding: 12px 16px;
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    box-shadow: 0 0 24px rgba(60, 120, 255, 0.15), inset 0 0 18px rgba(60, 120, 255, 0.06);
+    pointer-events: auto;
+  }
+  .label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #7c9bd6; margin-bottom: 4px; }
+  .value {
+    font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums;
+    color: var(--neon-cyan); text-shadow: 0 0 12px rgba(51, 225, 255, 0.7);
+  }
+  #nextCanvas {
+    width: 120px; height: 120px; background: rgba(0,0,0,0.35);
+    border-radius: 10px; border: 1px solid rgba(90,130,255,0.25);
+    display: block; margin-top: 6px;
+  }
+  .controls { font-size: 12px; line-height: 1.6; color: #a9bde6; max-width: 360px; }
+  .controls kbd {
+    display: inline-block; background: rgba(90,130,255,0.18);
+    border: 1px solid rgba(90,130,255,0.35); border-radius: 6px;
+    padding: 1px 7px; font-size: 11px; color: #e0ecff; font-family: inherit;
+  }
+
+  #gameover {
+    position: fixed; inset: 0; background: rgba(4, 2, 12, 0.75);
+    backdrop-filter: blur(6px); display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    gap: 18px; z-index: 10;
+  }
+  #gameover.show { display: flex; }
+  #gameover h1 {
+    font-size: 54px; letter-spacing: 6px; color: var(--neon-magenta);
+    text-shadow: 0 0 24px rgba(255, 74, 216, 0.8), 0 0 60px rgba(255,74,216,0.4);
+  }
+  #gameover .final { font-size: 20px; color: #c6d7ff; }
+  #gameover button {
+    pointer-events: auto; margin-top: 10px; padding: 14px 34px;
+    font-size: 16px; letter-spacing: 3px; text-transform: uppercase; font-weight: 700;
+    color: #06101f;
+    background: linear-gradient(135deg, var(--neon-cyan), var(--neon-purple));
+    border: none; border-radius: 12px; cursor: pointer;
+    box-shadow: 0 0 24px rgba(51, 225, 255, 0.6);
+    transition: transform .15s ease, box-shadow .2s ease;
+  }
+  #gameover button:hover {
+    transform: translateY(-2px) scale(1.03);
+    box-shadow: 0 0 36px rgba(51, 225, 255, 0.9);
+  }
+</style>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="hud">
+  <div class="row">
+    <div class="panel"><div class="label">Score</div><div class="value" id="score">0</div></div>
+    <div class="panel"><div class="label">Level</div><div class="value" id="level">1</div></div>
+    <div class="panel"><div class="label">Layers</div><div class="value" id="layers">0</div></div>
+  </div>
+  <div class="row" style="justify-content: space-between; align-items: flex-end;">
+    <div class="panel controls">
+      <div class="label">Controls</div>
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / arrows move &nbsp;
+      <kbd>Q</kbd><kbd>E</kbd> rotate Y &nbsp;
+      <kbd>R</kbd><kbd>F</kbd> rotate X<br/>
+      <kbd>Space</kbd> hard drop &nbsp;
+      <kbd>Shift</kbd> soft drop &nbsp;
+      <kbd>Esc</kbd> pause<br/>
+      Mouse: orbit / wheel zoom
+    </div>
+    <div class="panel">
+      <div class="label">Next</div>
+      <canvas id="nextCanvas" width="240" height="240"></canvas>
+    </div>
+  </div>
+</div>
+
+<div id="gameover">
+  <h1>GAME OVER</h1>
+  <div class="final">Score: <span id="finalScore">0</span></div>
+  <button id="restartBtn">Restart</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+
+/* =========================================================
+   CONFIG (all tunables in one place)
+   ========================================================= */
+const CONFIG = {
+  WIDTH: 5,             // field width (X)
+  HEIGHT: 12,           // field height (Y)
+  DEPTH: 5,             // field depth (Z)
+  PIECE_MIN_BLOCKS: 3,  // min cubes per piece
+  PIECE_MAX_BLOCKS: 6,  // max cubes per piece
+  SHAPE_COUNT: 10,      // number of distinct shapes to generate
+  SEED: 1337,           // seed for procedural shape generation
+
+  // derived/visual tuning (safe to tweak)
+  CELL: 1,
+  GAP: 0.06,
+  FALL_BASE_MS: 900,
+  FALL_MIN_MS: 120,
+  LINES_PER_LEVEL: 4,
+};
+/* =========================================================
+   RNG (seeded)
+   ========================================================= */
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* =========================================================
+   Procedural textures (Canvas 2D, no external assets)
+   ========================================================= */
+function makeNoiseTexture(size = 256, seed = CONFIG.SEED) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  const img = ctx.createImageData(size, size);
+  const grid = 16;
+  const rnd = mulberry32(seed ^ 0xA53C9);
+  const lattice = [];
+  for (let y = 0; y <= grid; y++) {
+    lattice[y] = [];
+    for (let x = 0; x <= grid; x++) lattice[y][x] = rnd();
+  }
+  const smooth = t => t * t * (3 - 2 * t);
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const val = (gx, gy) => lattice[((gy % grid) + grid) % grid][((gx % grid) + grid) % grid];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const fx = (x / size) * grid, fy = (y / size) * grid;
+      const gx = Math.floor(fx), gy = Math.floor(fy);
+      const tx = smooth(fx - gx), ty = smooth(fy - gy);
+      const v = lerp(lerp(val(gx, gy), val(gx + 1, gy), tx),
+                     lerp(val(gx, gy + 1), val(gx + 1, gy + 1), tx), ty);
+      const v2 = v * 0.75 + rnd() * 0.25;
+      const b = Math.floor(v2 * 255);
+      const i = (y * size + x) * 4;
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = b;
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeFloorTexture(size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#050714';
+  ctx.fillRect(0, 0, size, size);
+  const cells = 8;
+  const step = size / cells;
+  ctx.strokeStyle = 'rgba(90,160,255,0.35)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i <= cells; i++) {
+    const p = i * step + 0.5;
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+  }
+  // soft radial glow
+  const g = ctx.createRadialGradient(size/2, size/2, 0, size/2, size/2, size*0.7);
+  g.addColorStop(0, 'rgba(80,140,255,0.18)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(CONFIG.WIDTH, CONFIG.DEPTH);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/* =========================================================
+   Shaders (GLSL)
+   ========================================================= */
+const GLSL_NOISE = /* glsl */`
+  vec3 mod289(vec3 x){return x - floor(x*(1.0/289.0))*289.0;}
+  vec4 mod289(vec4 x){return x - floor(x*(1.0/289.0))*289.0;}
+  vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+  vec4 taylorInvSqrt(vec4 r){return 1.79284291400159 - 0.85373472095314 * r;}
+  float snoise(vec3 v){
+    const vec2 C = vec2(1.0/6.0, 1.0/3.0);
+    const vec4 D = vec4(0.0, 0.5, 1.0, 2.0);
+    vec3 i  = floor(v + dot(v, C.yyy));
+    vec3 x0 = v - i + dot(i, C.xxx);
+    vec3 g = step(x0.yzx, x0.xyz);
+    vec3 l = 1.0 - g;
+    vec3 i1 = min(g.xyz, l.zxy);
+    vec3 i2 = max(g.xyz, l.zxy);
+    vec3 x1 = x0 - i1 + C.xxx;
+    vec3 x2 = x0 - i2 + C.yyy;
+    vec3 x3 = x0 - D.yyy;
+    i = mod289(i);
+    vec4 p = permute(permute(permute(
+              i.z + vec4(0.0, i1.z, i2.z, 1.0))
+            + i.y + vec4(0.0, i1.y, i2.y, 1.0))
+            + i.x + vec4(0.0, i1.x, i2.x, 1.0));
+    float n_ = 0.142857142857;
+    vec3 ns = n_ * D.wyz - D.xzx;
+    vec4 j = p - 49.0 * floor(p * ns.z * ns.z);
+    vec4 x_ = floor(j * ns.z);
+    vec4 y_ = floor(j - 7.0 * x_);
+    vec4 x = x_ * ns.x + ns.yyyy;
+    vec4 y = y_ * ns.x + ns.yyyy;
+    vec4 h = 1.0 - abs(x) - abs(y);
+    vec4 b0 = vec4(x.xy, y.xy);
+    vec4 b1 = vec4(x.zw, y.zw);
+    vec4 s0 = floor(b0) * 2.0 + 1.0;
+    vec4 s1 = floor(b1) * 2.0 + 1.0;
+    vec4 sh = -step(h, vec4(0.0));
+    vec4 a0 = b0.xzyw + s0.xzyw * sh.xxyy;
+    vec4 a1 = b1.xzyw + s1.xzyw * sh.zzww;
+    vec3 p0 = vec3(a0.xy, h.x);
+    vec3 p1 = vec3(a0.zw, h.y);
+    vec3 p2 = vec3(a1.xy, h.z);
+    vec3 p3 = vec3(a1.zw, h.w);
+    vec4 norm = taylorInvSqrt(vec4(dot(p0,p0), dot(p1,p1), dot(p2,p2), dot(p3,p3)));
+    p0 *= norm.x; p1 *= norm.y; p2 *= norm.z; p3 *= norm.w;
+    vec4 m = max(0.6 - vec4(dot(x0,x0), dot(x1,x1), dot(x2,x2), dot(x3,x3)), 0.0);
+    m = m * m;
+    return 42.0 * dot(m*m, vec4(dot(p0,x0), dot(p1,x1), dot(p2,x2), dot(p3,x3)));
+  }
+  float fbm(vec3 p){
+    float f = 0.0; float a = 0.5;
+    for(int i=0;i<4;i++){ f += a * snoise(p); p *= 2.02; a *= 0.5; }
+    return f;
+  }
+`;
+
+// Block shader: procedural 3D noise + fresnel rim + emissive pulse + edge glow
+const BLOCK_VERT = /* glsl */`
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+  void main(){
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vNormalW = normalize(mat3(modelMatrix) * normal);
+    vUv = uv;
+    vLocalPos = position;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+
+const BLOCK_FRAG = /* glsl */`
+  precision highp float;
+  uniform float uTime;
+  uniform vec3  uColor;
+  uniform vec3  uRimColor;
+  uniform vec3  uCameraPos;
+  uniform vec3  uLightDir;
+  uniform sampler2D uNoise;
+  uniform float uEmissive;
+  uniform float uFlash;
+  uniform float uFade;
+
+  varying vec3 vWorldPos;
+  varying vec3 vNormalW;
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+
+  ${GLSL_NOISE}
+
+  void main(){
+    if (uFade <= 0.001) discard;
+
+    // FBM noise in world space for organic variation (subtle)
+    float n1 = fbm(vWorldPos * 1.6 + vec3(0.0, uTime * 0.08, 0.0));
+    float texN = texture2D(uNoise, vUv * 1.5 + vWorldPos.xz * 0.08).r;
+
+    vec3 base = uColor;
+    base *= 0.88 + 0.18 * (n1 * 0.5 + 0.5);
+    base *= 0.92 + 0.10 * texN;
+
+    // Direct lighting for readable shape/contours
+    vec3 N = normalize(vNormalW);
+    vec3 L = normalize(uLightDir);
+    vec3 V = normalize(uCameraPos - vWorldPos);
+    float diff = max(dot(N, L), 0.0);
+    float hemi = 0.55 + 0.45 * clamp(N.y, -1.0, 1.0);
+    float ambient = 0.38;
+
+    // Soft specular highlight
+    vec3 H = normalize(L + V);
+    float spec = pow(max(dot(N, H), 0.0), 48.0) * 0.35;
+
+    vec3 col = base * (ambient + hemi * 0.25 + diff * 0.85) + vec3(1.0) * spec;
+
+    // Fresnel rim (subtle, not blowing out)
+    float fres = pow(1.0 - max(dot(V, N), 0.0), 3.0);
+    col += uRimColor * fres * 0.25;
+
+    // Edge definition: darken edges slightly so cube outlines are visible
+    vec3 d = abs(abs(vLocalPos) - vec3(0.5));
+    float edgeDist = min(d.x, min(d.y, d.z));
+    float edge = 1.0 - smoothstep(0.0, 0.055, edgeDist);
+    col = mix(col, col * 0.25 + uRimColor * 0.08, edge * 0.75);
+
+    // Face border (soft inner bevel cue)
+    vec2 fuv = abs(vUv - 0.5) * 2.0;
+    float faceEdge = max(fuv.x, fuv.y);
+    float border = smoothstep(0.78, 0.98, faceEdge);
+    col *= 1.0 - border * 0.18;
+
+    // Very subtle emissive pulse (kept low so faces stay readable)
+    float pulse = 0.5 + 0.5 * sin(uTime * 1.6 + vWorldPos.x * 0.8 + vWorldPos.z * 0.8);
+    col += uColor * (0.04 + 0.06 * pulse) * uEmissive;
+
+    // Flash (used for layer clear)
+    col += vec3(1.0, 0.95, 0.9) * uFlash * 1.2;
+
+    gl_FragColor = vec4(col * uFade, uFade);
+  }
+`;
+// Floor shader: procedural grid + radial glow + scanning pulse
+const FLOOR_VERT = /* glsl */`
+  varying vec2 vUv; varying vec3 vWorldPos;
+  void main(){
+    vUv = uv;
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`;
+const FLOOR_FRAG = /* glsl */`
+  precision highp float;
+  uniform float uTime;
+  uniform float uHalfW;
+  uniform float uHalfD;
+  uniform float uCell;
+  varying vec2 vUv; varying vec3 vWorldPos;
+  void main(){
+    vec2 p = (vUv - 0.5) * vec2(uHalfW, uHalfD) * 2.0;
+    vec2 g = abs(fract(p / uCell + 0.5) - 0.5) * uCell;
+    float line = 1.0 - smoothstep(0.0, 0.035, min(g.x, g.y));
+    float r = length(p / max(vec2(uHalfW, uHalfD), vec2(0.001)));
+    float glow = smoothstep(1.0, 0.0, r) * 0.35;
+    float scan = smoothstep(0.92, 1.0, sin(r * 10.0 - uTime * 1.8) * 0.5 + 0.5) * 0.45;
+    vec3 base = vec3(0.02, 0.03, 0.08);
+    vec3 lineCol = mix(vec3(0.15, 0.55, 1.0), vec3(0.6, 0.2, 1.0), 0.5 + 0.5*sin(uTime*0.35));
+    vec3 col = base + lineCol * line * 0.55 + lineCol * glow + lineCol * scan;
+    // subtle vignette towards edges
+    col *= 0.85 + 0.15 * (1.0 - smoothstep(0.4, 1.0, r));
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Background: gradient + fbm nebula + procedural stars
+const BG_VERT = /* glsl */`
+  varying vec2 vUv;
+  void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.999, 1.0); }
+`;
+const BG_FRAG = /* glsl */`
+  precision highp float;
+  uniform float uTime;
+  varying vec2 vUv;
+  ${GLSL_NOISE}
+  void main(){
+    vec2 uv = vUv;
+    vec3 top = vec3(0.01, 0.02, 0.07);
+    vec3 bot = vec3(0.08, 0.04, 0.18);
+    vec3 col = mix(bot, top, uv.y);
+    float n = fbm(vec3(uv * 2.5, uTime * 0.04));
+    col += vec3(0.18, 0.06, 0.28) * smoothstep(0.1, 0.9, n * 0.5 + 0.5) * 0.55;
+    // stars
+    vec2 sp = uv * vec2(260.0, 180.0);
+    vec2 si = floor(sp); vec2 sf = fract(sp) - 0.5;
+    float rnd = fract(sin(dot(si, vec2(12.9898, 78.233))) * 43758.5453);
+    float star = smoothstep(0.35, 0.0, length(sf)) * step(0.985, rnd);
+    float tw = 0.6 + 0.4 * sin(uTime * 2.0 + rnd * 20.0);
+    col += vec3(0.9, 0.95, 1.0) * star * tw;
+    gl_FragColor = vec4(col, 1.0);
+  }
+`;
+
+// Post shader: subtle chromatic aberration + vignette (complements bloom)
+const FinalShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uAberration: { value: 0.0012 },
+    uVignette: { value: 0.9 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }
+  `,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tDiffuse;
+    uniform float uAberration;
+    uniform float uVignette;
+    varying vec2 vUv;
+    void main(){
+      vec2 uv = vUv;
+      vec2 dir = uv - 0.5;
+      float r2 = dot(dir, dir);
+      vec2 offset = dir * uAberration * (1.0 + r2 * 2.0);
+      float r = texture2D(tDiffuse, uv + offset).r;
+      float g = texture2D(tDiffuse, uv).g;
+      float b = texture2D(tDiffuse, uv - offset).b;
+      vec3 col = vec3(r, g, b);
+      float v = smoothstep(0.95, 0.25, r2 * 1.6);
+      col *= mix(1.0, v, uVignette);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `
+};
+/* =========================================================
+   PieceFactory - procedural connected polycubes + rotations
+   ========================================================= */
+class PieceFactory {
+  constructor(cfg) {
+    this.cfg = cfg;
+    this.rng = mulberry32(cfg.SEED);
+    this.shapes = this._generateShapes();
+  }
+  _randInt(min, max) { return Math.floor(this.rng() * (max - min + 1)) + min; }
+
+  _generateShapes() {
+    const shapes = [];
+    const { PIECE_MIN_BLOCKS, PIECE_MAX_BLOCKS, SHAPE_COUNT } = this.cfg;
+    const seen = new Set();
+    let guard = 0;
+    while (shapes.length < SHAPE_COUNT && guard < 500) {
+      guard++;
+      const n = this._randInt(PIECE_MIN_BLOCKS, PIECE_MAX_BLOCKS);
+      const cells = this._growShape(n);
+      const key = this._canonicalKey(cells);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      shapes.push({ cells, rotations: this._computeRotations(cells) });
+    }
+    // fallback: if unlucky with uniqueness, fill with whatever we can
+    while (shapes.length < SHAPE_COUNT) {
+      const n = this._randInt(PIECE_MIN_BLOCKS, PIECE_MAX_BLOCKS);
+      const cells = this._growShape(n);
+      shapes.push({ cells, rotations: this._computeRotations(cells) });
+    }
+    return shapes;
+  }
+
+  _growShape(n) {
+    // "snake" growth: random connected expansion from origin
+    const cells = [{ x: 0, y: 0, z: 0 }];
+    const key = (c) => `${c.x},${c.y},${c.z}`;
+    const set = new Set([key(cells[0])]);
+    const dirs = [
+      { x: 1, y: 0, z: 0 }, { x: -1, y: 0, z: 0 },
+      { x: 0, y: 1, z: 0 }, { x: 0, y: -1, z: 0 },
+      { x: 0, y: 0, z: 1 }, { x: 0, y: 0, z: -1 },
+    ];
+    while (cells.length < n) {
+      const base = cells[Math.floor(this.rng() * cells.length)];
+      const shuffled = [...dirs].sort(() => this.rng() - 0.5);
+      let placed = false;
+      for (const d of shuffled) {
+        const nc = { x: base.x + d.x, y: base.y + d.y, z: base.z + d.z };
+        const k = key(nc);
+        if (!set.has(k)) { set.add(k); cells.push(nc); placed = true; break; }
+      }
+      if (!placed) {
+        // try from any existing cell
+        let done = false;
+        for (const c of cells) {
+          for (const d of dirs) {
+            const nc = { x: c.x + d.x, y: c.y + d.y, z: c.z + d.z };
+            const k = key(nc);
+            if (!set.has(k)) { set.add(k); cells.push(nc); done = true; break; }
+          }
+          if (done) break;
+        }
+        if (!done) break;
+      }
+    }
+    return this._normalize(cells);
+  }
+
+  _normalize(cells) {
+    // center in bounding box (integer) for stable spawn/rotation
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const c of cells) {
+      minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+      minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+      minZ = Math.min(minZ, c.z); maxZ = Math.max(maxZ, c.z);
+    }
+    const cx = Math.floor((minX + maxX) / 2);
+    const cy = Math.floor((minY + maxY) / 2);
+    const cz = Math.floor((minZ + maxZ) / 2);
+    return cells.map(c => ({ x: c.x - cx, y: c.y - cy, z: c.z - cz }));
+  }
+
+  _canonicalKey(cells) {
+    // rotation-invariant-ish key for dedupe (just sorted coords of normalized shape)
+    const n = this._normalize(cells);
+    return n.map(c => `${c.x},${c.y},${c.z}`).sort().join('|');
+  }
+
+  _computeRotations(cells) {
+    // 4 rotations around Y + 4 around X (unique)
+    const rotateY = (c) => ({ x: c.z, y: c.y, z: -c.x });
+    const rotateX = (c) => ({ x: c.x, y: -c.z, z: c.y });
+    const rotations = [];
+    const seen = new Set();
+    const serialize = (arr) => this._normalize(arr).map(c => `${c.x},${c.y},${c.z}`).sort().join('|');
+    let cur = cells;
+    for (let i = 0; i < 4; i++) {
+      const s = serialize(cur);
+      if (!seen.has(s)) { seen.add(s); rotations.push(this._normalize(cur)); }
+      cur = cur.map(rotateY);
+    }
+    cur = cells.map(rotateX);
+    for (let i = 0; i < 4; i++) {
+      const s = serialize(cur);
+      if (!seen.has(s)) { seen.add(s); rotations.push(this._normalize(cur)); }
+      cur = cur.map(rotateX);
+    }
+    return rotations;
+  }
+
+  getRandomShape() { return this.shapes[Math.floor(this.rng() * this.shapes.length)]; }
+}
+
+/* =========================================================
+   Grid - voxel occupancy [x][y][z]
+   ========================================================= */
+class Grid {
+  constructor(W, H, D) { this.W = W; this.H = H; this.D = D; this.clear(); }
+  clear() {
+    this.data = Array.from({ length: this.W }, () =>
+      Array.from({ length: this.H }, () => Array(this.D).fill(null))
+    );
+  }
+  inside(x, y, z) { return x >= 0 && x < this.W && y >= 0 && y < this.H && z >= 0 && z < this.D; }
+  isEmpty(x, y, z) { return this.inside(x, y, z) && this.data[x][y][z] === null; }
+  set(x, y, z, value) { if (this.inside(x, y, z)) this.data[x][y][z] = value; }
+  get(x, y, z) { return this.inside(x, y, z) ? this.data[x][y][z] : null; }
+}
+/* =========================================================
+   Piece - active falling piece state
+   ========================================================= */
+class Piece {
+  constructor(shape, cells, color) {
+    this.shape = shape;     // { cells, rotations }
+    this.cells = cells;     // world-space voxel coords [{x,y,z}]
+    this.color = color;     // THREE.Color
+  }
+}
+
+/* =========================================================
+   Game - rules, scoring, state machine
+   ========================================================= */
+class Game {
+  constructor() {
+    this.cfg = CONFIG;
+    this.grid = new Grid(this.cfg.WIDTH, this.cfg.HEIGHT, this.cfg.DEPTH);
+    this.factory = new PieceFactory(this.cfg);
+    this.score = 0;
+    this.level = 1;
+    this.layersCleared = 0;
+    this.state = 'playing'; // playing | clearing | paused | gameover
+    this.current = null;
+    this.nextShape = this.factory.getRandomShape();
+    this.fallTimer = 0;
+    this.fallInterval = this.cfg.FALL_BASE_MS;
+    this.clearingTimer = 0;
+    this.pendingSpawn = false;
+    this.listeners = {};
+  }
+
+  on(evt, fn) { (this.listeners[evt] ||= []).push(fn); }
+  emit(evt, ...args) { (this.listeners[evt] || []).forEach(fn => fn(...args)); }
+
+  reset() {
+    this.grid.clear();
+    this.score = 0; this.level = 1; this.layersCleared = 0;
+    this.fallInterval = this.cfg.FALL_BASE_MS;
+    this.state = 'playing';
+    this.current = null;
+    this.nextShape = this.factory.getRandomShape();
+    this.emit('reset');
+    this.emit('score', this.score);
+    this.emit('level', this.level);
+    this.emit('layers', this.layersCleared);
+    this.emit('next', this.nextShape);
+    this.spawn();
+  }
+
+  spawn() {
+    const shape = this.nextShape;
+    this.nextShape = this.factory.getRandomShape();
+    this.emit('next', this.nextShape);
+
+    const rot = shape.rotations[0];
+    // Compute spawn position: center in X/Z, top of field in Y
+    let minY = Infinity, maxY = -Infinity;
+    let minX = Infinity, maxX = -Infinity;
+    let minZ = Infinity, maxZ = -Infinity;
+    for (const c of rot) {
+      minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+      minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+      minZ = Math.min(minZ, c.z); maxZ = Math.max(maxZ, c.z);
+    }
+    const spawnY = (this.cfg.HEIGHT - 1) - maxY;
+    const originX = Math.floor(this.cfg.WIDTH / 2);
+    const originZ = Math.floor(this.cfg.DEPTH / 2);
+    const shiftX = originX - Math.floor((minX + maxX) / 2);
+    const shiftZ = originZ - Math.floor((minZ + maxZ) / 2);
+
+    const cells = rot.map(c => ({ x: c.x + shiftX, y: c.y + spawnY, z: c.z + shiftZ }));
+
+    // Bounds/collision check -> game over
+    for (const c of cells) {
+      if (!this.grid.inside(c.x, c.y, c.z) || !this.grid.isEmpty(c.x, c.y, c.z)) {
+        this.state = 'gameover';
+        this.current = null;
+        this.emit('gameover', this.score);
+        return;
+      }
+    }
+
+    this.current = new Piece(shape, cells, this.colorForShape(shape));
+    this.fallTimer = 0;
+    this.emit('spawn', this.current);
+  }
+
+  colorForShape(shape) {
+    const idx = this.factory.shapes.indexOf(shape);
+    const count = Math.max(1, this.factory.shapes.length);
+    const hue = idx / count;
+    return new THREE.Color().setHSL(hue, 0.78, 0.58);
+  }
+
+  getFallInterval() {
+    const lvl = Math.max(0, this.level - 1);
+    return Math.max(this.cfg.FALL_MIN_MS, this.cfg.FALL_BASE_MS * Math.pow(0.82, lvl));
+  }
+
+  canPlace(cells) {
+    for (const c of cells) {
+      if (c.x < 0 || c.x >= this.cfg.WIDTH || c.z < 0 || c.z >= this.cfg.DEPTH) return false;
+      if (c.y < 0 || c.y >= this.cfg.HEIGHT) return false;
+      if (!this.grid.isEmpty(c.x, c.y, c.z)) return false;
+    }
+    return true;
+  }
+
+  tryMove(dx, dy, dz) {
+    if (!this.current || this.state !== 'playing') return false;
+    const moved = this.current.cells.map(c => ({ x: c.x + dx, y: c.y + dy, z: c.z + dz }));
+    if (!this.canPlace(moved)) return false;
+    this.current.cells = moved;
+    this.emit('moved', this.current);
+    return true;
+  }
+
+  tryRotate(axis, dir) {
+    if (!this.current || this.state !== 'playing') return false;
+    const rot = (c) => {
+      if (axis === 'y') return dir > 0 ? { x: c.z, y: c.y, z: -c.x } : { x: -c.z, y: c.y, z: c.x };
+      return dir > 0 ? { x: c.x, y: -c.z, z: c.y } : { x: c.x, y: c.z, z: -c.y }; // around X
+    };
+    // rotate around piece bounding-box center (keeps it stable)
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const c of this.current.cells) {
+      minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x);
+      minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y);
+      minZ = Math.min(minZ, c.z); maxZ = Math.max(maxZ, c.z);
+    }
+    const cx = Math.round((minX + maxX) / 2);
+    const cy = Math.round((minY + maxY) / 2);
+    const cz = Math.round((minZ + maxZ) / 2);
+    const rotated = this.current.cells.map(c => {
+      const r = rot({ x: c.x - cx, y: c.y - cy, z: c.z - cz });
+      return { x: r.x + cx, y: r.y + cy, z: r.z + cz };
+    });
+    // basic wall kicks
+    const kicks = [{x:0,y:0,z:0},{x:1,y:0,z:0},{x:-1,y:0,z:0},{x:0,y:0,z:1},{x:0,y:0,z:-1},{x:0,y:1,z:0}];
+    for (const k of kicks) {
+      const kicked = rotated.map(c => ({ x: c.x + k.x, y: c.y + k.y, z: c.z + k.z }));
+      if (this.canPlace(kicked)) {
+        this.current.cells = kicked;
+        this.emit('moved', this.current);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  softDrop() {
+    if (!this.current || this.state !== 'playing') return;
+    if (this.tryMove(0, -1, 0)) {
+      this.score += 1;
+      this.emit('score', this.score);
+      this.fallTimer = 0;
+    }
+  }
+
+  hardDrop() {
+    if (!this.current || this.state !== 'playing') return;
+    let dropped = 0;
+    while (this.tryMove(0, -1, 0)) dropped++;
+    if (dropped > 0) {
+      this.score += dropped * 2;
+      this.emit('score', this.score);
+    }
+    this.emit('harddrop', dropped);
+    this.lockPiece();
+  }
+
+  lockPiece() {
+    if (!this.current) return;
+    const color = this.current.color;
+    for (const c of this.current.cells) {
+      if (this.grid.inside(c.x, c.y, c.z)) {
+        this.grid.set(c.x, c.y, c.z, { color: color.clone() });
+      }
+    }
+    this.current = null;
+    this.emit('lock');
+    this.resolveLayers();
+  }
+
+  resolveLayers() {
+    // Find all full Y layers (entire X*Z plane filled)
+    const { W, H, D } = this.cfg;
+    const fullLayers = [];
+    for (let y = 0; y < H; y++) {
+      let full = true;
+      for (let x = 0; x < W && full; x++) {
+        for (let z = 0; z < D; z++) {
+          if (this.grid.get(x, y, z) === null) { full = false; break; }
+        }
+      }
+      if (full) fullLayers.push(y);
+    }
+
+    if (fullLayers.length === 0) {
+      this.spawn();
+      return;
+    }
+
+    // Collect cells for clear animation, then remove
+    const cellsToClear = [];
+    for (const y of fullLayers) {
+      for (let x = 0; x < W; x++) {
+        for (let z = 0; z < D; z++) {
+          const cell = this.grid.get(x, y, z);
+          if (cell) cellsToClear.push({ x, y, z, color: cell.color.clone() });
+        }
+      }
+    }
+    for (const c of cellsToClear) this.grid.set(c.x, c.y, c.z, null);
+
+    // Gravity: compact each (x,z) column downward
+    for (let x = 0; x < W; x++) {
+      for (let z = 0; z < D; z++) {
+        const col = [];
+        for (let y = 0; y < H; y++) {
+          const cell = this.grid.get(x, y, z);
+          if (cell) col.push(cell);
+        }
+        for (let y = 0; y < H; y++) this.grid.set(x, y, z, null);
+        for (let i = 0; i < col.length; i++) this.grid.set(x, i, z, col[i]);
+      }
+    }
+
+    // Scoring
+    const n = fullLayers.length;
+    const base = n === 1 ? 100 : n === 2 ? 300 : n === 3 ? 600 : 1000 * n;
+    this.score += base;
+    this.layersCleared += n;
+    this.emit('score', this.score);
+    this.emit('layers', this.layersCleared);
+    this.emit('layerclear', n, cellsToClear);
+
+    const newLevel = 1 + Math.floor(this.layersCleared / this.cfg.LINES_PER_LEVEL);
+    if (newLevel !== this.level) {
+      this.level = newLevel;
+      this.emit('level', this.level);
+    }
+
+    // Pause gameplay briefly for clear animation, then cascade check
+    this.state = 'clearing';
+    this.clearingTimer = 0.45;
+    this.pendingSpawn = true;
+    this.emit('sync');
+  }
+
+  update(dt) {
+    if (this.state === 'playing') {
+      this.fallInterval = this.getFallInterval();
+      this.fallTimer += dt * 1000;
+      while (this.fallTimer >= this.fallInterval) {
+        this.fallTimer -= this.fallInterval;
+        if (!this.tryMove(0, -1, 0)) {
+          this.lockPiece();
+          return; // lock may change state
+        }
+      }
+    } else if (this.state === 'clearing') {
+      this.clearingTimer -= dt;
+      if (this.clearingTimer <= 0) {
+        this.state = 'playing';
+        if (this.pendingSpawn) {
+          this.pendingSpawn = false;
+          // Cascade: check again after gravity settled
+          this.resolveLayers();
+        }
+      }
+    }
+  }
+}
+/* =========================================================
+   PieceMesh - renders a set of voxel cells as meshes
+   (used for active falling piece; field uses InstancedMesh for perf)
+   ========================================================= */
+class PieceMesh {
+  constructor(scene, geometry, materialTemplate) {
+    this.scene = scene;
+    this.geometry = geometry;
+    this.materialTemplate = materialTemplate;
+    this.group = new THREE.Group();
+    this.scene.add(this.group);
+    this.meshes = [];
+  }
+  setCells(cells, color, emissive = 0.45, cellToWorld) {
+    // rebuild pool minimally
+    while (this.meshes.length < cells.length) {
+      const mat = this.materialTemplate.clone();
+      const m = new THREE.Mesh(this.geometry, mat);
+      m.frustumCulled = false;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.meshes.push(m);
+      this.group.add(m);
+    }
+    for (let i = 0; i < this.meshes.length; i++) {
+      const m = this.meshes[i];
+      if (i < cells.length) {
+        m.visible = true;
+        m.position.copy(cellToWorld(cells[i].x, cells[i].y, cells[i].z));
+        m.material.uniforms.uColor.value.copy(color);
+        m.material.uniforms.uEmissive.value = emissive;
+        m.material.uniforms.uFlash.value = 0;
+        m.material.uniforms.uFade.value = 1;
+        m.scale.set(1,1,1);
+      } else {
+        m.visible = false;
+      }
+    }
+  }
+  clear() {
+    for (const m of this.meshes) m.visible = false;
+  }
+  dispose() {
+    for (const m of this.meshes) { m.material.dispose(); this.group.remove(m); }
+    this.meshes = [];
+    this.scene.remove(this.group);
+  }
+  update(time, cameraPos) {
+    for (const m of this.meshes) {
+      if (!m.visible) continue;
+      const u = m.material.uniforms;
+      u.uTime.value = time;
+      u.uCameraPos.value.copy(cameraPos);
+    }
+  }
+}
+
+/* =========================================================
+   Effects - particles, shake, bloom pulses
+   ========================================================= */
+class Effects {
+  constructor(scene) {
+    this.scene = scene;
+    this.particles = [];
+    this.shake = { t: 0, intensity: 0 };
+    this.bloomBoost = 0;
+
+    // simple particle pool (small cubes as Points would need another shader; use tiny meshes)
+    const geo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1 });
+    this.pGeo = geo;
+    this.pMat = mat;
+  }
+
+  triggerShake(intensity, duration = 0.35) {
+    this.shake.intensity = Math.max(this.shake.intensity, intensity);
+    this.shake.t = Math.max(this.shake.t, duration);
+  }
+
+  triggerBloom(boost) { this.bloomBoost = Math.max(this.bloomBoost, boost); }
+
+  spawnBurst(position, color, count = 10) {
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.Mesh(this.pGeo, this.pMat.clone());
+      m.material.color.copy(color);
+      m.position.copy(position);
+      m.position.x += (Math.random() - 0.5) * 0.4;
+      m.position.y += (Math.random() - 0.5) * 0.4;
+      m.position.z += (Math.random() - 0.5) * 0.4;
+      m.userData.vel = new THREE.Vector3(
+        (Math.random() - 0.5) * 3.5,
+        Math.random() * 2.5 + 0.5,
+        (Math.random() - 0.5) * 3.5
+      );
+      m.userData.life = 0;
+      m.userData.duration = 0.5 + Math.random() * 0.4;
+      m.frustumCulled = false;
+      this.scene.add(m);
+      this.particles.push(m);
+    }
+  }
+
+  update(dt, camera) {
+    // decay shake timer (actual camera offset applied by renderer around OrbitControls)
+    if (this.shake.t > 0) {
+      this.shake.t -= dt;
+      if (this.shake.t <= 0) { this.shake.t = 0; this.shake.intensity = 0; }
+    }
+    // particles
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.userData.life += dt;
+      const t = p.userData.life / p.userData.duration;
+      if (t >= 1) {
+        this.scene.remove(p);
+        p.material.dispose();
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.position.addScaledVector(p.userData.vel, dt);
+      p.userData.vel.y -= 3.0 * dt;
+      p.rotation.x += dt * 4;
+      p.rotation.y += dt * 3;
+      const s = 1 - t;
+      p.scale.setScalar(s);
+      p.material.opacity = s;
+    }
+    // bloom decay
+    this.bloomBoost = Math.max(0, this.bloomBoost - dt * 1.5);
+  }
+}
+/* =========================================================
+   Renderer3D - Three.js scene, materials, postprocessing, rendering
+   Architecture choice:
+   - InstancedMesh for locked field blocks (one draw call for all settled cubes) -> perf.
+   - Individual meshes for the active falling piece (few cubes, easy per-piece material/color).
+   - Separate tiny meshes for clear-animation particles (short-lived).
+   ========================================================= */
+class Renderer3D {
+  constructor(appEl, game) {
+    this.appEl = appEl;
+    this.game = game;
+    this.cfg = game.cfg;
+
+    this.scene = new THREE.Scene();
+
+    this.camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 200);
+    this.cameraBase = new THREE.Vector3(14, this.cfg.HEIGHT * 1.2 + 2, 16);
+    this.camera.position.copy(this.cameraBase);
+    this.cameraLookBase = new THREE.Vector3(0, this.cfg.HEIGHT * 0.38, 0);
+    this.camera.lookAt(this.cameraLookBase);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    appEl.appendChild(this.renderer.domElement);
+
+    // Orbit camera + zoom
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.target.copy(this.cameraLookBase);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.08;
+    this.controls.enablePan = false;
+    this.controls.enableZoom = true;
+    this.controls.minDistance = 8;
+    this.controls.maxDistance = 45;
+    this.controls.maxPolarAngle = Math.PI * 0.48;
+    this.controls.minPolarAngle = Math.PI * 0.15;
+    this.controls.update();
+
+    // Postprocessing: bloom + subtle vignette/aberration
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = new UnrealBloomPass(
+      new THREE.Vector2(window.innerWidth, window.innerHeight),
+      0.45, 0.35, 0.9
+    );
+    this.composer.addPass(this.bloom);
+    this.finalPass = new ShaderPass(FinalShader);
+    this.composer.addPass(this.finalPass);
+
+    this.noiseTex = makeNoiseTexture(256, this.cfg.SEED);
+    this.floorTex = makeFloorTexture(256);
+
+    this._buildBackground();
+    this._buildLights();
+    this._buildBlockResources();
+    this._buildFieldInstanced();
+    this._buildGridLines();
+    this._buildFloor();
+
+    this.effects = new Effects(this.scene);
+    this.activePieceMesh = new PieceMesh(this.scene, this.boxGeo, this.blockTemplate);
+    this.ghostPieceMesh = null; // not used, but architecture allows
+
+    this.clock = new THREE.Clock();
+    this._lastActiveSig = null;
+    this._dyingMeshes = [];
+
+    // Game events
+    game.on('sync', () => this.syncFromGrid());
+    game.on('spawn', (piece) => this.buildActivePiece(piece));
+    game.on('moved', (piece) => this.buildActivePiece(piece));
+    game.on('lock', () => { this.activePieceMesh.clear(); this._lastActiveSig = null; this.syncFromGrid(); });
+    game.on('layerclear', (n, cells) => this.onLayerClear(n, cells));
+    game.on('harddrop', (n) => this.effects.triggerShake(0.06 + Math.min(n, 10) * 0.008, 0.28));
+    game.on('gameover', () => this.effects.triggerShake(0.35, 0.5));
+    game.on('reset', () => {
+      this.activePieceMesh.clear();
+      this._lastActiveSig = null;
+      this._clearDying();
+      this.syncFromGrid();
+    });
+
+    window.addEventListener('resize', () => this.onResize());
+
+    this.syncFromGrid();
+  }
+
+  _buildBackground() {
+    this.bgMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: BG_VERT, fragmentShader: BG_FRAG,
+      depthWrite: false, depthTest: false,
+    });
+    const bgGeo = new THREE.PlaneGeometry(2, 2);
+    this.bgMesh = new THREE.Mesh(bgGeo, this.bgMat);
+    this.bgMesh.frustumCulled = false;
+    this.bgMesh.renderOrder = -1000;
+    this.scene.add(this.bgMesh);
+  }
+
+  _buildLights() {
+    this.scene.add(new THREE.AmbientLight(0x9fb6ff, 0.55));
+    const hemi = new THREE.HemisphereLight(0xbcd7ff, 0x1a1030, 0.45);
+    this.scene.add(hemi);
+
+    const dir = new THREE.DirectionalLight(0xffffff, 1.15);
+    dir.position.set(12, 24, 10);
+    dir.castShadow = true;
+    dir.shadow.mapSize.set(2048, 2048);
+    const d = 18;
+    dir.shadow.camera.left = -d; dir.shadow.camera.right = d;
+    dir.shadow.camera.top = d; dir.shadow.camera.bottom = -d;
+    dir.shadow.camera.near = 1; dir.shadow.camera.far = 60;
+    dir.shadow.bias = -0.0005;
+    dir.shadow.normalBias = 0.02;
+    this.scene.add(dir);
+    this.scene.add(dir.target);
+
+    const fill = new THREE.DirectionalLight(0x7aa2ff, 0.45);
+    fill.position.set(-12, 10, -8);
+    this.scene.add(fill);
+
+    const rim = new THREE.DirectionalLight(0xff8ae0, 0.25);
+    rim.position.set(-6, 14, 14);
+    this.scene.add(rim);
+  }
+
+  _buildBlockResources() {
+    const geo = new THREE.BoxGeometry(1, 1, 1);
+    geo.scale(1 - this.cfg.GAP, 1 - this.cfg.GAP, 1 - this.cfg.GAP);
+    this.boxGeo = geo;
+
+    this.blockTemplate = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uColor: { value: new THREE.Color(0x33e1ff) },
+        uRimColor: { value: new THREE.Color(0xcfe8ff) },
+        uCameraPos: { value: new THREE.Vector3() },
+        uLightDir: { value: new THREE.Vector3(0.45, 0.9, 0.35).normalize() },
+        uNoise: { value: this.noiseTex },
+        uEmissive: { value: 0.25 },
+        uFlash: { value: 0.0 },
+        uFade: { value: 1.0 },
+      },
+      vertexShader: BLOCK_VERT,
+      fragmentShader: BLOCK_FRAG,
+      transparent: false,
+    });
+  }
+
+  _buildFieldInstanced() {
+    // Field blocks: pooled Meshes sharing geometry + per-block cloned ShaderMaterial.
+    // Why not InstancedMesh: our custom shader needs per-instance color wiring and the
+    // field size (W*H*D, typically ~300) is tiny for modern GPUs, so pooled meshes keep
+    // the shader simple/readable while staying 60 FPS.
+    this.fieldGroup = new THREE.Group();
+    this.scene.add(this.fieldGroup);
+    this.fieldPool = [];
+  }
+
+  _buildGridLines() {
+    const { WIDTH: W, HEIGHT: H, DEPTH: D, CELL } = this.cfg;
+    const positions = [];
+    const x0 = -W * CELL / 2, x1 = W * CELL / 2;
+    const z0 = -D * CELL / 2, z1 = D * CELL / 2;
+    const y1 = H * CELL;
+    // vertical corner lines
+    [[x0,z0],[x1,z0],[x0,z1],[x1,z1]].forEach(([x,z]) => { positions.push(x,0,z, x,y1,z); });
+    // horizontal rings per layer
+    for (let y = 0; y <= H; y++) {
+      const yy = y * CELL;
+      positions.push(x0,yy,z0, x1,yy,z0);
+      positions.push(x0,yy,z1, x1,yy,z1);
+      positions.push(x0,yy,z0, x0,yy,z1);
+      positions.push(x1,yy,z0, x1,yy,z1);
+    }
+    // floor grid lines across the field for readability
+    for (let x = 1; x < W; x++) {
+      const xx = x0 + x * CELL;
+      positions.push(xx,0,z0, xx,0,z1);
+    }
+    for (let z = 1; z < D; z++) {
+      const zz = z0 + z * CELL;
+      positions.push(x0,0,zz, x1,0,zz);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(0x4aa3ff) },
+        uTime: { value: 0 },
+        uHeight: { value: H * CELL },
+      },
+      vertexShader: /* glsl */`
+        varying vec3 vWorld;
+        void main(){
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorld = wp.xyz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */`
+        precision highp float;
+        uniform vec3 uColor; uniform float uTime; uniform float uHeight;
+        varying vec3 vWorld;
+        void main(){
+          float fadeY = smoothstep(0.0, 1.0, 1.0 - (vWorld.y / max(uHeight, 0.001)));
+          float fadeD = smoothstep(25.0, 0.0, length(vWorld.xz));
+          float pulse = 0.25 + 0.15 * sin(uTime * 1.5 + vWorld.y * 0.8);
+          float a = (pulse + 0.15) * fadeY * (0.5 + 0.5 * fadeD);
+          gl_FragColor = vec4(uColor, a * 0.8);
+        }
+      `,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    });
+    this.gridLines = new THREE.LineSegments(geo, mat);
+    this.gridLines.frustumCulled = false;
+    this.scene.add(this.gridLines);
+  }
+
+  _buildFloor() {
+    const { WIDTH: W, DEPTH: D, CELL } = this.cfg;
+    const geo = new THREE.PlaneGeometry(W * CELL * 2.2, D * CELL * 2.2);
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uHalfW: { value: W * CELL * 1.1 },
+        uHalfD: { value: D * CELL * 1.1 },
+        uCell: { value: CELL },
+      },
+      vertexShader: FLOOR_VERT, fragmentShader: FLOOR_FRAG,
+    });
+    this.floor = new THREE.Mesh(geo, mat);
+    this.floor.rotation.x = -Math.PI / 2;
+    this.floor.position.y = -0.02;
+    this.floor.frustumCulled = false;
+    this.scene.add(this.floor);
+
+    // Invisible plane that receives shadows from blocks
+    const shadowGeo = new THREE.PlaneGeometry(W * CELL * 3, D * CELL * 3);
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.28 });
+    this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+    this.shadowPlane.rotation.x = -Math.PI / 2;
+    this.shadowPlane.position.y = 0.0;
+    this.shadowPlane.receiveShadow = true;
+    this.scene.add(this.shadowPlane);
+  }
+
+  worldPosForCell(x, y, z) {
+    const { WIDTH: W, DEPTH: D, CELL } = this.cfg;
+    return new THREE.Vector3(
+      (x - W / 2 + 0.5) * CELL,
+      (y + 0.5) * CELL,
+      (z - D / 2 + 0.5) * CELL
+    );
+  }
+
+  buildActivePiece(piece) {
+    if (!piece) { this.activePieceMesh.clear(); return; }
+    this.activePieceMesh.setCells(piece.cells, piece.color, 0.45, (x,y,z) => this.worldPosForCell(x,y,z));
+  }
+
+  syncFromGrid() {
+    const { WIDTH: W, HEIGHT: H, DEPTH: D } = this.cfg;
+    const grid = this.game.grid;
+    let idx = 0;
+    for (let x = 0; x < W; x++) {
+      for (let y = 0; y < H; y++) {
+        for (let z = 0; z < D; z++) {
+          const cell = grid.get(x, y, z);
+          if (!cell) continue;
+          let m = this.fieldPool[idx];
+          if (!m) {
+            const mat = this.blockTemplate.clone();
+            mat.uniforms.uEmissive.value = 0.22;
+            m = new THREE.Mesh(this.boxGeo, mat);
+            m.frustumCulled = false;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            this.fieldPool[idx] = m;
+            this.fieldGroup.add(m);
+          }
+          m.visible = true;
+          m.position.copy(this.worldPosForCell(x, y, z));
+          m.scale.set(1, 1, 1);
+          m.rotation.set(0, 0, 0);
+          m.material.uniforms.uColor.value.copy(cell.color);
+          m.material.uniforms.uEmissive.value = 0.22;
+          m.material.uniforms.uFade.value = 1.0;
+          m.material.uniforms.uFlash.value = 0.0;
+          idx++;
+        }
+      }
+    }
+    for (let i = idx; i < this.fieldPool.length; i++) this.fieldPool[i].visible = false;
+  }
+  onLayerClear(n, cells) {
+    this.effects.triggerShake(0.06 + n * 0.05, 0.35);
+    this.effects.triggerBloom(0.5 + n * 0.2);
+    this.bloom.strength = 0.55 + Math.min(n, 4) * 0.12;
+
+    // Spawn dissolving block meshes + particles for each cleared cell
+    for (const c of cells) {
+      const pos = this.worldPosForCell(c.x, c.y, c.z);
+      // dissolving cube
+      const mat = this.blockTemplate.clone();
+      mat.transparent = true;
+      mat.uniforms.uColor.value = c.color.clone();
+      mat.uniforms.uEmissive.value = 1.2;
+      mat.uniforms.uFlash.value = 1.0;
+      mat.uniforms.uFade.value = 1.0;
+      const mesh = new THREE.Mesh(this.boxGeo, mat);
+      mesh.position.copy(pos);
+      mesh.frustumCulled = false;
+      mesh.userData.life = 0;
+      mesh.userData.duration = 0.42;
+      mesh.userData.vy = 0.15 + Math.random() * 0.4;
+      mesh.userData.rot = (Math.random() - 0.5) * 4;
+      this.scene.add(mesh);
+      this._dyingMeshes.push(mesh);
+
+      // a few particles per cell (capped for perf)
+      this.effects.spawnBurst(pos, c.color, 4);
+    }
+  }
+
+  _clearDying() {
+    for (const m of this._dyingMeshes) { this.scene.remove(m); m.material.dispose(); }
+    this._dyingMeshes = [];
+  }
+
+  onResize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+  }
+
+  render(dt, time) {
+    // update uniforms
+    this.bgMat.uniforms.uTime.value = time;
+    this.gridLines.material.uniforms.uTime.value = time;
+    this.floor.material.uniforms.uTime.value = time;
+    this.finalPass.uniforms.uTime.value = time;
+
+    // smooth bloom recovery (kept low so block faces remain readable)
+    const targetBloom = 0.35 + this.effects.bloomBoost * 0.25;
+    this.bloom.strength += (targetBloom - this.bloom.strength) * Math.min(1, dt * 4);
+
+    const camPos = this.camera.position;
+    for (const m of this.fieldPool) {
+      if (!m.visible) continue;
+      const u = m.material.uniforms;
+      u.uTime.value = time;
+      u.uCameraPos.value.copy(camPos);
+    }
+    this.activePieceMesh.update(time, camPos);
+
+    // animate dying (cleared layer) blocks
+    for (let i = this._dyingMeshes.length - 1; i >= 0; i--) {
+      const mesh = this._dyingMeshes[i];
+      mesh.userData.life += dt;
+      const t = mesh.userData.life / mesh.userData.duration;
+      if (t >= 1) {
+        this.scene.remove(mesh);
+        mesh.material.dispose();
+        this._dyingMeshes.splice(i, 1);
+        continue;
+      }
+      const u = mesh.material.uniforms;
+      u.uTime.value = time;
+      u.uCameraPos.value.copy(camPos);
+      u.uFlash.value = (1.0 - t) * 1.2;
+      u.uFade.value = 1.0 - t;
+      const s = 1.0 - t * 0.85;
+      mesh.scale.setScalar(s);
+      mesh.position.y += mesh.userData.vy * dt;
+      mesh.rotation.y += mesh.userData.rot * dt;
+      mesh.rotation.x += mesh.userData.rot * 0.5 * dt;
+    }
+
+    // Camera: OrbitControls handles orbit/zoom; apply a small shake offset (restored after render).
+    this.controls.update();
+    const _camPos = this.camera.position.clone();
+    if (this.effects.shake.t > 0) {
+      const k = Math.max(0, this.effects.shake.t) * this.effects.shake.intensity * 6;
+      this.camera.position.x += (Math.random() - 0.5) * k;
+      this.camera.position.y += (Math.random() - 0.5) * k;
+      this.camera.position.z += (Math.random() - 0.5) * k;
+    }
+    this.effects.update(dt, this.camera); // decays shake/particles
+
+    this.composer.render();
+    this.camera.position.copy(_camPos);
+  }
+}
+
+/* =========================================================
+   UIRenderer - HUD + next-piece preview (separate mini renderer)
+   ========================================================= */
+class UIRenderer {
+  constructor(game) {
+    this.game = game;
+    this.scoreEl = document.getElementById('score');
+    this.levelEl = document.getElementById('level');
+    this.layersEl = document.getElementById('layers');
+    this.nextCanvas = document.getElementById('nextCanvas');
+    this.gameoverEl = document.getElementById('gameover');
+    this.finalScoreEl = document.getElementById('finalScore');
+
+    // Mini Three.js renderer for "next" preview
+    this._initNextPreview();
+
+    game.on('score', (v) => { this.scoreEl.textContent = v; });
+    game.on('level', (v) => { this.levelEl.textContent = v; });
+    game.on('layers', (v) => { this.layersEl.textContent = v; });
+    game.on('next', (shape) => this.setNextShape(shape));
+    game.on('gameover', (score) => {
+      this.finalScoreEl.textContent = score;
+      this.gameoverEl.classList.add('show');
+    });
+    game.on('reset', () => {
+      this.gameoverEl.classList.remove('show');
+      this.scoreEl.textContent = '0';
+      this.levelEl.textContent = '1';
+      this.layersEl.textContent = '0';
+    });
+
+    document.getElementById('restartBtn').addEventListener('click', () => game.reset());
+  }
+
+  _initNextPreview() {
+    this.nextScene = new THREE.Scene();
+    this.nextCamera = new THREE.PerspectiveCamera(50, 1, 0.1, 50);
+    this.nextCamera.position.set(3.5, 3.5, 4.5);
+    this.nextCamera.lookAt(0, 0, 0);
+    this.nextRenderer = new THREE.WebGLRenderer({ canvas: this.nextCanvas, antialias: true, alpha: true });
+    this.nextRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.nextRenderer.setSize(240, 240, false);
+    this.nextRenderer.setClearColor(0x000000, 0);
+    this.nextScene.add(new THREE.AmbientLight(0xffffff, 0.7));
+    const d = new THREE.DirectionalLight(0xffffff, 0.9); d.position.set(3,5,4); this.nextScene.add(d);
+    this.nextGroup = new THREE.Group();
+    this.nextScene.add(this.nextGroup);
+    this.nextGeo = new THREE.BoxGeometry(0.9, 0.9, 0.9);
+    this._nextShape = null;
+  }
+
+  setNextShape(shape) {
+    this._nextShape = shape;
+    this.nextGroup.clear();
+    if (!shape) { this._renderNext(); return; }
+    const cells = shape.rotations[0];
+    // center for preview
+    let minX=Infinity,minY=Infinity,minZ=Infinity,maxX=-Infinity,maxY=-Infinity,maxZ=-Infinity;
+    for (const c of cells) {
+      minX=Math.min(minX,c.x); maxX=Math.max(maxX,c.x);
+      minY=Math.min(minY,c.y); maxY=Math.max(maxY,c.y);
+      minZ=Math.min(minZ,c.z); maxZ=Math.max(maxZ,c.z);
+    }
+    const cx=(minX+maxX)/2, cy=(minY+maxY)/2, cz=(minZ+maxZ)/2;
+    const idx = this.game.factory.shapes.indexOf(shape);
+    const hue = idx / Math.max(1, this.game.factory.shapes.length);
+    const color = new THREE.Color().setHSL(hue, 0.8, 0.6);
+    for (const c of cells) {
+      const mat = new THREE.MeshStandardMaterial({
+        color, emissive: color, emissiveIntensity: 0.45, roughness: 0.35, metalness: 0.2
+      });
+      const m = new THREE.Mesh(this.nextGeo, mat);
+      m.position.set(c.x - cx, c.y - cy, c.z - cz);
+      this.nextGroup.add(m);
+    }
+    this._renderNext();
+  }
+
+  _renderNext() {
+    // frame the object
+    this.nextGroup.rotation.set(0.45, 0.6, 0);
+    this.nextRenderer.render(this.nextScene, this.nextCamera);
+  }
+
+  tick(time) {
+    // gentle rotation for preview
+    if (this.nextGroup.children.length > 0) {
+      this.nextGroup.rotation.y = time * 0.8;
+      this.nextGroup.rotation.x = 0.45 + Math.sin(time * 0.6) * 0.15;
+      this.nextRenderer.render(this.nextScene, this.nextCamera);
+    }
+  }
+}
+/* =========================================================
+   Boot / Input / Main loop
+   ========================================================= */
+const game = new Game();
+const renderer3d = new Renderer3D(document.getElementById('app'), game);
+const ui = new UIRenderer(game);
+
+window.__tetris = { game, renderer3d, ui, CONFIG };
+
+game.reset();
+
+window.addEventListener('keydown', (e) => {
+  if (e.repeat && e.key.toLowerCase() !== 'shift') {
+    // allow hold for movement/soft drop but not spam rotations/drop
+  }
+  const k = e.key.toLowerCase();
+  if (k === 'escape') {
+    if (game.state === 'playing') game.state = 'paused';
+    else if (game.state === 'paused') game.state = 'playing';
+    return;
+  }
+  if (game.state === 'gameover' || game.state === 'paused') return;
+
+  switch (k) {
+    case 'arrowleft': case 'a': e.preventDefault(); game.tryMove(-1, 0, 0); break;
+    case 'arrowright': case 'd': e.preventDefault(); game.tryMove(1, 0, 0); break;
+    case 'arrowup': case 'w': e.preventDefault(); game.tryMove(0, 0, -1); break;
+    case 'arrowdown': case 's': e.preventDefault(); game.tryMove(0, 0, 1); break;
+    case 'q': e.preventDefault(); game.tryRotate('y', -1); break;
+    case 'e': e.preventDefault(); game.tryRotate('y', 1); break;
+    case 'r': e.preventDefault(); game.tryRotate('x', -1); break;
+    case 'f': e.preventDefault(); game.tryRotate('x', 1); break;
+    case ' ': e.preventDefault(); game.hardDrop(); break;
+    case 'shift': e.preventDefault(); game.softDrop(); break;
+  }
+});
+
+// Fixed-step gameplay accumulator (stable fall timing) + variable-step animation
+let accumulator = 0;
+const FIXED_DT = 1 / 60; // 60Hz simulation tick
+
+function loop() {
+  const dt = Math.min(0.05, renderer3d.clock.getDelta());
+  const time = renderer3d.clock.elapsedTime;
+
+  // Gameplay updates at fixed feel: we pass dt but Game uses ms timer internally.
+  if (game.state === 'playing' || game.state === 'clearing') {
+    game.update(dt);
+  }
+
+  // Keep active piece visual in sync (also handles spawn/move events; this is a safe fallback)
+  if (game.current) {
+    const sig = game.current.cells.map(c => `${c.x},${c.y},${c.z}`).join('|') + '|' + game.current.color.getHexString();
+    if (sig !== renderer3d._lastActiveSig) {
+      renderer3d._lastActiveSig = sig;
+      renderer3d.buildActivePiece(game.current);
+    }
+  } else if (renderer3d._lastActiveSig !== null) {
+    renderer3d._lastActiveSig = null;
+    renderer3d.activePieceMesh.clear();
+  }
+
+  ui.tick(time);
+  renderer3d.render(dt, time);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+ui.setNextShape(game.nextShape);
+</script>
+</body>
+</html>
