@@ -277,8 +277,11 @@ const GLSL_NOISE = /* glsl */`
   }
 `;
 
-// Block shader: procedural 3D noise + fresnel rim + emissive pulse + edge glow
+// Block shader: procedural 3D noise + fresnel/rim + edge definition.
+// Includes Three.js shadowmap chunks so blocks cast AND receive real shadows.
 const BLOCK_VERT = /* glsl */`
+  #include <common>
+  #include <shadowmap_pars_vertex>
   varying vec3 vWorldPos;
   varying vec3 vNormalW;
   varying vec2 vUv;
@@ -289,12 +292,25 @@ const BLOCK_VERT = /* glsl */`
     vNormalW = normalize(mat3(modelMatrix) * normal);
     vUv = uv;
     vLocalPos = position;
+    vec3 transformed = vec3(position);
+    vec3 objectNormal = vec3(normal);
+    vec3 transformedNormal = normalMatrix * objectNormal;
+    #ifdef USE_INSTANCING
+      transformedNormal = mat3(instanceMatrix) * objectNormal;
+    #endif
+    vec4 worldPosition = wp;
+    #include <shadowmap_vertex>
     gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `;
 
 const BLOCK_FRAG = /* glsl */`
   precision highp float;
+  #include <common>
+  #include <packing>
+  #include <lights_pars_begin>
+  #include <shadowmap_pars_fragment>
+
   uniform float uTime;
   uniform vec3  uColor;
   uniform vec3  uRimColor;
@@ -329,25 +345,37 @@ const BLOCK_FRAG = /* glsl */`
     vec3 V = normalize(uCameraPos - vWorldPos);
     float diff = max(dot(N, L), 0.0);
     float hemi = 0.55 + 0.45 * clamp(N.y, -1.0, 1.0);
-    float ambient = 0.38;
+    float ambient = 0.42;
 
     // Soft specular highlight
     vec3 H = normalize(L + V);
-    float spec = pow(max(dot(N, H), 0.0), 48.0) * 0.35;
+    float spec = pow(max(dot(N, H), 0.0), 48.0) * 0.28;
 
-    vec3 col = base * (ambient + hemi * 0.25 + diff * 0.85) + vec3(1.0) * spec;
+    // Real shadow from Three.js shadow map (falling piece shadows blocks below)
+    float shadow = 1.0;
+    #if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 )
+      DirectionalLightShadow directionalLight;
+      #pragma unroll_loop_start
+      for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+        directionalLight = directionalLightShadows[ i ];
+        shadow *= getShadow( directionalShadowMap[ i ], directionalLight.shadowMapSize, directionalLight.shadowBias, directionalLight.shadowRadius, vDirectionalShadowCoord[ i ] );
+      }
+      #pragma unroll_loop_end
+    #endif
 
-    // Fresnel rim (subtle, not blowing out)
+    vec3 col = base * (ambient + hemi * 0.22 + diff * 0.95 * shadow) + vec3(1.0) * spec * shadow;
+
+    // Fresnel rim (subtle)
     float fres = pow(1.0 - max(dot(V, N), 0.0), 3.0);
-    col += uRimColor * fres * 0.25;
+    col += uRimColor * fres * 0.22;
 
-    // Edge definition: darken edges slightly so cube outlines are visible
+    // Edge definition: darken edges so cube outlines are visible
     vec3 d = abs(abs(vLocalPos) - vec3(0.5));
     float edgeDist = min(d.x, min(d.y, d.z));
     float edge = 1.0 - smoothstep(0.0, 0.055, edgeDist);
     col = mix(col, col * 0.25 + uRimColor * 0.08, edge * 0.75);
 
-    // Face border (soft inner bevel cue)
+    // Face border
     vec2 fuv = abs(vUv - 0.5) * 2.0;
     float faceEdge = max(fuv.x, fuv.y);
     float border = smoothstep(0.78, 0.98, faceEdge);
@@ -355,7 +383,7 @@ const BLOCK_FRAG = /* glsl */`
 
     // Very subtle emissive pulse (kept low so faces stay readable)
     float pulse = 0.5 + 0.5 * sin(uTime * 1.6 + vWorldPos.x * 0.8 + vWorldPos.z * 0.8);
-    col += uColor * (0.04 + 0.06 * pulse) * uEmissive;
+    col += uColor * (0.03 + 0.05 * pulse) * uEmissive;
 
     // Flash (used for layer clear)
     col += vec3(1.0, 0.95, 0.9) * uFlash * 1.2;
@@ -1106,30 +1134,34 @@ class Renderer3D {
   }
 
   _buildLights() {
-    this.scene.add(new THREE.AmbientLight(0x9fb6ff, 0.55));
-    const hemi = new THREE.HemisphereLight(0xbcd7ff, 0x1a1030, 0.45);
+    this.scene.add(new THREE.AmbientLight(0xbfd0ff, 0.42));
+    const hemi = new THREE.HemisphereLight(0xd7e8ff, 0x1a1030, 0.35);
     this.scene.add(hemi);
 
-    const dir = new THREE.DirectionalLight(0xffffff, 1.2);
-    dir.position.set(10, 28, 12);
+    // Top-down key light so a falling piece casts shadow onto blocks below.
+    const dir = new THREE.DirectionalLight(0xffffff, 1.35);
+    dir.position.set(2, 38, 4);
     dir.castShadow = true;
     dir.shadow.mapSize.set(2048, 2048);
-    const d = 22;
+    const d = 20;
     dir.shadow.camera.left = -d; dir.shadow.camera.right = d;
     dir.shadow.camera.top = d; dir.shadow.camera.bottom = -d;
-    dir.shadow.camera.near = 1; dir.shadow.camera.far = 80;
-    dir.shadow.bias = -0.0004;
+    dir.shadow.camera.near = 1; dir.shadow.camera.far = 90;
+    dir.shadow.bias = -0.00035;
     dir.shadow.normalBias = 0.02;
     this.scene.add(dir);
     this.scene.add(dir.target);
 
-    const fill = new THREE.DirectionalLight(0x7aa2ff, 0.45);
-    fill.position.set(-12, 10, -8);
+    // Soft fills to keep faces readable without killing shadow contrast
+    const fill = new THREE.DirectionalLight(0x8fb2ff, 0.28);
+    fill.position.set(-14, 16, -10);
     this.scene.add(fill);
 
-    const rim = new THREE.DirectionalLight(0xff8ae0, 0.25);
-    rim.position.set(-6, 14, 14);
+    const rim = new THREE.DirectionalLight(0xffa6ea, 0.18);
+    rim.position.set(-8, 10, 16);
     this.scene.add(rim);
+
+    this.keyLight = dir;
   }
 
   _buildBlockResources() {
@@ -1138,20 +1170,24 @@ class Renderer3D {
     this.boxGeo = geo;
 
     this.blockTemplate = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uColor: { value: new THREE.Color(0x33e1ff) },
-        uRimColor: { value: new THREE.Color(0xcfe8ff) },
-        uCameraPos: { value: new THREE.Vector3() },
-        uLightDir: { value: new THREE.Vector3(0.45, 0.9, 0.35).normalize() },
-        uNoise: { value: this.noiseTex },
-        uEmissive: { value: 0.25 },
-        uFlash: { value: 0.0 },
-        uFade: { value: 1.0 },
-      },
+      uniforms: THREE.UniformsUtils.merge([
+        THREE.UniformsLib.lights,
+        {
+          uTime: { value: 0 },
+          uColor: { value: new THREE.Color(0x33e1ff) },
+          uRimColor: { value: new THREE.Color(0xcfe8ff) },
+          uCameraPos: { value: new THREE.Vector3() },
+          uLightDir: { value: new THREE.Vector3(0.0, 1.0, 0.0) },
+          uNoise: { value: this.noiseTex },
+          uEmissive: { value: 0.25 },
+          uFlash: { value: 0.0 },
+          uFade: { value: 1.0 },
+        }
+      ]),
       vertexShader: BLOCK_VERT,
       fragmentShader: BLOCK_FRAG,
       transparent: false,
+      lights: true,
     });
   }
 
@@ -1245,7 +1281,7 @@ class Renderer3D {
 
     // Invisible plane that receives shadows from blocks
     const shadowGeo = new THREE.PlaneGeometry(W * CELL * 3, D * CELL * 3);
-    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.28 });
+    const shadowMat = new THREE.ShadowMaterial({ opacity: 0.34 });
     this.shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
     this.shadowPlane.rotation.x = -Math.PI / 2;
     this.shadowPlane.position.y = 0.0;
@@ -1356,13 +1392,20 @@ class Renderer3D {
     this.bloom.strength += (targetBloom - this.bloom.strength) * Math.min(1, dt * 4);
 
     const camPos = this.camera.position;
+    const lightDir = this.keyLight
+      ? new THREE.Vector3().subVectors(this.keyLight.target.position, this.keyLight.position).multiplyScalar(-1).normalize()
+      : new THREE.Vector3(0, 1, 0);
     for (const m of this.fieldPool) {
       if (!m.visible) continue;
       const u = m.material.uniforms;
       u.uTime.value = time;
       u.uCameraPos.value.copy(camPos);
+      u.uLightDir.value.copy(lightDir);
     }
     this.activePieceMesh.update(time, camPos);
+    for (const m of this.activePieceMesh.meshes) {
+      if (m.visible) m.material.uniforms.uLightDir.value.copy(lightDir);
+    }
 
     // Smooth falling: visually interpolate active piece between grid steps.
     // Logic remains discrete (grid collisions); this only offsets rendering.
