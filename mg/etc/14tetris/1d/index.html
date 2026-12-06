@@ -466,20 +466,69 @@ const BG_FRAG = /* glsl */`
   uniform float uTime;
   varying vec2 vUv;
   ${GLSL_NOISE}
+
+  float hash21(vec2 p){
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+  }
+
   void main(){
     vec2 uv = vUv;
     vec3 top = vec3(0.01, 0.02, 0.07);
     vec3 bot = vec3(0.08, 0.04, 0.18);
     vec3 col = mix(bot, top, uv.y);
-    float n = fbm(vec3(uv * 2.5, uTime * 0.04));
+
+    // slow drifting nebula
+    float n = fbm(vec3(uv * 2.2 + vec2(0.0, uTime * 0.01), uTime * 0.03));
     col += vec3(0.18, 0.06, 0.28) * smoothstep(0.1, 0.9, n * 0.5 + 0.5) * 0.55;
-    // stars
-    vec2 sp = uv * vec2(260.0, 180.0);
-    vec2 si = floor(sp); vec2 sf = fract(sp) - 0.5;
-    float rnd = fract(sin(dot(si, vec2(12.9898, 78.233))) * 43758.5453);
-    float star = smoothstep(0.35, 0.0, length(sf)) * step(0.985, rnd);
-    float tw = 0.6 + 0.4 * sin(uTime * 2.0 + rnd * 20.0);
-    col += vec3(0.9, 0.95, 1.0) * star * tw;
+
+    // Starfield flying toward camera (radial outward motion) with random per-star twinkle
+    vec2 p = uv - 0.5;
+    p.x *= 1.8;
+    float r = length(p) + 0.0001;
+    float a = atan(p.y, p.x);
+
+    for (int layer = 0; layer < 3; layer++) {
+      float fi = float(layer);
+      float speed = 0.45 + fi * 0.18;
+      float densityA = 34.0 + fi * 10.0;
+      float densityR = 10.0 + fi * 4.0;
+
+      // -uTime*speed makes stars move toward camera
+      vec2 suv = vec2(a / 6.2831853 * densityA, r * densityR - uTime * speed + fi * 9.7);
+      vec2 id = floor(suv);
+      vec2 gv = fract(suv) - 0.5;
+
+      float rnd = hash21(id + fi * 100.0);
+      float rnd2 = hash21(id.yx + fi * 37.0);
+
+      // jitter position inside cell
+      gv.x += (rnd - 0.5) * 0.55;
+      gv.y += (rnd2 - 0.5) * 0.45;
+
+      float visible = step(mix(0.90, 0.84, fi * 0.5), rnd);
+      vec2 gv2 = gv * vec2(1.0, 1.8);
+      float d = length(gv2);
+
+      // slightly larger/brighter as they come closer to edges
+      float size = mix(0.05, 0.13, rnd2) * (0.75 + smoothstep(0.05, 0.9, r) * 0.7);
+      float star = smoothstep(size, 0.0, d) * visible;
+
+      // fade near center to avoid clutter
+      star *= smoothstep(0.02, 0.18, r);
+      star *= smoothstep(1.25, 0.15, r);
+
+      // random per-star twinkle (desynced)
+      float twSpeed = mix(0.7, 2.6, rnd2);
+      float phase = rnd * 6.28318;
+      float tw = 0.55 + 0.45 * sin(uTime * twSpeed + phase);
+      tw *= 0.85 + 0.15 * sin(uTime * (twSpeed * 0.43) + rnd2 * 11.0);
+
+      vec3 tint = mix(vec3(0.8, 0.9, 1.0), vec3(1.0, 0.92, 0.82), rnd2 * 0.35);
+      col += tint * star * tw * (0.55 + 0.55 * smoothstep(0.05, 0.8, r));
+    }
+
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -1507,6 +1556,14 @@ class Renderer3D {
     // Camera: OrbitControls handles orbit/zoom; apply a small shake offset (restored after render).
     this.controls.update();
     const _camPos = this.camera.position.clone();
+    const _target = this.controls.target.clone();
+
+    // Very subtle "flight" drift toward camera (barely noticeable), then restored.
+    const drift = Math.sin(time * 0.25) * 0.015;
+    const toTarget = new THREE.Vector3().subVectors(this.controls.target, this.camera.position).normalize();
+    this.camera.position.addScaledVector(toTarget, drift);
+    this.controls.target.addScaledVector(toTarget, drift * 0.5);
+
     if (this.effects.shake.t > 0) {
       const k = Math.max(0, this.effects.shake.t) * this.effects.shake.intensity * 6;
       this.camera.position.x += (Math.random() - 0.5) * k;
@@ -1517,6 +1574,7 @@ class Renderer3D {
 
     this.composer.render();
     this.camera.position.copy(_camPos);
+    this.controls.target.copy(_target);
   }
 }
 
