@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Zuma 3D — Three.js</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #111;
+    font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
+  canvas { display: block; }
+
+  #ui {
+    position: fixed; top: 0; left: 0; right: 0; padding: 12px 20px;
+    display: flex; justify-content: space-between; align-items: center;
+    pointer-events: none; z-index: 10;
+    text-shadow: 0 2px 4px rgba(0,0,0,.8);
+  }
+  .hud { display: flex; gap: 22px; font-size: 18px; font-weight: 600; flex-wrap: wrap; }
+  .hud span { color: #ffd966; }
+  .controls { pointer-events: auto; display: flex; gap: 8px; }
+  .controls button {
+    background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25);
+    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
+    transition: background .2s;
+  }
+  .controls button:hover { background: rgba(255,255,255,.25); }
+
+  #overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.7);
+    display: flex; align-items: center; justify-content: center;
+    z-index: 100; backdrop-filter: blur(4px);
+  }
+  #overlay.hidden { display: none; }
+  .overlay-box {
+    background: linear-gradient(160deg, #2b2b3c, #1a1a24);
+    padding: 40px 60px; border-radius: 16px; text-align: center;
+    border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 60px rgba(0,0,0,.6);
+    max-width: 90vw;
+  }
+  .overlay-box h1 { font-size: 36px; margin-bottom: 12px; }
+  .overlay-box p { opacity: .85; margin-bottom: 24px; line-height: 1.5; }
+  .overlay-box small { opacity: .7; font-size: 13px; }
+  .overlay-box button {
+    background: linear-gradient(135deg, #ffb84d, #ff7a3d); color: #1a1a24;
+    border: none; padding: 12px 42px; border-radius: 10px; font-size: 18px;
+    font-weight: 700; cursor: pointer; transition: transform .15s;
+  }
+  .overlay-box button:hover { transform: scale(1.05); }
+
+  #hint {
+    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+    font-size: 13px; opacity: .5; z-index: 10; pointer-events: none;
+    text-align: center; padding: 0 12px;
+  }
+
+  @keyframes comboAnim {
+    0%   { opacity: 0; transform: translate(-50%, 20px) scale(0.6); }
+    30%  { opacity: 1; transform: translate(-50%, 0) scale(1.2); }
+    100% { opacity: 0; transform: translate(-50%, -60px) scale(1); }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+  <div id="ui">
+    <div class="hud">
+      <div>Счёт: <span id="score">0</span></div>
+      <div>Уровень: <span id="level">1</span></div>
+      <div>Осталось: <span id="left">0</span></div>
+      <div>Рекорд: <span id="best">0</span></div>
+    </div>
+    <div class="controls">
+      <button id="btnPause">⏸ Пауза</button>
+      <button id="btnRestart">⟳ Рестарт</button>
+    </div>
+  </div>
+
+  <div id="overlay" class="hidden">
+    <div class="overlay-box">
+      <h1 id="overlayTitle">Игра</h1>
+      <p id="overlayText"></p>
+      <button id="btnPlay">Играть</button>
+    </div>
+  </div>
+
+  <div id="hint">ЛКМ — выстрел · ПКМ — сменить шар · Пробел — пауза</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+/* ============================================================
+   КОНСТАНТЫ
+============================================================ */
+const BALL_RADIUS = 0.45;
+const COLORS = [0xff4757, 0x2ed573, 0x1e90ff, 0xffd32a, 0xa55eea, 0xff9f43];
+const SEGMENT_SPACING = BALL_RADIUS * 2.02;
+const BASE_SPEED = 0.014;
+const SHOOT_SPEED = 32;
+const MATCH_MIN = 3;
+
+/* ============================================================
+   BALL
+============================================================ */
+class Ball {
+  constructor(color, scene, geoCache) {
+    this.color = color;
+    this.alive = true;
+    this.t = 0;
+    this.mesh = new THREE.Mesh(geoCache.geo, geoCache.mats[color]);
+    this.mesh.castShadow = true;
+    scene.add(this.mesh);
+  }
+  setPositionByCurve(curve, t) {
+    this.t = t;
+    const p = curve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
+    this.mesh.position.copy(p);
+  }
+  explode() {
+    this.alive = false;
+    this.mesh.userData.exploding = true;
+    this.mesh.userData.explodeTime = 0;
+  }
+  dispose(scene) { scene.remove(this.mesh); }
+}
+
+/* ============================================================
+   BONUS BALL
+============================================================ */
+class BonusBall extends Ball {
+  constructor(type, scene, geoCache) {
+    super(0xffe066, scene, geoCache);
+    this.bonusType = type;
+    this.mesh.material = new THREE.MeshPhysicalMaterial({
+      color: 0xffe066, emissive: 0xffaa00, emissiveIntensity: 0.8,
+      roughness: 0.15, metalness: 0.2, clearcoat: 1.0
+    });
+    const iconColor = type === 'slow' ? 0x4dd0ff : type === 'bomb' ? 0xff3b3b : 0x7dff7d;
+    const icon = new THREE.Mesh(
+      new THREE.SphereGeometry(BALL_RADIUS * 0.45, 16, 12),
+      new THREE.MeshStandardMaterial({ color: iconColor, emissive: iconColor, emissiveIntensity: 1 })
+    );
+    icon.position.z = BALL_RADIUS * 0.7;
+    this.mesh.add(icon);
+  }
+}
+
+/* ============================================================
+   CHAIN
+============================================================ */
+class Chain {
+  constructor(scene, curve, geoCache) {
+    this.scene = scene;
+    this.curve = curve;
+    this.geoCache = geoCache;
+    this.balls = [];
+    this.headT = 0;
+    this.speed = BASE_SPEED;
+    this.activeColors = COLORS;
+    this.onBonusTriggered = null;
+  }
+
+  spawn(count) {
+    this.balls.forEach(b => b.dispose(this.scene));
+    this.balls = [];
+    const palette = this.activeColors || COLORS;
+    for (let i = 0; i < count; i++) {
+      const color = palette[Math.floor(Math.random() * palette.length)];
+      const ball = new Ball(color, this.scene, this.geoCache);
+      const t = i * SEGMENT_SPACING / this.curve.getLength();
+      ball.setPositionByCurve(this.curve, t);
+      this.balls.push(ball);
+    }
+    this.headT = 0;
+
+    // Бонусный шар
+    if (this.balls.length > 8) {
+      const idx = 3 + Math.floor(Math.random() * (this.balls.length - 6));
+      const types = ['slow', 'bomb', 'back'];
+      const type = types[Math.floor(Math.random() * types.length)];
+      const old = this.balls[idx];
+      old.dispose(this.scene);
+      const bonus = new BonusBall(type, this.scene, this.geoCache);
+      bonus.setPositionByCurve(this.curve, old.t);
+      this.balls[idx] = bonus;
+    }
+  }
+
+  get length() { return this.balls.length; }
+
+  checkGameOver() {
+    if (this.balls.length === 0) return false;
+    return this.balls[this.balls.length - 1].t >= 0.985;
+  }
+
+  update(dt) {
+    if (this.balls.length === 0) return;
+    const dtT = (this.speed * dt) / this.curve.getLength();
+    this.headT = Math.min(1, this.headT + dtT);
+
+    const segT = SEGMENT_SPACING / this.curve.getLength();
+    let prevT = this.headT;
+
+    for (let i = 0; i < this.balls.length; i++) {
+      const ball = this.balls[i];
+      const desiredT = i === 0 ? this.headT : prevT + segT;
+      const k = 12;
+      ball.t += (desiredT - ball.t) * Math.min(1, k * dt);
+      if (ball.t < desiredT - segT) ball.t = desiredT - segT;
+      ball.setPositionByCurve(this.curve, ball.t);
+      prevT = ball.t;
+    }
+  }
+
+  findNearest(point) {
+    let best = { index: -1, dist: Infinity };
+    for (let i = 0; i < this.balls.length; i++) {
+      const d = this.balls[i].mesh.position.distanceTo(point);
+      if (d < best.dist) best = { index: i, dist: d };
+    }
+    return best;
+  }
+
+  insertBall(ball, index) {
+    const segT = SEGMENT_SPACING / this.curve.getLength();
+    let newT;
+    if (index <= 0) {
+      newT = Math.max(0, this.balls[0] ? this.balls[0].t - segT : 0);
+    } else if (index >= this.balls.length) {
+      newT = Math.min(1, this.balls[this.balls.length - 1].t + segT);
+    } else {
+      newT = (this.balls[index - 1].t + this.balls[index].t) / 2;
+    }
+    ball.setPositionByCurve(this.curve, newT);
+    ball.t = newT;
+    this.balls.splice(index, 0, ball);
+    return index;
+  }
+
+  tryExplode(centerIndex) {
+    if (centerIndex < 0 || centerIndex >= this.balls.length) return [];
+    const color = this.balls[centerIndex].color;
+    let left = centerIndex, right = centerIndex;
+    while (left - 1 >= 0 && this.balls[left - 1].color === color) left--;
+    while (right + 1 < this.balls.length && this.balls[right + 1].color === color) right++;
+
+    if (right - left + 1 < MATCH_MIN) return [];
+
+    const exploded = [];
+    for (let i = right; i >= left; i--) {
+      const b = this.balls[i];
+      b.explode();
+      exploded.push(b);
+      if (b.bonusType && this.onBonusTriggered) {
+        this.onBonusTriggered(b.bonusType);
+      }
+      this.balls.splice(i, 1);
+    }
+    return exploded;
+  }
+
+  static scoreFor(count) {
+    if (count < 3) return 0;
+    return count * 10 + (count - 3) * 15;
+  }
+
+  isCleared() { return this.balls.length === 0; }
+}
+
+/* ============================================================
+   SHOOTER
+============================================================ */
+class Shooter {
+  constructor(scene, geoCache, chain, curve) {
+    this.scene = scene;
+    this.geoCache = geoCache;
+    this.chain = chain;
+    this.curve = curve;
+
+    this.group = new THREE.Group();
+    const base = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.75, 0.9, 0.5, 24),
+      new THREE.MeshPhysicalMaterial({ color: 0x555566, metalness: 0.7, roughness: 0.3, clearcoat: 0.6 })
+    );
+    base.position.y = -0.25;
+    base.castShadow = true;
+
+    this.barrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.28, 1.6, 16),
+      new THREE.MeshPhysicalMaterial({ color: 0xbbbbcc, metalness: 0.8, roughness: 0.25, clearcoat: 0.8 })
+    );
+    this.barrel.position.y = 0.55;
+    this.barrel.castShadow = true;
+
+    this.group.add(base, this.barrel);
+    this.group.position.set(0, -6, 1);
+    scene.add(this.group);
+
+    this.currentColor = this.pickColor();
+    this.nextColor = this.pickColor();
+    this.currentBall = this.makeBallMesh(this.currentColor);
+    this.currentBall.position.copy(this.group.position);
+    this.currentBall.position.y += 0.55;
+    scene.add(this.currentBall);
+
+    this.nextBall = this.makeBallMesh(this.nextColor);
+    this.nextBall.position.copy(this.group.position);
+    this.nextBall.position.x += 1.6;
+    this.nextBall.position.y += 0.55;
+    this.nextBall.scale.setScalar(0.8);
+    scene.add(this.nextBall);
+
+    this.flyingBalls = [];
+    this.aimAngle = 0;
+
+    // Линия прицела
+    this.aimLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.3, gapSize: 0.2, opacity: 0.25, transparent: true })
+    );
+    scene.add(this.aimLine);
+  }
+
+  pickColor() { return COLORS[Math.floor(Math.random() * COLORS.length)]; }
+  makeBallMesh(color) { return new THREE.Mesh(this.geoCache.geo, this.geoCache.mats[color]); }
+
+  aimAt(targetPoint, dt) {
+    const dx = targetPoint.x - this.group.position.x;
+    const dy = targetPoint.y - this.group.position.y;
+    const targetAngle = Math.atan2(dy, dx);
+    let diff = targetAngle - this.aimAngle;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    this.aimAngle += diff * Math.min(1, dt * 12);
+    this.barrel.rotation.z = this.aimAngle - Math.PI / 2;
+
+    const offset = 0.9;
+    this.currentBall.position.set(
+      this.group.position.x + Math.cos(this.aimAngle) * offset,
+      this.group.position.y + Math.sin(this.aimAngle) * offset + 0.55,
+      this.group.position.z
+    );
+
+    const len = 8;
+    const pos = this.aimLine.geometry.attributes.position;
+    pos.setXYZ(0,
+      this.group.position.x + Math.cos(this.aimAngle) * 1.2,
+      this.group.position.y + Math.sin(this.aimAngle) * 1.2 + 0.55, 0.1);
+    pos.setXYZ(1,
+      this.group.position.x + Math.cos(this.aimAngle) * (1.2 + len),
+      this.group.position.y + Math.sin(this.aimAngle) * (1.2 + len) + 0.55, 0.1);
+    pos.needsUpdate = true;
+    this.aimLine.geometry.computeBoundingSphere();
+  }
+
+  fire(targetPoint) {
+    if (this.flyingBalls.length > 0) {
+      const last = this.flyingBalls[this.flyingBalls.length - 1];
+      if (!last.done) return false;
+    }
+    const startPos = this.currentBall.position.clone();
+    const dir = targetPoint.clone().sub(startPos).normalize();
+
+    const mesh = this.makeBallMesh(this.currentColor);
+    mesh.position.copy(startPos);
+    this.scene.add(mesh);
+
+    this.flyingBalls.push({ mesh, dir, color: this.currentColor, done: false, life: 0 });
+
+    this.currentColor = this.nextColor;
+    this.nextColor = this.pickColor();
+    this.currentBall.material = this.geoCache.mats[this.currentColor];
+    this.nextBall.material = this.geoCache.mats[this.nextColor];
+    return true;
+  }
+
+  swap() {
+    [this.currentColor, this.nextColor] = [this.nextColor, this.currentColor];
+    this.currentBall.material = this.geoCache.mats[this.currentColor];
+    this.nextBall.material = this.geoCache.mats[this.nextColor];
+  }
+
+  update(dt) {
+    for (let i = this.flyingBalls.length - 1; i >= 0; i--) {
+      const fb = this.flyingBalls[i];
+      if (fb.done) {
+        fb.life += dt;
+        if (fb.life > 0.3) {
+          this.scene.remove(fb.mesh);
+          this.flyingBalls.splice(i, 1);
+        }
+        continue;
+      }
+      fb.mesh.position.addScaledVector(fb.dir, SHOOT_SPEED * dt);
+
+      const nearest = this.chain.findNearest(fb.mesh.position);
+      if (nearest.index !== -1 && nearest.dist < BALL_RADIUS * 1.8) {
+        this.handleHit(fb, nearest);
+      }
+
+      const p = fb.mesh.position;
+      if (p.y > 20 || p.y < -20 || p.x > 25 || p.x < -25) {
+        fb.done = true;
+        fb.life = 0;
+      }
+    }
+  }
+
+  handleHit(fb, nearest) {
+    const hitBall = this.chain.balls[nearest.index];
+    const flyT = this.projectPointToCurve(fb.mesh.position);
+    const insertBefore = flyT < hitBall.t;
+    const insertIndex = nearest.index + (insertBefore ? 0 : 1);
+
+    const newBall = new Ball(fb.color, this.scene, this.geoCache);
+    this.chain.insertBall(newBall, insertIndex);
+
+    this.scene.remove(fb.mesh);
+    fb.done = true;
+    fb.life = 0;
+
+    this.resolveMatches(insertIndex);
+  }
+
+  projectPointToCurve(point) {
+    let bestT = 0, bestD = Infinity;
+    const steps = 200;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const d = this.curve.getPointAt(t).distanceToSquared(point);
+      if (d < bestD) { bestD = d; bestT = t; }
+    }
+    return bestT;
+  }
+
+  resolveMatches(startIndex) {
+    let idx = startIndex;
+    let guard = 0;
+    while (guard++ < 20) {
+      const exploded = this.chain.tryExplode(idx);
+      if (exploded.length === 0) break;
+      Game.instance.onBallsExploded(exploded.length);
+      if (this.chain.balls.length === 0) break;
+
+      idx = Math.min(startIndex, this.chain.balls.length - 1);
+      if (idx < 0) break;
+      const color = this.chain.balls[idx]?.color;
+      let l = idx, r = idx;
+      while (l - 1 >= 0 && this.chain.balls[l - 1].color === color) l--;
+      while (r + 1 < this.chain.balls.length && this.chain.balls[r + 1].color === color) r++;
+      if (r - l + 1 < MATCH_MIN) break;
+      idx = l;
+    }
+  }
+}
+
+/* ============================================================
+   GAME
+============================================================ */
+class Game {
+  static instance = null;
+
+  constructor() {
+    Game.instance = this;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(this.renderer.domElement);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x0d1017);
+    this.scene.fog = new THREE.Fog(0x0d1017, 40, 80);
+
+    this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
+    this.camera.position.set(0, -2, 22);
+    this.camera.lookAt(0, 0, 0);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    this.scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.2);
+    dir.position.set(6, 10, 8);
+    dir.castShadow = true;
+    dir.shadow.mapSize.set(1024, 1024);
+    dir.shadow.camera.left = -20;
+    dir.shadow.camera.right = 20;
+    dir.shadow.camera.top = 20;
+    dir.shadow.camera.bottom = -20;
+    this.scene.add(dir);
+    const fill = new THREE.PointLight(0xffaa66, 0.5, 60);
+    fill.position.set(-8, -4, 8);
+    this.scene.add(fill);
+
+    this.geoCache = { geo: new THREE.SphereGeometry(BALL_RADIUS, 32, 24), mats: {} };
+    COLORS.forEach(c => {
+      this.geoCache.mats[c] = new THREE.MeshPhysicalMaterial({
+        color: c, roughness: 0.25, metalness: 0.05,
+        clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.0
+      });
+    });
+
+    this.curve = this.buildPath();
+    this.buildRoadMesh();
+    this.buildSkull();
+
+    this.chain = new Chain(this.scene, this.curve, this.geoCache);
+    this.chain.onBonusTriggered = (type) => this.applyBonus(type);
+    this.shooter = new Shooter(this.scene, this.geoCache, this.chain, this.curve);
+
+    this.score = 0;
+    this.level = 1;
+    this.paused = false;
+    this.gameOver = false;
+    this.won = false;
+    this.ballsInLevel = 0;
+    this.ballsDestroyed = 0;
+
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.comboWindow = 1.2;
+    this.bestScore = parseInt(localStorage.getItem('zuma_best') || '0');
+
+    this.raycaster = new THREE.Raycaster();
+    this.mouseNDC = new THREE.Vector2();
+    this.mouseWorld = new THREE.Vector3(0, 0, 0);
+
+    this.particles = [];
+    this.particleGeo = new THREE.SphereGeometry(0.08, 6, 6);
+    this.audioCtx = null;
+
+    this.bindEvents();
+    this.startLevel(1);
+
+    this.clock = new THREE.Clock();
+    this.animate();
+    this.updateHUD();
+  }
+
+  buildPath() {
+    const pts = [
+      new THREE.Vector3(-14,  9, 0),
+      new THREE.Vector3( -6, 10, 0),
+      new THREE.Vector3(  6,  9, 0),
+      new THREE.Vector3( 12,  4, 0),
+      new THREE.Vector3( 10, -2, 0),
+      new THREE.Vector3(  2, -4, 0),
+      new THREE.Vector3( -6, -1, 0),
+      new THREE.Vector3( -8, -7, 0),
+      new THREE.Vector3( -2, -9, 0),
+      new THREE.Vector3(  4, -8, 0),
+      new THREE.Vector3(  0,  0, 0)
+    ];
+    return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
+  }
+
+  buildRoadMesh() {
+    const tubeGeo = new THREE.TubeGeometry(this.curve, 400, BALL_RADIUS * 1.15, 24, false);
+    const tubeMat = new THREE.MeshPhysicalMaterial({
+      color: 0x1c2030, roughness: 0.6, metalness: 0.3,
+      clearcoat: 0.4, side: THREE.BackSide
+    });
+    const tube = new THREE.Mesh(tubeGeo, tubeMat);
+    tube.receiveShadow = true;
+    this.scene.add(tube);
+  }
+
+  buildSkull() {
+    const skullGroup = new THREE.Group();
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: 0xf0f0f0, roughness: 0.35, clearcoat: 0.6,
+      emissive: 0x223344, emissiveIntensity: 0.3
+    });
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 24), mat);
+    skull.scale.set(1, 1.1, 1);
+    skull.castShadow = true;
+    skullGroup.add(skull);
+
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2222, emissiveIntensity: 0.8 });
+    const eyeGeo = new THREE.SphereGeometry(0.22, 12, 12);
+    [-0.38, 0.38].forEach(x => {
+      const eye = new THREE.Mesh(eyeGeo, eyeMat);
+      eye.position.set(x, 0.15, 0.9);
+      skullGroup.add(eye);
+    });
+
+    const endPos = this.curve.getPointAt(1.0);
+    skullGroup.position.copy(endPos);
+    skullGroup.position.z -= 1.0;
+    this.scene.add(skullGroup);
+    this.skullGroup = skullGroup;
+    this.skullBaseX = skullGroup.position.x;
+  }
+
+  startLevel(level) {
+    this.level = level;
+    this.chain.speed = BASE_SPEED * (1 + (level - 1) * 0.18);
+    const colorCount = Math.min(COLORS.length, 3 + Math.ceil(level / 2));
+    this.chain.activeColors = COLORS.slice(0, colorCount);
+    const count = Math.min(60, 18 + level * 5);
+    this.chain.spawn(count);
+    this.ballsInLevel = count;
+    this.ballsDestroyed = 0;
+    this.comboCount = 0;
+    this.gameOver = false;
+    this.won = false;
+    this.updateHUD();
+  }
+
+  onBallsExploded(count) {
+    const base = Chain.scoreFor(count);
+    const multiplier = 1 + this.comboCount * 0.5;
+    const gained = Math.floor(base * multiplier);
+    this.score += gained;
+    this.ballsDestroyed += count;
+    this.comboCount++;
+    this.comboTimer = this.comboWindow;
+    if (this.comboCount >= 2) this.showComboPopup(this.comboCount, gained);
+    this.spawnParticlesAtCenter();
+    this.playExplosionSound();
+    this.updateHUD();
+  }
+
+  showComboPopup(combo, points) {
+    const el = document.createElement('div');
+    el.textContent = `x${combo} COMBO! +${points}`;
+    el.style.cssText = `
+      position: fixed; left: 50%; top: 25%; transform: translate(-50%, 0);
+      font-size: 34px; font-weight: 900; color: #ffd966;
+      text-shadow: 0 0 18px #ffaa00, 0 3px 6px #000;
+      pointer-events: none; z-index: 100;
+      animation: comboAnim 1s ease-out forwards;`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 1000);
+  }
+
+  applyBonus(type) {
+    switch (type) {
+      case 'slow':
+        this.chain.speed = BASE_SPEED * 0.3;
+        clearTimeout(this._slowTimer);
+        this._slowTimer = setTimeout(() => {
+          this.chain.speed = BASE_SPEED * (1 + (this.level - 1) * 0.18);
+        }, 5000);
+        this.flashScreen(0x4dd0ff);
+        break;
+      case 'bomb': {
+        const center = this.chain.balls.length > 0
+          ? this.chain.balls[Math.floor(this.chain.balls.length / 2)].mesh.position
+          : new THREE.Vector3();
+        this.explodeArea(center, 3.5);
+        this.flashScreen(0xff3b3b);
+        break;
+      }
+      case 'back':
+        this.chain.headT = Math.max(0, this.chain.headT - 0.08);
+        this.flashScreen(0x7dff7d);
+        break;
+    }
+    this.playTone(880, 0.3, 'triangle', 0.12);
+  }
+
+  explodeArea(center, radius) {
+    let killed = 0;
+    for (let i = this.chain.balls.length - 1; i >= 0; i--) {
+      const b = this.chain.balls[i];
+      if (b.mesh.position.distanceTo(center) <= radius) {
+        b.explode();
+        this.chain.balls.splice(i, 1);
+        killed++;
+      }
+    }
+    if (killed > 0) this.onBallsExploded(killed);
+  }
+
+  flashScreen(color) {
+    const flash = document.createElement('div');
+    flash.style.cssText = `position:fixed;inset:0;background:#${color.toString(16).padStart(6,'0')};
+      opacity:.35;pointer-events:none;z-index:50;transition:opacity .4s;`;
+    document.body.appendChild(flash);
+    requestAnimationFrame(() => { flash.style.opacity = '0'; });
+    setTimeout(() => flash.remove(), 450);
+  }
+
+  spawnParticlesAtCenter() {
+    for (let i = 0; i < 12; i++) {
+      const mesh = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({
+        color: 0xffdd66, transparent: true
+      }));
+      mesh.position.set(
+        (Math.random() - 0.5) * 4,
+        (Math.random() - 0.5) * 4,
+        (Math.random() - 0.5) * 2
+      );
+      const dir = new THREE.Vector3(
+        (Math.random() - 0.5) * 2,
+        (Math.random() - 0.5) * 2,
+        (Math.random() - 0.5) * 2
+      ).normalize();
+      this.scene.add(mesh);
+      this.particles.push({ mesh, vel: dir.multiplyScalar(6 + Math.random() * 6), life: 0, maxLife: 0.5 + Math.random() * 0.4 });
+    }
+  }
+
+  initAudio() {
+    if (!this.audioCtx) {
+      this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+  }
+
+  playTone(freq, dur, type = 'sine', vol = 0.1) {
+    if (!this.audioCtx) return;
+    const o = this.audioCtx.createOscillator();
+    const g = this.audioCtx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, this.audioCtx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + dur);
+    o.connect(g).connect(this.audioCtx.destination);
+    o.start();
+    o.stop(this.audioCtx.currentTime + dur);
+  }
+
+  playShootSound() { this.playTone(600, 0.08, 'square', 0.05); }
+  playExplosionSound() { this.playTone(220, 0.25, 'sawtooth', 0.08); }
+  playGameOverSound() { this.playTone(120, 0.6, 'sine', 0.15); }
+
+  bindEvents() {
+    window.addEventListener('resize', () => {
+      this.camera.aspect = innerWidth / innerHeight;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(innerWidth, innerHeight);
+    });
+
+    this.renderer.domElement.addEventListener('pointermove', e => {
+      this.mouseNDC.x = (e.clientX / innerWidth) * 2 - 1;
+      this.mouseNDC.y = -(e.clientY / innerHeight) * 2 + 1;
+      this.updateMouseWorld();
+    });
+
+    this.renderer.domElement.addEventListener('pointerdown', e => {
+      this.initAudio();
+      if (this.paused || this.gameOver || this.won) return;
+      this.updateMouseWorld();
+
+      if (e.button === 0) {
+        if (this.shooter.fire(this.mouseWorld)) this.playShootSound();
+      } else if (e.button === 2) {
+        this.shooter.swap();
+      }
+    });
+
+    this.renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
+
+    document.getElementById('btnPause').addEventListener('click', () => this.togglePause());
+    document.getElementById('btnRestart').addEventListener('click', () => this.restart());
+
+    window.addEventListener('keydown', e => {
+      if (e.code === 'Space') { e.preventDefault(); this.togglePause(); }
+    });
+  }
+
+  updateMouseWorld() {
+    this.raycaster.setFromCamera(this.mouseNDC, this.camera);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+    this.raycaster.ray.intersectPlane(plane, this.mouseWorld);
+  }
+
+  togglePause() {
+    if (this.gameOver || this.won) return;
+    this.paused = !this.paused;
+    document.getElementById('btnPause').textContent = this.paused ? '▶ Продолжить' : '⏸ Пауза';
+  }
+
+  restart() {
+    this.chain.balls.forEach(b => b.dispose(this.scene));
+    this.chain.balls = [];
+    this.shooter.flyingBalls.forEach(fb => this.scene.remove(fb.mesh));
+    this.shooter.flyingBalls = [];
+    this.particles.forEach(p => this.scene.remove(p.mesh));
+    this.particles = [];
+
+    this.score = 0;
+    this.paused = false;
+    this.gameOver = false;
+    this.won = false;
+    document.getElementById('btnPause').textContent = '⏸ Пауза';
+    document.getElementById('overlay').classList.add('hidden');
+    this.startLevel(1);
+  }
+
+  updateHUD() {
+    document.getElementById('score').textContent = this.score;
+    document.getElementById('level').textContent = this.level;
+    document.getElementById('left').textContent = this.chain.balls.length;
+    document.getElementById('best').textContent = Math.max(this.score, this.bestScore);
+  }
+
+  showOverlay(title, text) {
+    document.getElementById('overlayTitle').textContent = title;
+    document.getElementById('overlayText').innerHTML = text;
+    document.getElementById('overlay').classList.remove('hidden');
+    document.getElementById('btnPlay').textContent = '▶ Играть снова';
+    document.getElementById('btnPlay').onclick = () => {
+      document.getElementById('overlay').classList.add('hidden');
+      this.restart();
+    };
+  }
+
+  saveBest() {
+    if (this.score > this.bestScore) {
+      this.bestScore = this.score;
+      localStorage.setItem('zuma_best', String(this.bestScore));
+    }
+  }
+
+animate() {
+  if (Game.instance !== this || !this.scene || !this.renderer) return;
+  this._rafId = requestAnimationFrame(() => this.animate());
+  const dt = Math.min(0.05, this.clock.getDelta());
+  if (!this.paused && !this.gameOver && !this.won) {
+    this.update(dt);
+  } else {
+    this.renderer.render(this.scene, this.camera);
+  }
+}
+
+  update(dt) {
+  
+  if (!this.scene || !this.chain || !this.shooter) return;
+  
+    this.shooter.aimAt(this.mouseWorld, dt);
+    this.chain.update(dt);
+    this.shooter.update(dt);
+    this.updateExplosions(dt);
+    this.updateParticles(dt);
+
+    // Комбо-таймер
+    if (this.comboTimer > 0) {
+      this.comboTimer -= dt;
+      if (this.comboTimer <= 0) this.comboCount = 0;
+    }
+
+    // Game Over
+    if (this.chain.checkGameOver() && !this.gameOver) {
+      this.gameOver = true;
+      this.saveBest();
+      this.playGameOverSound();
+      this.showOverlay('💀 Game Over',
+        `Цепочка дошла до черепа!<br>Счёт: <b>${this.score}</b> · Рекорд: <b>${this.bestScore}</b>`);
+    }
+
+    // Победа
+    if (this.chain.isCleared() && !this.won && !this.gameOver) {
+      this.won = true;
+      this.showOverlay('🎉 Уровень пройден!', `Счёт: <b>${this.score}</b><br>Готов к следующему?`);
+      document.getElementById('btnPlay').onclick = () => {
+        document.getElementById('overlay').classList.add('hidden');
+        this.startLevel(this.level + 1);
+        this.won = false;
+      };
+    }
+
+    // Череп: пульсация + опасность
+    if (this.skullGroup) {
+      const s = 1 + Math.sin(performance.now() * 0.004) * 0.05;
+      this.skullGroup.scale.setScalar(s);
+      if (this.chain.balls.length > 0) {
+        const last = this.chain.balls[this.chain.balls.length - 1];
+        if (last.t > 0.85) {
+          const t = performance.now() * 0.02;
+          this.skullGroup.position.x = this.skullBaseX + Math.sin(t) * 0.15;
+          const m = this.skullGroup.children[0].material;
+          m.emissive.setHex(0xff2222);
+          m.emissiveIntensity = 0.3 + Math.abs(Math.sin(t)) * 0.7;
+        } else {
+          this.skullGroup.position.x = this.skullBaseX;
+          const m = this.skullGroup.children[0].material;
+          m.emissive.setHex(0x223344);
+          m.emissiveIntensity = 0.3;
+        }
+      }
+    }
+
+    this.updateHUD();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+updateExplosions(dt) {
+  if (!this.scene) return;
+  this.scene.traverse(obj => {
+    if (obj.userData && obj.userData.exploding) {
+      obj.userData.explodeTime += dt;
+      const p = Math.min(1, obj.userData.explodeTime / 0.3);
+      obj.scale.setScalar(1 + p * 0.5);
+      if (!obj.material.__cloned) {
+        obj.material = obj.material.clone();
+        obj.material.transparent = true;
+        obj.material.__cloned = true;
+      }
+      obj.material.opacity = 1 - p;
+      if (p >= 1) {
+        obj.userData.exploding = false;
+        this.scene.remove(obj);
+      }
+    }
+  });
+}
+
+  updateParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.mesh.material.opacity = 1 - p.life / p.maxLife;
+      if (p.life >= p.maxLife) {
+        this.scene.remove(p.mesh);
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+}
+
+/* ============================================================
+   ЗАПУСК + МЕНЮ
+============================================================ */
+let game = null;
+function showStartMenu() {
+  const ov = document.getElementById('overlay');
+  document.getElementById('overlayTitle').textContent = '🔵 Zuma 3D';
+  document.getElementById('overlayText').innerHTML =
+    `Уничтожь все шары, не дав цепочке дойти до черепа!<br>
+     <small>Рекорд: ${localStorage.getItem('zuma_best') || 0}</small>`;
+  document.getElementById('btnPlay').textContent = '▶ Начать игру';
+  ov.classList.remove('hidden');
+  document.getElementById('btnPlay').onclick = () => {
+    ov.classList.add('hidden');
+    if (game) game.restart();
+    else game = new Game();
+  };
+}
+showStartMenu();
+
+</script>
+</body>
+</html>
