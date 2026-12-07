@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aphelion // FPS Test</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2302060a'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%2346c6ee' stroke-width='2.5'/%3E%3Cpath d='M16 6v20M6 16h20' stroke='%2346c6ee' stroke-width='1.2'/%3E%3C/svg%3E">
+<style>
+  :root { --accent: #46c6ee; }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    margin: 0;
+    background: #02060a;
+    color: #d6ecf7;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* Канвас на весь экран — сюда рендерит Three.js */
+  #view {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    display: block;
+    cursor: crosshair;
+  }
+
+  /* ------------------------- HUD ------------------------- */
+  #hud {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.55) 100%);
+  }
+
+  /* Прицел */
+  #crosshair {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 24px;
+    height: 24px;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 0 5px var(--accent));
+  }
+  #crosshair span {
+    position: absolute;
+    background: var(--accent);
+    border-radius: 1px;
+    opacity: 0.9;
+    transition: background 0.15s;
+  }
+  #crosshair .u { left: 50%; top: 0; width: 2px; height: 7px; transform: translateX(-50%); }
+  #crosshair .d { left: 50%; bottom: 0; width: 2px; height: 7px; transform: translateX(-50%); }
+  #crosshair .l { top: 50%; left: 0; width: 7px; height: 2px; transform: translateY(-50%); }
+  #crosshair .r { top: 50%; right: 0; width: 7px; height: 2px; transform: translateY(-50%); }
+  #crosshair::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 2px;
+    height: 2px;
+    border-radius: 50%;
+    background: var(--accent);
+    transform: translate(-50%, -50%);
+  }
+
+  /* Отметка попадания */
+  #hitmarker {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 30px;
+    height: 30px;
+    transform: translate(-50%, -50%) rotate(45deg);
+    opacity: 0;
+    transition: opacity 0.08s ease-out;
+  }
+  #hitmarker::before,
+  #hitmarker::after {
+    content: "";
+    position: absolute;
+    background: #ff7a45;
+    box-shadow: 0 0 8px #ff7a45;
+  }
+  #hitmarker::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
+  #hitmarker::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
+  #hitmarker.show { opacity: 1; }
+  #hitmarker.kill::before,
+  #hitmarker.kill::after { background: #ff2d2d; box-shadow: 0 0 12px #ff2d2d; }
+  #hitmarker.kill { width: 38px; height: 38px; }
+
+  /* Заголовок слева сверху */
+  #zone {
+    position: absolute;
+    top: 22px;
+    left: 24px;
+    font-size: 11px;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    opacity: 0.55;
+  }
+  #zone b { color: var(--accent); font-weight: 600; }
+
+  /* Счёт целей справа сверху */
+  #score {
+    position: absolute;
+    top: 20px;
+    right: 24px;
+    text-align: right;
+    font-size: 10px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+  #score b {
+    display: block;
+    font-size: 30px;
+    font-weight: 300;
+    letter-spacing: 0.04em;
+    color: #eaf7ff;
+    text-shadow: 0 0 18px var(--accent);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Нижняя панель со слотами оружия */
+  #slotbar {
+    position: absolute;
+    left: 50%;
+    bottom: 26px;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  #weapon-name {
+    font-size: 15px;
+    letter-spacing: 0.28em;
+    text-transform: uppercase;
+    color: #eaf7ff;
+    text-shadow: 0 0 14px var(--accent);
+    transition: color 0.15s;
+    white-space: nowrap;
+  }
+  #weapon-meta {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    opacity: 0.5;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  #slots { display: flex; gap: 8px; }
+  .slot {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 11px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(10, 18, 26, 0.8);
+    border-radius: 3px;
+    opacity: 0.5;
+    transition: opacity 0.15s, border-color 0.15s, box-shadow 0.15s, color 0.15s;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: #bcd8e6;
+    white-space: nowrap;
+  }
+  .slot b { color: #7fa8bd; font-weight: 600; }
+  .slot .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c);
+    box-shadow: 0 0 8px var(--c);
+    opacity: 0.85;
+  }
+  .slot.active {
+    opacity: 1;
+    border-color: var(--c);
+    color: #fff;
+    background: rgba(13, 26, 36, 0.95);
+    box-shadow: 0 0 20px -6px var(--c);
+  }
+  .slot.active b { color: var(--c); }
+
+  /* Подсказка по управлению */
+  #hint {
+    position: absolute;
+    left: 22px;
+    bottom: 24px;
+    font-size: 10.5px;
+    line-height: 1.75;
+    letter-spacing: 0.08em;
+    opacity: 0.45;
+    white-space: pre;
+  }
+
+  /* ------------------------- Оверлей / пауза ------------------------- */
+  #overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background:
+      radial-gradient(60% 60% at 50% 42%, #08141d 0%, #02060a 72%);
+    transition: opacity 0.35s ease;
+  }
+  #overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .panel {
+    width: min(92vw, 560px);
+    padding: 40px 34px;
+    text-align: center;
+  }
+  .eyebrow {
+    font-size: 10px;
+    letter-spacing: 0.4em;
+    text-transform: uppercase;
+    opacity: 0.45;
+    margin-bottom: 18px;
+  }
+  .panel h1 {
+    margin: 0;
+    font-size: 40px;
+    font-weight: 400;
+    letter-spacing: 0.34em;
+    color: #eaf7ff;
+    text-shadow: 0 0 30px rgba(70, 198, 238, 0.35);
+    padding-left: 0.34em;
+  }
+  .panel h1 span {
+    display: block;
+    margin-top: 6px;
+    font-size: 13px;
+    letter-spacing: 0.5em;
+    color: var(--accent);
+    opacity: 0.85;
+  }
+  .panel p {
+    margin: 18px 0 34px;
+    font-size: 11px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    opacity: 0.5;
+  }
+
+  .prompt {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 24px;
+    border: 1px solid rgba(70, 198, 238, 0.4);
+    border-radius: 3px;
+    font-size: 12px;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #eaf7ff;
+    background: rgba(70, 198, 238, 0.06);
+  }
+  .prompt .pulse {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.25; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1); }
+  }
+
+  .keys {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px 28px;
+    margin: 36px auto 0;
+    max-width: 400px;
+    text-align: left;
+  }
+  .keys > div {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    opacity: 0.7;
+  }
+  .keys span { margin-left: auto; opacity: 0.6; }
+  kbd {
+    display: inline-block;
+    min-width: 22px;
+    padding: 3px 6px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-bottom-width: 2px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.04);
+    font-family: inherit;
+    font-size: 10px;
+    text-align: center;
+    color: #d6ecf7;
+  }
+
+  .note {
+    margin-top: 30px;
+    font-size: 10px;
+    line-height: 1.6;
+    letter-spacing: 0.05em;
+    opacity: 0.35;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+  <canvas id="view"></canvas>
+
+  <div id="hud">
+    <div id="crosshair">
+      <span class="u"></span><span class="d"></span>
+      <span class="l"></span><span class="r"></span>
+    </div>
+    <div id="hitmarker"></div>
+
+    <div id="zone">DEEP ORBIT WORKS // <b>WEAPONS RANGE</b></div>
+
+    <div id="score">ЦЕЛИ<b id="score-value">0</b></div>
+
+    <div id="slotbar">
+      <div id="weapon-name">—</div>
+      <div id="weapon-meta"></div>
+      <div id="slots"></div>
+    </div>
+
+    <div id="hint">WASD  — движение
+SHIFT — бег
+SPACE — прыжок
+1–5   — оружие
+ЛКМ   — огонь
+ESC   — пауза</div>
+  </div>
+
+  <div id="overlay">
+    <div class="panel">
+      <div class="eyebrow">Deep Orbit Works // Training Sim</div>
+      <h1>APHELION<span>FPS TEST</span></h1>
+      <p>Полигон передвижения и вооружения</p>
+      <div class="prompt"><span class="pulse"></span><span id="prompt">Кликните, чтобы войти</span></div>
+
+      <div class="keys">
+        <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>движение</span></div>
+        <div><kbd>SHIFT</kbd><span>бег</span></div>
+        <div><kbd>SPACE</kbd><span>прыжок</span></div>
+        <div><kbd>1</kbd><kbd>…</kbd><kbd>5</kbd><span>оружие</span></div>
+        <div><kbd>ЛКМ</kbd><span>огонь</span></div>
+        <div><kbd>ESC</kbd><span>пауза</span></div>
+      </div>
+
+      <div class="note">
+        Вся логика находится в <b>fps.js</b>, камера захватывается через Pointer Lock.<br>
+        Если браузер блокирует ES-модуль при открытии через file:// — запустите
+        <b>start.bat</b> и откройте http://127.0.0.1:8173/fps-test.html
+      </div>
+    </div>
+  </div>
+
+  <!-- Three.js подключается через import map; fps.js — как ES-модуль -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.161.0/build/three.module.js"
+    }
+  }
+  </script>
+  <script type="module" src="./fps.js"></script>
+</body>
+</html>
