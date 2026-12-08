@@ -1,957 +1,1981 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Zuma 3D — Three.js</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="theme-color" content="#071312">
+<title>ZUMA — Храм Теней</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alegreya+SC:wght@700;800&family=Rubik:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #111;
-    font-family: 'Segoe UI', Arial, sans-serif; color: #fff; }
-  canvas { display: block; }
+/* ============================================================
+   ПАЛИТРА ХРАМА — изумрудный нефрит, золото, обсидиан
+   ============================================================ */
+:root{
+  --bg:#071312; --surface:#0e2422; --surface2:#143430;
+  --gold:#f0b53d; --gold2:#ffd97a; --gold-dim:rgba(240,181,61,.45);
+  --ink:#f2e9d4; --muted:#9db8ac;
+  --red:#ff4757; --emerald:#2ee66b; --azure:#3fa4ff; --amber:#ffb300; --violet:#b44dff; --teal:#2ee6c8;
+  --danger:0;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg); color:var(--ink);
+  font-family:'Rubik',system-ui,sans-serif;
+  -webkit-user-select:none; user-select:none;
+  -webkit-tap-highlight-color:transparent;
+}
+[hidden]{display:none!important}
+/* Собственный скроллбар в стилистике храма */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#0b1f1c;border-radius:8px}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--gold2),#c98a1e);border-radius:8px;border:2px solid #0b1f1c}
+::-webkit-scrollbar-thumb:hover{background:var(--gold2)}
+*{scrollbar-width:thin;scrollbar-color:#c98a1e #0b1f1c}
 
-  #ui {
-    position: fixed; top: 0; left: 0; right: 0; padding: 12px 20px;
-    display: flex; justify-content: space-between; align-items: center;
-    pointer-events: none; z-index: 10;
-    text-shadow: 0 2px 4px rgba(0,0,0,.8);
-  }
-  .hud { display: flex; gap: 22px; font-size: 18px; font-weight: 600; flex-wrap: wrap; }
-  .hud span { color: #ffd966; }
-  .controls { pointer-events: auto; display: flex; gap: 8px; }
-  .controls button {
-    background: rgba(255,255,255,.12); color: #fff; border: 1px solid rgba(255,255,255,.25);
-    padding: 6px 14px; border-radius: 8px; cursor: pointer; font-size: 14px;
-    transition: background .2s;
-  }
-  .controls button:hover { background: rgba(255,255,255,.25); }
+#app{position:fixed;inset:0}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair;touch-action:none;z-index:0}
 
-  #overlay {
-    position: fixed; inset: 0; background: rgba(0,0,0,.7);
-    display: flex; align-items: center; justify-content: center;
-    z-index: 100; backdrop-filter: blur(4px);
-  }
-  #overlay.hidden { display: none; }
-  .overlay-box {
-    background: linear-gradient(160deg, #2b2b3c, #1a1a24);
-    padding: 40px 60px; border-radius: 16px; text-align: center;
-    border: 1px solid rgba(255,255,255,.15); box-shadow: 0 20px 60px rgba(0,0,0,.6);
-    max-width: 90vw;
-  }
-  .overlay-box h1 { font-size: 36px; margin-bottom: 12px; }
-  .overlay-box p { opacity: .85; margin-bottom: 24px; line-height: 1.5; }
-  .overlay-box small { opacity: .7; font-size: 13px; }
-  .overlay-box button {
-    background: linear-gradient(135deg, #ffb84d, #ff7a3d); color: #1a1a24;
-    border: none; padding: 12px 42px; border-radius: 10px; font-size: 18px;
-    font-weight: 700; cursor: pointer; transition: transform .15s;
-  }
-  .overlay-box button:hover { transform: scale(1.05); }
+/* Атмосферные слои поверх канваса */
+#vignette{position:absolute;inset:0;z-index:2;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 42%,transparent 46%,rgba(2,8,7,.42) 82%,rgba(1,5,4,.72) 100%)}
+#dangerVeil{position:absolute;inset:0;z-index:3;pointer-events:none;opacity:var(--danger);
+  box-shadow:inset 0 0 140px 40px rgba(255,40,60,.55);transition:opacity .35s;
+  animation:dangerPulse 1s ease-in-out infinite}
+@keyframes dangerPulse{50%{box-shadow:inset 0 0 190px 60px rgba(255,40,60,.7)}}
+#grain{position:absolute;inset:0;z-index:4;pointer-events:none;opacity:.06;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='160'%20height='160'%3E%3Cfilter%20id='n'%3E%3CfeTurbulence%20type='fractalNoise'%20baseFrequency='0.9'%20numOctaves='2'/%3E%3CfeColorMatrix%20type='saturate'%20values='0'/%3E%3C/filter%3E%3Crect%20width='160'%20height='160'%20filter='url(%23n)'%20opacity='0.6'/%3E%3C/svg%3E")}
 
-  #hint {
-    position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
-    font-size: 13px; opacity: .5; z-index: 10; pointer-events: none;
-    text-align: center; padding: 0 12px;
-  }
+/* ============================================================
+   HUD
+   ============================================================ */
+#hudTop{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:flex-start;
+  justify-content:space-between;gap:12px;padding:14px 18px;pointer-events:none;flex-wrap:wrap}
+#hudTop button{pointer-events:auto}
+.hud-left{display:flex;flex-direction:column;gap:8px;min-width:180px}
+#logo{font-family:'Alegreya SC',serif;font-weight:800;font-size:30px;line-height:.95;letter-spacing:.06em;
+  background:linear-gradient(180deg,#ffe9ad,var(--gold) 55%,#b57b16);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 6px rgba(0,0,0,.7)) drop-shadow(0 0 18px rgba(240,181,61,.25))}
+#logo small{display:block;font-family:'Rubik';font-weight:500;font-size:10px;letter-spacing:.34em;
+  color:var(--muted);-webkit-text-fill-color:var(--muted);text-transform:uppercase;margin-top:3px}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:10px;width:max-content;
+  background:linear-gradient(160deg,rgba(20,52,48,.9),rgba(10,28,25,.9));
+  border:1px solid var(--gold-dim);box-shadow:0 4px 14px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,217,122,.12);
+  font-size:13px;font-weight:500;color:var(--ink)}
+.chip svg{width:16px;height:16px;color:var(--gold);flex:none}
+.chip .bar{width:64px;height:5px;border-radius:4px;background:#0a1a17;overflow:hidden;border:1px solid rgba(240,181,61,.25)}
+.chip .bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--emerald),var(--teal));transition:width .3s}
+.hud-center{display:flex;flex-direction:column;align-items:center;gap:6px;flex:1;min-width:200px}
+#scoreBox{text-align:center;padding:8px 26px 9px;border-radius:14px;
+  background:linear-gradient(170deg,rgba(20,52,48,.92),rgba(9,24,22,.92));
+  border:1px solid var(--gold-dim);box-shadow:0 6px 22px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,217,122,.15)}
+#scoreBox label{font-size:10px;letter-spacing:.3em;text-transform:uppercase;color:var(--muted)}
+#scoreVal{font-family:'Alegreya SC',serif;font-weight:800;font-size:34px;line-height:1.05;color:var(--gold2);
+  text-shadow:0 0 22px rgba(240,181,61,.35);font-variant-numeric:tabular-nums}
+#bestVal{font-size:11px;color:var(--muted)}
+#dangerWrap{display:flex;align-items:center;gap:8px;width:min(300px,80%)}
+#dangerWrap label{font-size:9px;letter-spacing:.22em;text-transform:uppercase;color:var(--muted)}
+#dangerBar{flex:1;height:8px;border-radius:6px;background:#0a1a17;border:1px solid rgba(240,181,61,.3);overflow:hidden}
+#dangerFill{height:100%;width:0%;border-radius:6px;background:linear-gradient(90deg,var(--emerald),var(--amber) 55%,var(--red));transition:width .25s}
+#dangerWrap svg{width:18px;height:18px;color:var(--muted);transition:color .3s,filter .3s}
+#dangerWrap.hot svg{color:var(--red);filter:drop-shadow(0 0 8px rgba(255,71,87,.9));animation:skullThrob .5s ease-in-out infinite}
+@keyframes skullThrob{50%{transform:scale(1.25)}}
+.hud-right{display:flex;gap:8px}
+.icon-btn{width:46px;height:46px;border-radius:12px;border:1px solid var(--gold-dim);cursor:pointer;
+  background:linear-gradient(160deg,#1a3f39,#0c211e);color:var(--gold2);display:grid;place-items:center;
+  box-shadow:0 4px 14px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,217,122,.15);transition:transform .12s,box-shadow .2s,filter .2s}
+.icon-btn svg{width:22px;height:22px}
+.icon-btn:hover{filter:brightness(1.25);box-shadow:0 4px 18px rgba(240,181,61,.3),inset 0 1px 0 rgba(255,217,122,.25)}
+.icon-btn:active{transform:scale(.92)}
+.icon-btn:focus-visible{outline:2px solid var(--gold2);outline-offset:2px}
 
-  @keyframes comboAnim {
-    0%   { opacity: 0; transform: translate(-50%, 20px) scale(0.6); }
-    30%  { opacity: 1; transform: translate(-50%, 0) scale(1.2); }
-    100% { opacity: 0; transform: translate(-50%, -60px) scale(1); }
-  }
+#hudBottom{position:absolute;left:0;right:0;bottom:0;z-index:6;display:flex;align-items:flex-end;
+  justify-content:space-between;gap:12px;padding:16px 18px;pointer-events:none}
+#shooterPanel{pointer-events:auto;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:16px;
+  background:linear-gradient(165deg,rgba(20,52,48,.92),rgba(9,24,22,.94));
+  border:1px solid var(--gold-dim);box-shadow:0 8px 26px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,217,122,.14)}
+.slot-wrap{display:flex;flex-direction:column;align-items:center;gap:4px}
+.slot-wrap em{font-style:normal;font-size:9px;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
+.slot{--c:#ff2e4d;border-radius:50%;position:relative;border:2px solid rgba(255,217,122,.55);background:var(--c);
+  background:radial-gradient(circle at 32% 28%,rgba(255,255,255,.95) 0 6%,rgba(255,255,255,.35) 12%,var(--c) 42%,color-mix(in srgb,var(--c),#000 55%) 100%);
+  box-shadow:0 0 16px color-mix(in srgb,var(--c),transparent 45%),inset 0 -4px 8px rgba(0,0,0,.4)}
+.slot.current{width:56px;height:56px}
+.slot.next{width:40px;height:40px}
+.slot.pop{animation:slotPop .3s ease}
+@keyframes slotPop{40%{transform:scale(1.22)}}
+#btnSwap{width:42px;height:42px;border-radius:50%;border:1px solid var(--gold-dim);cursor:pointer;
+  background:linear-gradient(160deg,#1a3f39,#0c211e);color:var(--gold2);display:grid;place-items:center;transition:transform .25s,filter .2s}
+#btnSwap svg{width:20px;height:20px}
+#btnSwap:hover{filter:brightness(1.3)}
+#btnSwap.spin{transform:rotate(180deg)}
+#shooterPanel .hint{font-size:11px;color:var(--muted);max-width:110px;line-height:1.5}
+kbd{display:inline-block;padding:1px 6px;border-radius:5px;border:1px solid var(--gold-dim);border-bottom-width:2px;
+  background:#0a1a17;font-family:'Rubik';font-size:10px;color:var(--gold2)}
+#statusChips{display:flex;flex-direction:column;gap:8px;align-items:flex-end;pointer-events:none}
+.status-chip{display:flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;font-size:13px;font-weight:700;
+  background:linear-gradient(160deg,rgba(20,52,48,.94),rgba(9,24,22,.94));border:1px solid;animation:chipIn .3s ease}
+.status-chip svg{width:17px;height:17px}
+.status-chip.slow{color:#8fe8ff;border-color:rgba(63,164,255,.6);box-shadow:0 0 18px rgba(63,164,255,.25)}
+.status-chip.reverse{color:var(--gold2);border-color:var(--gold-dim);box-shadow:0 0 18px rgba(240,181,61,.25)}
+@keyframes chipIn{from{transform:translateX(30px);opacity:0}}
+
+/* Анонсы и всплывающие очки */
+#announce{position:absolute;top:17%;left:50%;transform:translateX(-50%);z-index:7;pointer-events:none;
+  font-family:'Alegreya SC',serif;font-weight:800;font-size:clamp(26px,4.6vw,52px);white-space:nowrap;opacity:0;
+  background:linear-gradient(180deg,#ffe9ad,var(--gold) 60%,#c98a1e);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 8px rgba(0,0,0,.8)) drop-shadow(0 0 26px rgba(240,181,61,.4))}
+#announce.combo{background:linear-gradient(180deg,#ffd0a0,#ff8c3a 60%,#ff4757);-webkit-background-clip:text;background-clip:text}
+#announce.show{animation:annPop 1.7s ease forwards}
+@keyframes annPop{0%{opacity:0;transform:translateX(-50%) scale(.6)}12%{opacity:1;transform:translateX(-50%) scale(1.08)}
+  20%{transform:translateX(-50%) scale(1)}78%{opacity:1}100%{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.96)}}
+#labels{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:hidden}
+.fl{position:absolute;transform:translate(-50%,-110%);font-weight:800;font-size:19px;color:var(--gold2);
+  text-shadow:0 0 8px rgba(0,0,0,.9),0 2px 3px rgba(0,0,0,.9),0 0 18px rgba(240,181,61,.5);
+  animation:flUp .95s ease-out forwards;white-space:nowrap}
+.fl.bonus{color:#8fe8ff;font-size:17px}
+.fl.bomb{color:#ff9a6a;font-size:21px}
+.fl.combo{color:#ff8c3a;font-size:23px}
+@keyframes flUp{0%{opacity:0;margin-top:8px}12%{opacity:1}100%{opacity:0;margin-top:-52px}}
+
+/* ============================================================
+   ЭКРАНЫ
+   ============================================================ */
+.screen{position:absolute;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:20px;
+  background:radial-gradient(ellipse at 50% 40%,rgba(10,26,23,.66),rgba(3,9,8,.88));
+  backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);overflow:auto}
+.panel{position:relative;padding:1.5px;max-width:640px;width:100%;
+  background:linear-gradient(160deg,#ffd97a,#8a6a2a 30%,#f0b53d 55%,#5c451c 80%,#ffd97a);
+  clip-path:polygon(22px 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,0 100%,0 22px);
+  animation:panelIn .45s cubic-bezier(.2,1.4,.4,1);filter:drop-shadow(0 24px 60px rgba(0,0,0,.7))}
+@keyframes panelIn{from{transform:scale(.86) translateY(24px);opacity:0}}
+.panel-in{clip-path:polygon(22px 0,100% 0,100% calc(100% - 22px),calc(100% - 22px) 100%,0 100%,0 22px);
+  background:linear-gradient(168deg,#16382f 0%,#0c211d 45%,#0a1b18 100%);
+  padding:34px 38px;text-align:center;max-height:calc(100vh - 60px);max-height:calc(100dvh - 60px);overflow:auto}
+.panel h1{font-family:'Alegreya SC',serif;font-weight:800;font-size:clamp(38px,7vw,62px);line-height:1;letter-spacing:.05em;
+  background:linear-gradient(180deg,#ffe9ad,var(--gold) 55%,#b57b16);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 3px 6px rgba(0,0,0,.6)) drop-shadow(0 0 30px rgba(240,181,61,.3))}
+.panel h2{font-family:'Alegreya SC',serif;font-weight:800;font-size:clamp(28px,5vw,42px);color:var(--gold2);
+  text-shadow:0 0 26px rgba(240,181,61,.35);margin-bottom:6px}
+.panel .sub{color:var(--muted);font-size:14px;letter-spacing:.14em;text-transform:uppercase;margin:8px 0 4px}
+.panel .tag{color:var(--ink);font-size:15px;margin:14px auto 20px;max-width:440px;line-height:1.55}
+.rule{height:1px;margin:18px auto;width:78%;background:linear-gradient(90deg,transparent,var(--gold-dim),transparent)}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}
+.card{padding:14px 12px;border-radius:12px;background:rgba(9,24,21,.75);border:1px solid rgba(240,181,61,.28);text-align:center}
+.card svg{width:26px;height:26px;color:var(--gold);margin-bottom:8px}
+.card b{display:block;font-size:14px;margin-bottom:5px;color:var(--gold2)}
+.card p{font-size:12px;color:var(--muted);line-height:1.55}
+.legend{display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin:6px 0 4px;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend svg{width:16px;height:16px}
+.legend .lb{color:#ff9a6a}.legend .ls{color:#8fe8ff}.legend .lr{color:var(--gold2)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;cursor:pointer;border:none;
+  font-family:'Rubik';font-weight:800;font-size:16px;letter-spacing:.04em;padding:15px 34px;margin:6px;
+  clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);
+  background:linear-gradient(180deg,#ffe9ad,var(--gold) 45%,#c98a1e);color:#241a05;
+  box-shadow:0 8px 26px rgba(240,181,61,.35);transition:transform .13s,filter .2s,box-shadow .2s}
+.btn svg{width:19px;height:19px}
+.btn:hover{filter:brightness(1.12);transform:translateY(-2px);box-shadow:0 12px 34px rgba(240,181,61,.5)}
+.btn:active{transform:scale(.96)}
+.btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.btn.ghost{background:rgba(12,30,26,.9);color:var(--gold2);box-shadow:inset 0 0 0 1.5px var(--gold-dim)}
+.btn.ghost:hover{box-shadow:inset 0 0 0 1.5px var(--gold2),0 8px 24px rgba(240,181,61,.2)}
+.btn-row{display:flex;justify-content:center;flex-wrap:wrap;margin-top:14px}
+.keys-hint{margin-top:18px;font-size:12px;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:18px 0}
+.stat{padding:13px;border-radius:12px;background:rgba(9,24,21,.75);border:1px solid rgba(240,181,61,.28)}
+.stat svg{width:19px;height:19px;color:var(--gold);margin-bottom:5px}
+.stat b{display:block;font-family:'Alegreya SC',serif;font-size:25px;color:var(--gold2);font-variant-numeric:tabular-nums}
+.stat span{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.bonus-lines{font-size:13px;color:var(--muted);line-height:1.9;margin-bottom:6px}
+.bonus-lines b{color:var(--emerald)}
+.total{font-family:'Alegreya SC',serif;font-weight:800;font-size:40px;color:var(--gold2);text-shadow:0 0 30px rgba(240,181,61,.4);margin:4px 0}
+.record{display:inline-block;padding:5px 14px;border-radius:20px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;
+  color:#241a05;background:linear-gradient(90deg,var(--gold2),var(--amber));box-shadow:0 0 24px rgba(255,179,0,.55);
+  animation:recPulse 1.2s ease-in-out infinite;margin:8px 0}
+@keyframes recPulse{50%{transform:scale(1.07)}}
+.skull-big{width:76px;height:76px;color:var(--red);filter:drop-shadow(0 0 26px rgba(255,71,87,.75));margin-bottom:8px;animation:skullThrob 1.1s ease-in-out infinite}
+.sound-row{margin-top:16px;font-size:12px;color:var(--muted)}
+.sound-row button{background:none;border:none;color:var(--gold2);cursor:pointer;font:inherit;font-weight:700;text-decoration:underline dotted}
+#screenOver .panel{background:linear-gradient(160deg,#ff8a8a,#7a2430 30%,#ff4757 55%,#4a1218 80%,#ff8a8a)}
+#screenOver h2{color:#ff9aa4;text-shadow:0 0 26px rgba(255,71,87,.5)}
+
+/* Загрузка / фатальная ошибка */
+#boot,#fatal{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
+  background:radial-gradient(ellipse at 50% 40%,#0e2422,#050d0c);transition:opacity .6s}
+#boot.done{opacity:0;pointer-events:none}
+#fatal{z-index:30}
+.boot-logo{font-family:'Alegreya SC',serif;font-weight:800;font-size:52px;
+  background:linear-gradient(180deg,#ffe9ad,var(--gold) 55%,#b57b16);-webkit-background-clip:text;background-clip:text;color:transparent}
+.spinner{width:46px;height:46px;border-radius:50%;border:3px solid rgba(240,181,61,.2);border-top-color:var(--gold2);animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#boot p,#fatal p{color:var(--muted);font-size:14px;letter-spacing:.1em;max-width:420px;text-align:center;line-height:1.7;padding:0 20px}
+
+/* ============================================================
+   АДАПТИВ
+   ============================================================ */
+@media (max-width:900px){
+  #logo{font-size:24px}
+  #scoreVal{font-size:27px}
+  .hud-left{min-width:150px}
+  #shooterPanel .hint{display:none}
+}
+@media (max-width:640px){
+  #hudTop{padding:10px 10px;gap:8px}
+  .hud-center{order:3;flex-basis:100%;min-width:0}
+  #scoreBox{padding:5px 18px 6px}
+  #scoreVal{font-size:23px}
+  #bestVal{display:none}
+  .chip{font-size:11px;padding:5px 9px}
+  .chip .bar{width:44px}
+  .icon-btn{width:42px;height:42px}
+  #hudBottom{padding:10px;justify-content:center}
+  #statusChips{position:absolute;right:10px;bottom:86px}
+  .slot.current{width:48px;height:48px}
+  .slot.next{width:36px;height:36px}
+  .panel-in{padding:24px 18px}
+  .cards{grid-template-columns:1fr}
+  .card{display:flex;align-items:center;text-align:left;gap:12px;padding:10px 12px}
+  .card svg{margin:0;flex:none}
+  #announce{top:22%}
+}
 </style>
+</head>
+<body>
+<!-- SVG-глифы храма -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-skull" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 2a8 8 0 0 0-8 8c0 3 1.5 5 3.5 6.2V19a2 2 0 0 0 2 2h5a2 2 0 0 0 2-2v-2.8C18.5 15 20 13 20 10a8 8 0 0 0-8-8z"/>
+      <circle cx="9" cy="10.5" r="1.6" fill="currentColor" stroke="none"/><circle cx="15" cy="10.5" r="1.6" fill="currentColor" stroke="none"/>
+      <path d="M10 19v2M12 19v2M14 19v2"/>
+    </symbol>
+    <symbol id="i-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>
+    </symbol>
+    <symbol id="i-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4.5" height="16" rx="1.5"/><rect x="13.5" y="4" width="4.5" height="16" rx="1.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.8v14.4a1 1 0 0 0 1.5.87l12-7.2a1 1 0 0 0 0-1.74l-12-7.2A1 1 0 0 0 7 4.8z"/></symbol>
+    <symbol id="i-restart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 3.5v5h5"/>
+    </symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M6 8h13l-3.2-3.2M18 16H5l3.2 3.2"/>
+    </symbol>
+    <symbol id="i-target" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2.4" fill="currentColor" stroke="none"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/>
+    </symbol>
+    <symbol id="i-burst" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M19.1 4.9l-2.8 2.8M7.7 16.3l-2.8 2.8"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-bomb" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="10.5" cy="14" r="6.5"/><path d="M14.5 9.5l2.5-2.5M17 7c1-1.6 3-1.6 4 0M19.5 3.5v1.6M22 5.5h-1.4"/>
+    </symbol>
+    <symbol id="i-snow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M12 2v20M3.3 7l17.4 10M20.7 7L3.3 17M12 2l-2 2.4M12 2l2 2.4M12 22l-2-2.4M12 22l2-2.4"/>
+    </symbol>
+    <symbol id="i-reverse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>
+    </symbol>
+    <symbol id="i-trophy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M8 21h8M12 17v4M7 4h10v6a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 5M17 6h3a3 3 0 0 1-3 5"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24" fill="currentColor"><path d="M13 2L4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></symbol>
+    <symbol id="i-map" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></symbol>
+    <symbol id="i-ball" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><circle cx="9.5" cy="9.5" r="2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-coins" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="9" r="6"/><path d="M15.5 6.6a6 6 0 1 1-8.9 8.9"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <canvas id="scene"></canvas>
+  <div id="vignette"></div>
+  <div id="dangerVeil"></div>
+  <div id="grain"></div>
+  <div id="labels"></div>
+
+  <header id="hudTop">
+    <div class="hud-left">
+      <div id="logo">ZUMA<small>Храм Теней</small></div>
+      <div class="chip"><svg><use href="#i-map"/></svg><span id="levelChip">Ур. 1 · Спираль Кетцаля</span></div>
+      <div class="chip"><svg><use href="#i-ball"/></svg><span id="ballsChip">Шары: 0</span><span class="bar"><i id="ballsBar"></i></span></div>
+    </div>
+    <div class="hud-center">
+      <div id="scoreBox"><label>Счёт</label><div id="scoreVal">0</div><div id="bestVal">Рекорд: 0</div></div>
+      <div id="dangerWrap"><label>Опасность</label><div id="dangerBar"><div id="dangerFill"></div></div><svg><use href="#i-skull"/></svg></div>
+    </div>
+    <div class="hud-right">
+      <button class="icon-btn" id="btnSound" type="button" title="Звук (M)" aria-label="Звук"><svg><use id="soundUse" href="#i-sound-on"/></svg></button>
+      <button class="icon-btn" id="btnPause" type="button" title="Пауза (P)" aria-label="Пауза"><svg><use id="pauseUse" href="#i-pause"/></svg></button>
+      <button class="icon-btn" id="btnRestart" type="button" title="Заново (R)" aria-label="Заново"><svg><use href="#i-restart"/></svg></button>
+    </div>
+  </header>
+
+  <div id="announce"></div>
+
+  <footer id="hudBottom">
+    <div id="shooterPanel">
+      <div class="slot-wrap"><div class="slot current" id="slotCur"></div><em>текущий</em></div>
+      <button id="btnSwap" type="button" title="Сменить шар (ПКМ / Пробел)" aria-label="Сменить шар"><svg><use href="#i-swap"/></svg></button>
+      <div class="slot-wrap"><div class="slot next" id="slotNext"></div><em>следующий</em></div>
+      <div class="hint"><kbd>ПКМ</kbd> / <kbd>Пробел</kbd> — смена шара</div>
+    </div>
+    <div id="statusChips"></div>
+  </footer>
+
+  <!-- СТАРТ -->
+  <div class="screen" id="screenStart" role="dialog" aria-label="Начало игры">
+    <div class="panel"><div class="panel-in">
+      <h1>ZUMA</h1>
+      <div class="sub">Храм Теней · аркадный шутер шаров</div>
+      <p class="tag">Древний череп голоден. Цепочка проклятых шаров ползёт по каменному жёлобу к его пасти — не дай ей добраться!</p>
+      <div class="cards">
+        <div class="card"><svg><use href="#i-target"/></svg><div><b>Стреляй</b><p>Целься мышью, <kbd>ЛКМ</kbd> / тап — выстрел. Шар встанет в цепочку.</p></div></div>
+        <div class="card"><svg><use href="#i-swap"/></svg><div><b>Меняй шар</b><p><kbd>ПКМ</kbd> / <kbd>Пробел</kbd> или кнопка ⇄ меняет текущий и следующий.</p></div></div>
+        <div class="card"><svg><use href="#i-burst"/></svg><div><b>Собирай 3+</b><p>Три и более одного цвета взрываются. Смыкание цепочки даёт комбо ×2, ×3…</p></div></div>
+      </div>
+      <div class="legend">
+        <span class="lb"><svg><use href="#i-bomb"/></svg>бомба — взрыв вокруг</span>
+        <span class="ls"><svg><use href="#i-snow"/></svg>замедление</span>
+        <span class="lr"><svg><use href="#i-reverse"/></svg>обратный ход</span>
+      </div>
+      <div class="rule"></div>
+      <div id="startBest" style="color:var(--muted);font-size:13px;margin-bottom:10px">Рекорд: 0</div>
+      <button class="btn" id="btnStart" type="button"><svg><use href="#i-play"/></svg>Войти в храм</button>
+      <div class="keys-hint"><kbd>P</kbd> пауза · <kbd>R</kbd> заново · <kbd>M</kbd> звук</div>
+      <div class="sound-row">Звук: <button id="btnSoundStart" type="button">включён</button></div>
+    </div></div>
+  </div>
+
+  <!-- ПАУЗА -->
+  <div class="screen" id="screenPause" hidden role="dialog" aria-label="Пауза">
+    <div class="panel"><div class="panel-in">
+      <h2>Пауза</h2>
+      <div class="sub">храм замер в ожидании</div>
+      <div class="rule"></div>
+      <div class="btn-row">
+        <button class="btn" id="btnResume" type="button"><svg><use href="#i-play"/></svg>Продолжить</button>
+        <button class="btn ghost" id="btnRestartPause" type="button"><svg><use href="#i-restart"/></svg>Заново</button>
+      </div>
+      <div class="keys-hint"><kbd>ЛКМ</kbd> выстрел · <kbd>ПКМ</kbd>/<kbd>Пробел</kbd> смена · <kbd>P</kbd> пауза</div>
+      <div class="sound-row">Звук: <button id="btnSoundPause" type="button">включён</button></div>
+    </div></div>
+  </div>
+
+  <!-- ПОРАЖЕНИЕ -->
+  <div class="screen" id="screenOver" hidden role="dialog" aria-label="Поражение">
+    <div class="panel"><div class="panel-in">
+      <svg class="skull-big"><use href="#i-skull"/></svg>
+      <h2>Храм поглощён…</h2>
+      <div class="sub">шары добрались до черепа</div>
+      <div id="overRecord"></div>
+      <div class="stats">
+        <div class="stat"><svg><use href="#i-coins"/></svg><b id="overScore">0</b><span>счёт</span></div>
+        <div class="stat"><svg><use href="#i-map"/></svg><b id="overLevel">1</b><span>уровень</span></div>
+      </div>
+      <div id="overBest" style="color:var(--muted);font-size:13px">Рекорд: 0</div>
+      <div class="btn-row"><button class="btn" id="btnRetry" type="button"><svg><use href="#i-restart"/></svg>Попробовать снова</button></div>
+    </div></div>
+  </div>
+
+  <!-- ПОБЕДА -->
+  <div class="screen" id="screenClear" hidden role="dialog" aria-label="Уровень пройден">
+    <div class="panel"><div class="panel-in">
+      <svg style="width:60px;height:60px;color:var(--gold);filter:drop-shadow(0 0 22px rgba(240,181,61,.6))"><use href="#i-trophy"/></svg>
+      <h2>Уровень пройден!</h2>
+      <div class="sub" id="clearName">Спираль Кетцаля</div>
+      <div class="stats">
+        <div class="stat"><svg><use href="#i-target"/></svg><b id="stAcc">0%</b><span>точность</span></div>
+        <div class="stat"><svg><use href="#i-zap"/></svg><b id="stCombo">×1</b><span>макс. комбо</span></div>
+        <div class="stat"><svg><use href="#i-clock"/></svg><b id="stTime">0:00</b><span>время</span></div>
+        <div class="stat"><svg><use href="#i-coins"/></svg><b id="stScore">0</b><span>очки уровня</span></div>
+      </div>
+      <div class="bonus-lines" id="clearBonus"></div>
+      <div class="total" id="clearTotal">0</div>
+      <div id="clearRecord"></div>
+      <div class="btn-row">
+        <button class="btn" id="btnNext" type="button"><svg><use href="#i-play"/></svg>Следующий уровень</button>
+        <button class="btn ghost" id="btnRestartClear" type="button"><svg><use href="#i-restart"/></svg>Заново</button>
+      </div>
+    </div></div>
+  </div>
+
+  <div id="boot"><div class="boot-logo">ZUMA</div><div class="spinner"></div><p>Пробуждаем храм…</p></div>
+  <div id="fatal" hidden><div class="boot-logo" style="font-size:36px">Храм недоступен</div>
+    <p id="fatalMsg">Не удалось загрузить Three.js или WebGL недоступен. Проверьте соединение и обновите страницу.</p>
+    <button class="btn" type="button" onclick="location.reload()">Перезагрузить</button></div>
+</div>
+<noscript><div style="position:fixed;inset:0;background:#071312;color:#f2e9d4;display:flex;align-items:center;justify-content:center;font-family:sans-serif">Для игры нужен JavaScript.</div></noscript>
+
+<!-- Сторож загрузки: если CDN не ответил — показываем понятную ошибку -->
+<script>
+window.__zumaBoot=false;
+setTimeout(function(){
+  if(!window.__zumaBoot){
+    var b=document.getElementById('boot'); if(b) b.classList.add('done');
+    var f=document.getElementById('fatal'); if(f) f.hidden=false;
+  }
+},12000);
+</script>
+
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
   }
 }
 </script>
-</head>
-<body>
-  <div id="ui">
-    <div class="hud">
-      <div>Счёт: <span id="score">0</span></div>
-      <div>Уровень: <span id="level">1</span></div>
-      <div>Осталось: <span id="left">0</span></div>
-      <div>Рекорд: <span id="best">0</span></div>
-    </div>
-    <div class="controls">
-      <button id="btnPause">⏸ Пауза</button>
-      <button id="btnRestart">⟳ Рестарт</button>
-    </div>
-  </div>
-
-  <div id="overlay" class="hidden">
-    <div class="overlay-box">
-      <h1 id="overlayTitle">Игра</h1>
-      <p id="overlayText"></p>
-      <button id="btnPlay">Играть</button>
-    </div>
-  </div>
-
-  <div id="hint">ЛКМ — выстрел · ПКМ — сменить шар · Пробел — пауза</div>
 
 <script type="module">
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 /* ============================================================
-   КОНСТАНТЫ
-============================================================ */
-const BALL_RADIUS = 0.45;
-const COLORS = [0xff4757, 0x2ed573, 0x1e90ff, 0xffd32a, 0xa55eea, 0xff9f43];
-const SEGMENT_SPACING = BALL_RADIUS * 2.02;
-const BASE_SPEED = 0.014;
-const SHOOT_SPEED = 32;
-const MATCH_MIN = 3;
-
-/* ============================================================
-   BALL
-============================================================ */
-class Ball {
-  constructor(color, scene, geoCache) {
-    this.color = color;
-    this.alive = true;
-    this.t = 0;
-    this.mesh = new THREE.Mesh(geoCache.geo, geoCache.mats[color]);
-    this.mesh.castShadow = true;
-    scene.add(this.mesh);
-  }
-  setPositionByCurve(curve, t) {
-    this.t = t;
-    const p = curve.getPointAt(THREE.MathUtils.clamp(t, 0, 1));
-    this.mesh.position.copy(p);
-  }
-  explode() {
-    this.alive = false;
-    this.mesh.userData.exploding = true;
-    this.mesh.userData.explodeTime = 0;
-  }
-  dispose(scene) { scene.remove(this.mesh); }
-}
-
-/* ============================================================
-   BONUS BALL
-============================================================ */
-class BonusBall extends Ball {
-  constructor(type, scene, geoCache) {
-    super(0xffe066, scene, geoCache);
-    this.bonusType = type;
-    this.mesh.material = new THREE.MeshPhysicalMaterial({
-      color: 0xffe066, emissive: 0xffaa00, emissiveIntensity: 0.8,
-      roughness: 0.15, metalness: 0.2, clearcoat: 1.0
-    });
-    const iconColor = type === 'slow' ? 0x4dd0ff : type === 'bomb' ? 0xff3b3b : 0x7dff7d;
-    const icon = new THREE.Mesh(
-      new THREE.SphereGeometry(BALL_RADIUS * 0.45, 16, 12),
-      new THREE.MeshStandardMaterial({ color: iconColor, emissive: iconColor, emissiveIntensity: 1 })
-    );
-    icon.position.z = BALL_RADIUS * 0.7;
-    this.mesh.add(icon);
-  }
-}
-
-/* ============================================================
-   CHAIN
-============================================================ */
-class Chain {
-  constructor(scene, curve, geoCache) {
-    this.scene = scene;
-    this.curve = curve;
-    this.geoCache = geoCache;
-    this.balls = [];
-    this.headT = 0;
-    this.speed = BASE_SPEED;
-    this.activeColors = COLORS;
-    this.onBonusTriggered = null;
-  }
-
-  spawn(count) {
-    this.balls.forEach(b => b.dispose(this.scene));
-    this.balls = [];
-    const palette = this.activeColors || COLORS;
-    for (let i = 0; i < count; i++) {
-      const color = palette[Math.floor(Math.random() * palette.length)];
-      const ball = new Ball(color, this.scene, this.geoCache);
-      const t = i * SEGMENT_SPACING / this.curve.getLength();
-      ball.setPositionByCurve(this.curve, t);
-      this.balls.push(ball);
-    }
-    this.headT = 0;
-
-    // Бонусный шар
-    if (this.balls.length > 8) {
-      const idx = 3 + Math.floor(Math.random() * (this.balls.length - 6));
-      const types = ['slow', 'bomb', 'back'];
-      const type = types[Math.floor(Math.random() * types.length)];
-      const old = this.balls[idx];
-      old.dispose(this.scene);
-      const bonus = new BonusBall(type, this.scene, this.geoCache);
-      bonus.setPositionByCurve(this.curve, old.t);
-      this.balls[idx] = bonus;
-    }
-  }
-
-  get length() { return this.balls.length; }
-
-  checkGameOver() {
-    if (this.balls.length === 0) return false;
-    return this.balls[this.balls.length - 1].t >= 0.985;
-  }
-
-  update(dt) {
-    if (this.balls.length === 0) return;
-    const dtT = (this.speed * dt) / this.curve.getLength();
-    this.headT = Math.min(1, this.headT + dtT);
-
-    const segT = SEGMENT_SPACING / this.curve.getLength();
-    let prevT = this.headT;
-
-    for (let i = 0; i < this.balls.length; i++) {
-      const ball = this.balls[i];
-      const desiredT = i === 0 ? this.headT : prevT + segT;
-      const k = 12;
-      ball.t += (desiredT - ball.t) * Math.min(1, k * dt);
-      if (ball.t < desiredT - segT) ball.t = desiredT - segT;
-      ball.setPositionByCurve(this.curve, ball.t);
-      prevT = ball.t;
-    }
-  }
-
-  findNearest(point) {
-    let best = { index: -1, dist: Infinity };
-    for (let i = 0; i < this.balls.length; i++) {
-      const d = this.balls[i].mesh.position.distanceTo(point);
-      if (d < best.dist) best = { index: i, dist: d };
-    }
-    return best;
-  }
-
-  insertBall(ball, index) {
-    const segT = SEGMENT_SPACING / this.curve.getLength();
-    let newT;
-    if (index <= 0) {
-      newT = Math.max(0, this.balls[0] ? this.balls[0].t - segT : 0);
-    } else if (index >= this.balls.length) {
-      newT = Math.min(1, this.balls[this.balls.length - 1].t + segT);
-    } else {
-      newT = (this.balls[index - 1].t + this.balls[index].t) / 2;
-    }
-    ball.setPositionByCurve(this.curve, newT);
-    ball.t = newT;
-    this.balls.splice(index, 0, ball);
-    return index;
-  }
-
-  tryExplode(centerIndex) {
-    if (centerIndex < 0 || centerIndex >= this.balls.length) return [];
-    const color = this.balls[centerIndex].color;
-    let left = centerIndex, right = centerIndex;
-    while (left - 1 >= 0 && this.balls[left - 1].color === color) left--;
-    while (right + 1 < this.balls.length && this.balls[right + 1].color === color) right++;
-
-    if (right - left + 1 < MATCH_MIN) return [];
-
-    const exploded = [];
-    for (let i = right; i >= left; i--) {
-      const b = this.balls[i];
-      b.explode();
-      exploded.push(b);
-      if (b.bonusType && this.onBonusTriggered) {
-        this.onBonusTriggered(b.bonusType);
-      }
-      this.balls.splice(i, 1);
-    }
-    return exploded;
-  }
-
-  static scoreFor(count) {
-    if (count < 3) return 0;
-    return count * 10 + (count - 3) * 15;
-  }
-
-  isCleared() { return this.balls.length === 0; }
-}
-
-/* ============================================================
-   SHOOTER
-============================================================ */
-class Shooter {
-  constructor(scene, geoCache, chain, curve) {
-    this.scene = scene;
-    this.geoCache = geoCache;
-    this.chain = chain;
-    this.curve = curve;
-
-    this.group = new THREE.Group();
-    const base = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.75, 0.9, 0.5, 24),
-      new THREE.MeshPhysicalMaterial({ color: 0x555566, metalness: 0.7, roughness: 0.3, clearcoat: 0.6 })
-    );
-    base.position.y = -0.25;
-    base.castShadow = true;
-
-    this.barrel = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.22, 0.28, 1.6, 16),
-      new THREE.MeshPhysicalMaterial({ color: 0xbbbbcc, metalness: 0.8, roughness: 0.25, clearcoat: 0.8 })
-    );
-    this.barrel.position.y = 0.55;
-    this.barrel.castShadow = true;
-
-    this.group.add(base, this.barrel);
-    this.group.position.set(0, -6, 1);
-    scene.add(this.group);
-
-    this.currentColor = this.pickColor();
-    this.nextColor = this.pickColor();
-    this.currentBall = this.makeBallMesh(this.currentColor);
-    this.currentBall.position.copy(this.group.position);
-    this.currentBall.position.y += 0.55;
-    scene.add(this.currentBall);
-
-    this.nextBall = this.makeBallMesh(this.nextColor);
-    this.nextBall.position.copy(this.group.position);
-    this.nextBall.position.x += 1.6;
-    this.nextBall.position.y += 0.55;
-    this.nextBall.scale.setScalar(0.8);
-    scene.add(this.nextBall);
-
-    this.flyingBalls = [];
-    this.aimAngle = 0;
-
-    // Линия прицела
-    this.aimLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineDashedMaterial({ color: 0xffffff, dashSize: 0.3, gapSize: 0.2, opacity: 0.25, transparent: true })
-    );
-    scene.add(this.aimLine);
-  }
-
-  pickColor() { return COLORS[Math.floor(Math.random() * COLORS.length)]; }
-  makeBallMesh(color) { return new THREE.Mesh(this.geoCache.geo, this.geoCache.mats[color]); }
-
-  aimAt(targetPoint, dt) {
-    const dx = targetPoint.x - this.group.position.x;
-    const dy = targetPoint.y - this.group.position.y;
-    const targetAngle = Math.atan2(dy, dx);
-    let diff = targetAngle - this.aimAngle;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    this.aimAngle += diff * Math.min(1, dt * 12);
-    this.barrel.rotation.z = this.aimAngle - Math.PI / 2;
-
-    const offset = 0.9;
-    this.currentBall.position.set(
-      this.group.position.x + Math.cos(this.aimAngle) * offset,
-      this.group.position.y + Math.sin(this.aimAngle) * offset + 0.55,
-      this.group.position.z
-    );
-
-    const len = 8;
-    const pos = this.aimLine.geometry.attributes.position;
-    pos.setXYZ(0,
-      this.group.position.x + Math.cos(this.aimAngle) * 1.2,
-      this.group.position.y + Math.sin(this.aimAngle) * 1.2 + 0.55, 0.1);
-    pos.setXYZ(1,
-      this.group.position.x + Math.cos(this.aimAngle) * (1.2 + len),
-      this.group.position.y + Math.sin(this.aimAngle) * (1.2 + len) + 0.55, 0.1);
-    pos.needsUpdate = true;
-    this.aimLine.geometry.computeBoundingSphere();
-  }
-
-  fire(targetPoint) {
-    if (this.flyingBalls.length > 0) {
-      const last = this.flyingBalls[this.flyingBalls.length - 1];
-      if (!last.done) return false;
-    }
-    const startPos = this.currentBall.position.clone();
-    const dir = targetPoint.clone().sub(startPos).normalize();
-
-    const mesh = this.makeBallMesh(this.currentColor);
-    mesh.position.copy(startPos);
-    this.scene.add(mesh);
-
-    this.flyingBalls.push({ mesh, dir, color: this.currentColor, done: false, life: 0 });
-
-    this.currentColor = this.nextColor;
-    this.nextColor = this.pickColor();
-    this.currentBall.material = this.geoCache.mats[this.currentColor];
-    this.nextBall.material = this.geoCache.mats[this.nextColor];
-    return true;
-  }
-
-  swap() {
-    [this.currentColor, this.nextColor] = [this.nextColor, this.currentColor];
-    this.currentBall.material = this.geoCache.mats[this.currentColor];
-    this.nextBall.material = this.geoCache.mats[this.nextColor];
-  }
-
-  update(dt) {
-    for (let i = this.flyingBalls.length - 1; i >= 0; i--) {
-      const fb = this.flyingBalls[i];
-      if (fb.done) {
-        fb.life += dt;
-        if (fb.life > 0.3) {
-          this.scene.remove(fb.mesh);
-          this.flyingBalls.splice(i, 1);
-        }
-        continue;
-      }
-      fb.mesh.position.addScaledVector(fb.dir, SHOOT_SPEED * dt);
-
-      const nearest = this.chain.findNearest(fb.mesh.position);
-      if (nearest.index !== -1 && nearest.dist < BALL_RADIUS * 1.8) {
-        this.handleHit(fb, nearest);
-      }
-
-      const p = fb.mesh.position;
-      if (p.y > 20 || p.y < -20 || p.x > 25 || p.x < -25) {
-        fb.done = true;
-        fb.life = 0;
-      }
-    }
-  }
-
-  handleHit(fb, nearest) {
-    const hitBall = this.chain.balls[nearest.index];
-    const flyT = this.projectPointToCurve(fb.mesh.position);
-    const insertBefore = flyT < hitBall.t;
-    const insertIndex = nearest.index + (insertBefore ? 0 : 1);
-
-    const newBall = new Ball(fb.color, this.scene, this.geoCache);
-    this.chain.insertBall(newBall, insertIndex);
-
-    this.scene.remove(fb.mesh);
-    fb.done = true;
-    fb.life = 0;
-
-    this.resolveMatches(insertIndex);
-  }
-
-  projectPointToCurve(point) {
-    let bestT = 0, bestD = Infinity;
-    const steps = 200;
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const d = this.curve.getPointAt(t).distanceToSquared(point);
-      if (d < bestD) { bestD = d; bestT = t; }
-    }
-    return bestT;
-  }
-
-  resolveMatches(startIndex) {
-    let idx = startIndex;
-    let guard = 0;
-    while (guard++ < 20) {
-      const exploded = this.chain.tryExplode(idx);
-      if (exploded.length === 0) break;
-      Game.instance.onBallsExploded(exploded.length);
-      if (this.chain.balls.length === 0) break;
-
-      idx = Math.min(startIndex, this.chain.balls.length - 1);
-      if (idx < 0) break;
-      const color = this.chain.balls[idx]?.color;
-      let l = idx, r = idx;
-      while (l - 1 >= 0 && this.chain.balls[l - 1].color === color) l--;
-      while (r + 1 < this.chain.balls.length && this.chain.balls[r + 1].color === color) r++;
-      if (r - l + 1 < MATCH_MIN) break;
-      idx = l;
-    }
-  }
-}
-
-/* ============================================================
-   GAME
-============================================================ */
-class Game {
-  static instance = null;
-
-  constructor() {
-    Game.instance = this;
-
-    this.renderer = new THREE.WebGLRenderer({ antialias: true });
-    this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    document.body.appendChild(this.renderer.domElement);
-
-    this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0d1017);
-    this.scene.fog = new THREE.Fog(0x0d1017, 40, 80);
-
-    this.camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 200);
-    this.camera.position.set(0, -2, 22);
-    this.camera.lookAt(0, 0, 0);
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-
-    this.scene.add(new THREE.AmbientLight(0xffffff, 0.6));
-    const dir = new THREE.DirectionalLight(0xffffff, 1.2);
-    dir.position.set(6, 10, 8);
-    dir.castShadow = true;
-    dir.shadow.mapSize.set(1024, 1024);
-    dir.shadow.camera.left = -20;
-    dir.shadow.camera.right = 20;
-    dir.shadow.camera.top = 20;
-    dir.shadow.camera.bottom = -20;
-    this.scene.add(dir);
-    const fill = new THREE.PointLight(0xffaa66, 0.5, 60);
-    fill.position.set(-8, -4, 8);
-    this.scene.add(fill);
-
-    this.geoCache = { geo: new THREE.SphereGeometry(BALL_RADIUS, 32, 24), mats: {} };
-    COLORS.forEach(c => {
-      this.geoCache.mats[c] = new THREE.MeshPhysicalMaterial({
-        color: c, roughness: 0.25, metalness: 0.05,
-        clearcoat: 1.0, clearcoatRoughness: 0.08, envMapIntensity: 1.0
-      });
-    });
-
-    this.curve = this.buildPath();
-    this.buildRoadMesh();
-    this.buildSkull();
-
-    this.chain = new Chain(this.scene, this.curve, this.geoCache);
-    this.chain.onBonusTriggered = (type) => this.applyBonus(type);
-    this.shooter = new Shooter(this.scene, this.geoCache, this.chain, this.curve);
-
-    this.score = 0;
-    this.level = 1;
-    this.paused = false;
-    this.gameOver = false;
-    this.won = false;
-    this.ballsInLevel = 0;
-    this.ballsDestroyed = 0;
-
-    this.comboCount = 0;
-    this.comboTimer = 0;
-    this.comboWindow = 1.2;
-    this.bestScore = parseInt(localStorage.getItem('zuma_best') || '0');
-
-    this.raycaster = new THREE.Raycaster();
-    this.mouseNDC = new THREE.Vector2();
-    this.mouseWorld = new THREE.Vector3(0, 0, 0);
-
-    this.particles = [];
-    this.particleGeo = new THREE.SphereGeometry(0.08, 6, 6);
-    this.audioCtx = null;
-
-    this.bindEvents();
-    this.startLevel(1);
-
-    this.clock = new THREE.Clock();
-    this.animate();
-    this.updateHUD();
-  }
-
-  buildPath() {
-    const pts = [
-      new THREE.Vector3(-14,  9, 0),
-      new THREE.Vector3( -6, 10, 0),
-      new THREE.Vector3(  6,  9, 0),
-      new THREE.Vector3( 12,  4, 0),
-      new THREE.Vector3( 10, -2, 0),
-      new THREE.Vector3(  2, -4, 0),
-      new THREE.Vector3( -6, -1, 0),
-      new THREE.Vector3( -8, -7, 0),
-      new THREE.Vector3( -2, -9, 0),
-      new THREE.Vector3(  4, -8, 0),
-      new THREE.Vector3(  0,  0, 0)
-    ];
-    return new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.5);
-  }
-
-  buildRoadMesh() {
-    const tubeGeo = new THREE.TubeGeometry(this.curve, 400, BALL_RADIUS * 1.15, 24, false);
-    const tubeMat = new THREE.MeshPhysicalMaterial({
-      color: 0x1c2030, roughness: 0.6, metalness: 0.3,
-      clearcoat: 0.4, side: THREE.BackSide
-    });
-    const tube = new THREE.Mesh(tubeGeo, tubeMat);
-    tube.receiveShadow = true;
-    this.scene.add(tube);
-  }
-
-  buildSkull() {
-    const skullGroup = new THREE.Group();
-    const mat = new THREE.MeshPhysicalMaterial({
-      color: 0xf0f0f0, roughness: 0.35, clearcoat: 0.6,
-      emissive: 0x223344, emissiveIntensity: 0.3
-    });
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 24), mat);
-    skull.scale.set(1, 1.1, 1);
-    skull.castShadow = true;
-    skullGroup.add(skull);
-
-    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x111111, emissive: 0xff2222, emissiveIntensity: 0.8 });
-    const eyeGeo = new THREE.SphereGeometry(0.22, 12, 12);
-    [-0.38, 0.38].forEach(x => {
-      const eye = new THREE.Mesh(eyeGeo, eyeMat);
-      eye.position.set(x, 0.15, 0.9);
-      skullGroup.add(eye);
-    });
-
-    const endPos = this.curve.getPointAt(1.0);
-    skullGroup.position.copy(endPos);
-    skullGroup.position.z -= 1.0;
-    this.scene.add(skullGroup);
-    this.skullGroup = skullGroup;
-    this.skullBaseX = skullGroup.position.x;
-  }
-
-  startLevel(level) {
-    this.level = level;
-    this.chain.speed = BASE_SPEED * (1 + (level - 1) * 0.18);
-    const colorCount = Math.min(COLORS.length, 3 + Math.ceil(level / 2));
-    this.chain.activeColors = COLORS.slice(0, colorCount);
-    const count = Math.min(60, 18 + level * 5);
-    this.chain.spawn(count);
-    this.ballsInLevel = count;
-    this.ballsDestroyed = 0;
-    this.comboCount = 0;
-    this.gameOver = false;
-    this.won = false;
-    this.updateHUD();
-  }
-
-  onBallsExploded(count) {
-    const base = Chain.scoreFor(count);
-    const multiplier = 1 + this.comboCount * 0.5;
-    const gained = Math.floor(base * multiplier);
-    this.score += gained;
-    this.ballsDestroyed += count;
-    this.comboCount++;
-    this.comboTimer = this.comboWindow;
-    if (this.comboCount >= 2) this.showComboPopup(this.comboCount, gained);
-    this.spawnParticlesAtCenter();
-    this.playExplosionSound();
-    this.updateHUD();
-  }
-
-  showComboPopup(combo, points) {
-    const el = document.createElement('div');
-    el.textContent = `x${combo} COMBO! +${points}`;
-    el.style.cssText = `
-      position: fixed; left: 50%; top: 25%; transform: translate(-50%, 0);
-      font-size: 34px; font-weight: 900; color: #ffd966;
-      text-shadow: 0 0 18px #ffaa00, 0 3px 6px #000;
-      pointer-events: none; z-index: 100;
-      animation: comboAnim 1s ease-out forwards;`;
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 1000);
-  }
-
-  applyBonus(type) {
-    switch (type) {
-      case 'slow':
-        this.chain.speed = BASE_SPEED * 0.3;
-        clearTimeout(this._slowTimer);
-        this._slowTimer = setTimeout(() => {
-          this.chain.speed = BASE_SPEED * (1 + (this.level - 1) * 0.18);
-        }, 5000);
-        this.flashScreen(0x4dd0ff);
-        break;
-      case 'bomb': {
-        const center = this.chain.balls.length > 0
-          ? this.chain.balls[Math.floor(this.chain.balls.length / 2)].mesh.position
-          : new THREE.Vector3();
-        this.explodeArea(center, 3.5);
-        this.flashScreen(0xff3b3b);
-        break;
-      }
-      case 'back':
-        this.chain.headT = Math.max(0, this.chain.headT - 0.08);
-        this.flashScreen(0x7dff7d);
-        break;
-    }
-    this.playTone(880, 0.3, 'triangle', 0.12);
-  }
-
-  explodeArea(center, radius) {
-    let killed = 0;
-    for (let i = this.chain.balls.length - 1; i >= 0; i--) {
-      const b = this.chain.balls[i];
-      if (b.mesh.position.distanceTo(center) <= radius) {
-        b.explode();
-        this.chain.balls.splice(i, 1);
-        killed++;
-      }
-    }
-    if (killed > 0) this.onBallsExploded(killed);
-  }
-
-  flashScreen(color) {
-    const flash = document.createElement('div');
-    flash.style.cssText = `position:fixed;inset:0;background:#${color.toString(16).padStart(6,'0')};
-      opacity:.35;pointer-events:none;z-index:50;transition:opacity .4s;`;
-    document.body.appendChild(flash);
-    requestAnimationFrame(() => { flash.style.opacity = '0'; });
-    setTimeout(() => flash.remove(), 450);
-  }
-
-  spawnParticlesAtCenter() {
-    for (let i = 0; i < 12; i++) {
-      const mesh = new THREE.Mesh(this.particleGeo, new THREE.MeshBasicMaterial({
-        color: 0xffdd66, transparent: true
-      }));
-      mesh.position.set(
-        (Math.random() - 0.5) * 4,
-        (Math.random() - 0.5) * 4,
-        (Math.random() - 0.5) * 2
-      );
-      const dir = new THREE.Vector3(
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2
-      ).normalize();
-      this.scene.add(mesh);
-      this.particles.push({ mesh, vel: dir.multiplyScalar(6 + Math.random() * 6), life: 0, maxLife: 0.5 + Math.random() * 0.4 });
-    }
-  }
-
-  initAudio() {
-    if (!this.audioCtx) {
-      this.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-    }
-  }
-
-  playTone(freq, dur, type = 'sine', vol = 0.1) {
-    if (!this.audioCtx) return;
-    const o = this.audioCtx.createOscillator();
-    const g = this.audioCtx.createGain();
-    o.type = type;
-    o.frequency.value = freq;
-    g.gain.setValueAtTime(vol, this.audioCtx.currentTime);
-    g.gain.exponentialRampToValueAtTime(0.001, this.audioCtx.currentTime + dur);
-    o.connect(g).connect(this.audioCtx.destination);
-    o.start();
-    o.stop(this.audioCtx.currentTime + dur);
-  }
-
-  playShootSound() { this.playTone(600, 0.08, 'square', 0.05); }
-  playExplosionSound() { this.playTone(220, 0.25, 'sawtooth', 0.08); }
-  playGameOverSound() { this.playTone(120, 0.6, 'sine', 0.15); }
-
-  bindEvents() {
-    window.addEventListener('resize', () => {
-      this.camera.aspect = innerWidth / innerHeight;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(innerWidth, innerHeight);
-    });
-
-    this.renderer.domElement.addEventListener('pointermove', e => {
-      this.mouseNDC.x = (e.clientX / innerWidth) * 2 - 1;
-      this.mouseNDC.y = -(e.clientY / innerHeight) * 2 + 1;
-      this.updateMouseWorld();
-    });
-
-    this.renderer.domElement.addEventListener('pointerdown', e => {
-      this.initAudio();
-      if (this.paused || this.gameOver || this.won) return;
-      this.updateMouseWorld();
-
-      if (e.button === 0) {
-        if (this.shooter.fire(this.mouseWorld)) this.playShootSound();
-      } else if (e.button === 2) {
-        this.shooter.swap();
-      }
-    });
-
-    this.renderer.domElement.addEventListener('contextmenu', e => e.preventDefault());
-
-    document.getElementById('btnPause').addEventListener('click', () => this.togglePause());
-    document.getElementById('btnRestart').addEventListener('click', () => this.restart());
-
-    window.addEventListener('keydown', e => {
-      if (e.code === 'Space') { e.preventDefault(); this.togglePause(); }
-    });
-  }
-
-  updateMouseWorld() {
-    this.raycaster.setFromCamera(this.mouseNDC, this.camera);
-    const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
-    this.raycaster.ray.intersectPlane(plane, this.mouseWorld);
-  }
-
-  togglePause() {
-    if (this.gameOver || this.won) return;
-    this.paused = !this.paused;
-    document.getElementById('btnPause').textContent = this.paused ? '▶ Продолжить' : '⏸ Пауза';
-  }
-
-  restart() {
-    this.chain.balls.forEach(b => b.dispose(this.scene));
-    this.chain.balls = [];
-    this.shooter.flyingBalls.forEach(fb => this.scene.remove(fb.mesh));
-    this.shooter.flyingBalls = [];
-    this.particles.forEach(p => this.scene.remove(p.mesh));
-    this.particles = [];
-
-    this.score = 0;
-    this.paused = false;
-    this.gameOver = false;
-    this.won = false;
-    document.getElementById('btnPause').textContent = '⏸ Пауза';
-    document.getElementById('overlay').classList.add('hidden');
-    this.startLevel(1);
-  }
-
-  updateHUD() {
-    document.getElementById('score').textContent = this.score;
-    document.getElementById('level').textContent = this.level;
-    document.getElementById('left').textContent = this.chain.balls.length;
-    document.getElementById('best').textContent = Math.max(this.score, this.bestScore);
-  }
-
-  showOverlay(title, text) {
-    document.getElementById('overlayTitle').textContent = title;
-    document.getElementById('overlayText').innerHTML = text;
-    document.getElementById('overlay').classList.remove('hidden');
-    document.getElementById('btnPlay').textContent = '▶ Играть снова';
-    document.getElementById('btnPlay').onclick = () => {
-      document.getElementById('overlay').classList.add('hidden');
-      this.restart();
-    };
-  }
-
-  saveBest() {
-    if (this.score > this.bestScore) {
-      this.bestScore = this.score;
-      localStorage.setItem('zuma_best', String(this.bestScore));
-    }
-  }
-
-animate() {
-  if (Game.instance !== this || !this.scene || !this.renderer) return;
-  this._rafId = requestAnimationFrame(() => this.animate());
-  const dt = Math.min(0.05, this.clock.getDelta());
-  if (!this.paused && !this.gameOver && !this.won) {
-    this.update(dt);
-  } else {
-    this.renderer.render(this.scene, this.camera);
-  }
-}
-
-  update(dt) {
-  
-  if (!this.scene || !this.chain || !this.shooter) return;
-  
-    this.shooter.aimAt(this.mouseWorld, dt);
-    this.chain.update(dt);
-    this.shooter.update(dt);
-    this.updateExplosions(dt);
-    this.updateParticles(dt);
-
-    // Комбо-таймер
-    if (this.comboTimer > 0) {
-      this.comboTimer -= dt;
-      if (this.comboTimer <= 0) this.comboCount = 0;
-    }
-
-    // Game Over
-    if (this.chain.checkGameOver() && !this.gameOver) {
-      this.gameOver = true;
-      this.saveBest();
-      this.playGameOverSound();
-      this.showOverlay('💀 Game Over',
-        `Цепочка дошла до черепа!<br>Счёт: <b>${this.score}</b> · Рекорд: <b>${this.bestScore}</b>`);
-    }
-
-    // Победа
-    if (this.chain.isCleared() && !this.won && !this.gameOver) {
-      this.won = true;
-      this.showOverlay('🎉 Уровень пройден!', `Счёт: <b>${this.score}</b><br>Готов к следующему?`);
-      document.getElementById('btnPlay').onclick = () => {
-        document.getElementById('overlay').classList.add('hidden');
-        this.startLevel(this.level + 1);
-        this.won = false;
-      };
-    }
-
-    // Череп: пульсация + опасность
-    if (this.skullGroup) {
-      const s = 1 + Math.sin(performance.now() * 0.004) * 0.05;
-      this.skullGroup.scale.setScalar(s);
-      if (this.chain.balls.length > 0) {
-        const last = this.chain.balls[this.chain.balls.length - 1];
-        if (last.t > 0.85) {
-          const t = performance.now() * 0.02;
-          this.skullGroup.position.x = this.skullBaseX + Math.sin(t) * 0.15;
-          const m = this.skullGroup.children[0].material;
-          m.emissive.setHex(0xff2222);
-          m.emissiveIntensity = 0.3 + Math.abs(Math.sin(t)) * 0.7;
-        } else {
-          this.skullGroup.position.x = this.skullBaseX;
-          const m = this.skullGroup.children[0].material;
-          m.emissive.setHex(0x223344);
-          m.emissiveIntensity = 0.3;
-        }
-      }
-    }
-
-    this.updateHUD();
-    this.renderer.render(this.scene, this.camera);
-  }
-
-updateExplosions(dt) {
-  if (!this.scene) return;
-  this.scene.traverse(obj => {
-    if (obj.userData && obj.userData.exploding) {
-      obj.userData.explodeTime += dt;
-      const p = Math.min(1, obj.userData.explodeTime / 0.3);
-      obj.scale.setScalar(1 + p * 0.5);
-      if (!obj.material.__cloned) {
-        obj.material = obj.material.clone();
-        obj.material.transparent = true;
-        obj.material.__cloned = true;
-      }
-      obj.material.opacity = 1 - p;
-      if (p >= 1) {
-        obj.userData.exploding = false;
-        this.scene.remove(obj);
-      }
-    }
+   КОНФИГУРАЦИЯ И УТИЛИТЫ
+   ============================================================ */
+const CFG = {
+  ballR: 0.62,          // радиус шара
+  ballY: 0.62,          // высота центров шаров над полом
+  spacing: 1.24,        // шаг цепочки (диаметр)
+  projSpeed: 27,        // скорость снаряда
+  reloadTime: 0.24,     // перезарядка пушки
+  catchup: 3.6,         // скорость догоняющего сегмента
+  pull: 7.0,            // скорость «магнитного» отката при совпадении цветов
+  reverseSpeed: 4.2,    // скорость обратного хода (бонус)
+  magnetRange: 7.5,     // дистанция срабатывания магнита
+  overMargin: 0.35      // зазор до черепа
+};
+// Палитра шаров: 5 базовых + жемчужный с 3-го уровня
+const COLORS = [
+  { hex: 0xff2e4d, css: '#ff2e4d' },  // алый
+  { hex: 0xffb300, css: '#ffb300' },  // янтарный
+  { hex: 0x2ee66b, css: '#2ee66b' },  // изумрудный
+  { hex: 0x2f8bff, css: '#2f8bff' },  // лазурный
+  { hex: 0xb44dff, css: '#b44dff' },  // фиалковый
+  { hex: 0xf4f1e6, css: '#f4f1e6' }   // жемчужный
+];
+// Трассы уровней: контрольные точки сплайна (x, z), позиция пушки, параметры
+const LEVELS = [
+  { name:'Спираль Кетцаля', cannon:[0,0.6], count:32, speed:0.72, colors:5,
+    pts:[[-14,-7.6],[-7,-8.6],[2,-8.6],[9.5,-7.4],[13.4,-3.4],[13.2,2.2],[9,6.4],[2,7.6],[-5.5,7.2],[-10.8,4.4],[-11.6,-0.6],[-8.2,-4.2],[-3,-5.2],[2.4,-4.6],[6.2,-2.2],[6.6,1.6],[4.4,3.4]] },
+  { name:'Тропа Змея', cannon:[0,2.6], count:40, speed:0.86, colors:5,
+    pts:[[-14,-8],[-6,-8.4],[3,-8.2],[10.5,-7.2],[13.6,-4.2],[11.5,-1.6],[5,-0.9],[-2,-1.4],[-8.5,-0.6],[-12.6,1.8],[-11,5],[-5.5,6.6],[1.5,6.8],[8,6.2],[12.2,4.4]] },
+  { name:'Кольцо Теней', cannon:[0.8,0.4], count:46, speed:1.0, colors:6,
+    pts:[[-13.8,-6.8],[-6,-8.4],[3,-8.4],[10.5,-6.8],[13.8,-2.6],[12.6,3],[7,6.8],[-1,7.6],[-8.5,6.4],[-13,2.4],[-12.4,-2.8],[-7.5,-5],[-1,-5.4],[5,-4.4],[8.6,-1.4],[8,2.6],[4,4.6],[-1.5,4.2],[-5.8,2],[-6.4,-1.4]] },
+  { name:'Сердце Храма', cannon:[-1.5,2.2], count:52, speed:1.12, colors:6,
+    pts:[[-13.5,-7.4],[-4,-8.4],[5,-8.2],[11.5,-6.6],[13.8,-2],[11,1.4],[5.5,0.6],[2,-2.4],[-2.5,-3.2],[-7,-1.8],[-9.5,1.6],[-7.5,5.2],[-2.5,6.8],[3,6.4],[7.5,5.4],[10.8,3.6]] }
+];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const rand=(a,b)=>a+Math.random()*(b-a);
+const randi=n=>Math.floor(Math.random()*n);
+const UP=new THREE.Vector3(0,1,0);
+const LS={
+  get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } },
+  set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+};
+const $=id=>document.getElementById(id);
+function fmtTime(s){ s=Math.floor(s); return Math.floor(s/60)+':'+String(s%60).padStart(2,'0'); }
+// параметры уровня с учётом бесконечного продолжения после 4-го
+function levelDef(n){
+  const base=LEVELS[(n-1)%LEVELS.length];
+  const loop=Math.floor((n-1)/LEVELS.length);
+  return Object.assign({},base,{
+    count: Math.min(72, base.count + loop*8),
+    speed: Math.min(2.1, base.speed + loop*0.22),
+    colors: n>=3?6:base.colors
   });
 }
 
-  updateParticles(dt) {
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.life += dt;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.mesh.material.opacity = 1 - p.life / p.maxLife;
-      if (p.life >= p.maxLife) {
-        this.scene.remove(p.mesh);
-        this.particles.splice(i, 1);
-      }
+/* ============================================================
+   ЗВУК — синтез через Web Audio API (без внешних файлов)
+   ============================================================ */
+class AudioFX{
+  constructor(){ this.ctx=null; this.muted=LS.get('zuma_muted')==='1'; this.disabled=false; }
+  ensure(){
+    if(this.ctx){ if(this.ctx.state==='suspended') this.ctx.resume(); return; }
+    if(this.disabled) return;
+    try{
+      const AC=window.AudioContext||window.webkitAudioContext;
+      this.ctx=new AC();
+      this.master=this.ctx.createGain();
+      this.master.gain.value=this.muted?0:0.8;
+      const comp=this.ctx.createDynamicsCompressor();
+      this.master.connect(comp); comp.connect(this.ctx.destination);
+      // общий буфер шума
+      const len=this.ctx.sampleRate*2, buf=this.ctx.createBuffer(1,len,this.ctx.sampleRate), d=buf.getChannelData(0);
+      for(let i=0;i<len;i++) d[i]=Math.random()*2-1;
+      this.noiseBuf=buf;
+      // тихий ветер храма (амбиенс)
+      const wind=this.ctx.createBufferSource(); wind.buffer=buf; wind.loop=true;
+      const lp=this.ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=320;
+      this.windGain=this.ctx.createGain(); this.windGain.gain.value=0.028;
+      const lfo=this.ctx.createOscillator(); lfo.frequency.value=0.09;
+      const lfoG=this.ctx.createGain(); lfoG.gain.value=0.014;
+      lfo.connect(lfoG); lfoG.connect(this.windGain.gain);
+      wind.connect(lp); lp.connect(this.windGain); this.windGain.connect(this.master);
+      wind.start(); lfo.start();
+      if(this.ctx.state==='suspended') this.ctx.resume();
+    }catch(e){ this.disabled=true; }
+  }
+  setMuted(m){
+    this.muted=m; LS.set('zuma_muted',m?'1':'0');
+    if(this.ctx) this.master.gain.setTargetAtTime(m?0:0.8,this.ctx.currentTime,0.05);
+  }
+  blip(f0,dur,type='sine',vol=0.3,f1=null,delay=0){
+    if(!this.ctx||this.muted) return;
+    const t=this.ctx.currentTime+delay, o=this.ctx.createOscillator(), g=this.ctx.createGain();
+    o.type=type; o.frequency.setValueAtTime(f0,t);
+    if(f1) o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
+    g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t+dur+0.02);
+  }
+  noise(dur,freq,vol=0.4,type='bandpass',delay=0){
+    if(!this.ctx||this.muted) return;
+    const t=this.ctx.currentTime+delay, s=this.ctx.createBufferSource(); s.buffer=this.noiseBuf;
+    const f=this.ctx.createBiquadFilter(); f.type=type; f.frequency.value=freq; f.Q.value=0.9;
+    const g=this.ctx.createGain(); g.gain.setValueAtTime(vol,t); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    s.connect(f); f.connect(g); g.connect(this.master); s.start(t); s.stop(t+dur+0.02);
+  }
+  shoot(){ this.noise(0.09,1900,0.22); this.blip(520,0.13,'triangle',0.3,170); }
+  insert(){ this.blip(235,0.08,'triangle',0.34); this.noise(0.05,950,0.18); }
+  tick(){ this.blip(300,0.045,'triangle',0.1); }
+  swap(){ this.blip(640,0.05,'square',0.12); this.blip(880,0.06,'square',0.12,null,0.06); }
+  explode(combo){
+    const notes=[523.25,587.33,659.25,783.99,880,1046.5,1174.7,1318.5];
+    this.noise(0.3,700+combo*160,0.5);
+    this.blip(130,0.26,'sine',0.55,42);
+    const n=notes[clamp(combo-1,0,notes.length-1)];
+    this.blip(n,0.34,'sine',0.28); this.blip(n*2,0.28,'triangle',0.12,null,0.03);
+  }
+  bomb(){ this.noise(0.55,280,0.7,'lowpass'); this.blip(70,0.5,'sine',0.7,28); this.noise(0.2,2400,0.25,'highpass'); }
+  bonus(){ [660,880,1100].forEach((f,i)=>this.blip(f,0.14,'triangle',0.2,null,i*0.07)); }
+  heartbeat(){ this.blip(58,0.1,'sine',0.5,40); this.blip(52,0.12,'sine',0.4,36,0.14); }
+  gulp(){ this.blip(210,0.16,'sine',0.28,70); }
+  over(){ this.blip(220,1.3,'sawtooth',0.22,50); this.noise(1.2,180,0.35,'lowpass'); this.blip(110,1.4,'sine',0.4,38,0.1); }
+  win(){ [523.25,659.25,783.99,1046.5,1318.5].forEach((f,i)=>this.blip(f,0.35,'triangle',0.22,null,i*0.09)); this.noise(0.7,4000,0.1,'highpass',0.3); }
+  click(){ this.blip(1150,0.035,'square',0.1); }
+}
+
+/* ============================================================
+   ЧАСТИЦЫ — пул на GPU-точках с собственным шейдером
+   ============================================================ */
+class Particles{
+  constructor(scene,softTex,max=900){
+    this.max=max; this.cursor=0;
+    this.pos=new Float32Array(max*3); this.vel=new Float32Array(max*3);
+    this.col=new Float32Array(max*3); this.size=new Float32Array(max);
+    this.alpha=new Float32Array(max); this.life=new Float32Array(max); this.maxLife=new Float32Array(max);
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.BufferAttribute(this.pos,3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aColor',new THREE.BufferAttribute(this.col,3).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aSize',new THREE.BufferAttribute(this.size,1).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute('aAlpha',new THREE.BufferAttribute(this.alpha,1).setUsage(THREE.DynamicDrawUsage));
+    this.mat=new THREE.ShaderMaterial({
+      uniforms:{ uMap:{value:softTex}, uScale:{value:600} },
+      vertexShader:`
+        attribute vec3 aColor; attribute float aSize; attribute float aAlpha;
+        varying vec3 vC; varying float vA; uniform float uScale;
+        void main(){ vC=aColor; vA=aAlpha;
+          vec4 mv=modelViewMatrix*vec4(position,1.0);
+          gl_PointSize=aSize*(uScale/max(0.1,-mv.z));
+          gl_Position=projectionMatrix*mv; }`,
+      fragmentShader:`
+        uniform sampler2D uMap; varying vec3 vC; varying float vA;
+        void main(){ vec4 t=texture2D(uMap,gl_PointCoord);
+          gl_FragColor=vec4(vC,vA*t.a); }`,
+      transparent:true, depthWrite:false, blending:THREE.AdditiveBlending
+    });
+    this.points=new THREE.Points(geo,this.mat);
+    this.points.frustumCulled=false;
+    scene.add(this.points);
+    this._c=new THREE.Color(); this._w=new THREE.Color(0xffffff);
+  }
+  burst(p,hex,n=22,speed=6,opts={}){
+    const g=opts.gravity!==undefined?opts.gravity:1, up=opts.up!==undefined?opts.up:2.2;
+    const sz=opts.size||0.42, lf=opts.life||[0.35,0.7];
+    for(let k=0;k<n;k++){
+      const i=this.cursor; this.cursor=(this.cursor+1)%this.max;
+      const th=Math.random()*Math.PI*2, ph=Math.acos(rand(-1,1)), sp=speed*rand(0.35,1);
+      this.pos[i*3]=p.x+rand(-0.15,0.15); this.pos[i*3+1]=p.y+rand(-0.15,0.15); this.pos[i*3+2]=p.z+rand(-0.15,0.15);
+      this.vel[i*3]=Math.sin(ph)*Math.cos(th)*sp;
+      this.vel[i*3+1]=Math.abs(Math.cos(ph))*sp*0.6+up+(1-g)*2;
+      this.vel[i*3+2]=Math.sin(ph)*Math.sin(th)*sp;
+      this._c.setHex(hex); if(Math.random()<0.3) this._c.lerp(this._w,0.6);
+      this.col[i*3]=this._c.r; this.col[i*3+1]=this._c.g; this.col[i*3+2]=this._c.b;
+      this.size[i]=sz*rand(0.5,1.2); this.alpha[i]=1;
+      this.life[i]=this.maxLife[i]=rand(lf[0],lf[1]);
     }
+  }
+  update(dt){
+    for(let i=0;i<this.max;i++){
+      if(this.life[i]<=0){ this.alpha[i]=0; continue; }
+      this.life[i]-=dt;
+      if(this.life[i]<=0){ this.alpha[i]=0; this.size[i]=0; continue; }
+      this.vel[i*3+1]-=7.5*dt;
+      const dr=Math.exp(-1.7*dt);
+      this.vel[i*3]*=dr; this.vel[i*3+1]*=dr; this.vel[i*3+2]*=dr;
+      this.pos[i*3]+=this.vel[i*3]*dt; this.pos[i*3+1]+=this.vel[i*3+1]*dt; this.pos[i*3+2]+=this.vel[i*3+2]*dt;
+      if(this.pos[i*3+1]<0.05){ this.pos[i*3+1]=0.05; this.vel[i*3+1]*=-0.4; }
+      this.alpha[i]=this.life[i]/this.maxLife[i];
+      this.size[i]*=0.995;
+    }
+    const g=this.points.geometry;
+    g.attributes.position.needsUpdate=true; g.attributes.aColor.needsUpdate=true;
+    g.attributes.aSize.needsUpdate=true; g.attributes.aAlpha.needsUpdate=true;
   }
 }
 
 /* ============================================================
-   ЗАПУСК + МЕНЮ
-============================================================ */
-let game = null;
-function showStartMenu() {
-  const ov = document.getElementById('overlay');
-  document.getElementById('overlayTitle').textContent = '🔵 Zuma 3D';
-  document.getElementById('overlayText').innerHTML =
-    `Уничтожь все шары, не дав цепочке дойти до черепа!<br>
-     <small>Рекорд: ${localStorage.getItem('zuma_best') || 0}</small>`;
-  document.getElementById('btnPlay').textContent = '▶ Начать игру';
-  ov.classList.remove('hidden');
-  document.getElementById('btnPlay').onclick = () => {
-    ov.classList.add('hidden');
-    if (game) game.restart();
-    else game = new Game();
-  };
+   ШАР — глянцевая сфера MeshPhysicalMaterial + clearcoat
+   ============================================================ */
+class Ball{
+  constructor(game,color,bonus=null){
+    this.game=game; this.color=color; this.bonus=bonus; this.dead=false;
+    this.dist=0; this.visualDist=0; this.roll=0; this.emerged=false; this.emergeT=0;
+    this.prevPos=null;
+    const mat=bonus?game.ballMats[color].clone():game.ballMats[color];
+    this.ownMat=!!bonus;
+    this.mesh=new THREE.Mesh(game.ballGeo,mat);
+    this.mesh.castShadow=true; this.mesh.visible=false;
+    game.scene.add(this.mesh);
+    this.sprite=null;
+    if(bonus){
+      this.sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:game.iconTex[bonus],transparent:true,depthWrite:false}));
+      this.sprite.scale.setScalar(0.85); this.sprite.visible=false;
+      game.scene.add(this.sprite);
+    }
+  }
+  cleanup(){
+    this.game.scene.remove(this.mesh);
+    if(this.ownMat) this.mesh.material.dispose();
+    if(this.sprite){ this.game.scene.remove(this.sprite); this.sprite.material.dispose(); this.sprite=null; }
+  }
 }
-showStartMenu();
 
+/* ============================================================
+   ЦЕПОЧКА — сегменты, движение, вставка, матчи, комбо, бонусы
+   ============================================================ */
+class Chain{
+  constructor(game){ this.game=game; this.segs=[]; }
+  // построение начальной цепочки уровня
+  build(def){
+    this.clear();
+    const g=this.game, L=g.curveLen, SP=CFG.spacing;
+    const head=Math.min(26,L*0.34);
+    let last=-1,run=0,nextBonus=randi(6)+8;
+    const seg={balls:[],head};
+    this.segs.push(seg);
+    for(let i=0;i<def.count;i++){
+      let c=randi(def.colors);
+      if(c===last){ run++; if(run>=2){ c=(c+1+randi(def.colors-1))%def.colors; run=0; } }
+      else run=0;
+      last=c;
+      let bonus=null;
+      if(i===nextBonus){ bonus=['bomb','slow','reverse'][randi(3)]; nextBonus=i+9+randi(6); }
+      const b=new Ball(g,c,bonus);
+      b.dist=head-i*SP; b.visualDist=b.dist;
+      seg.balls.push(b);
+    }
+  }
+  clear(){
+    for(const s of this.segs) for(const b of s.balls) b.cleanup();
+    this.segs=[];
+  }
+  aliveCount(){ let n=0; for(const s of this.segs) n+=s.balls.length; return n; }
+  aliveColors(){
+    const set=new Set();
+    for(const s of this.segs) for(const b of s.balls) set.add(b.color);
+    return Array.from(set);
+  }
+  forEachBall(fn){ for(const s of this.segs) for(const b of s.balls) fn(b,s); }
+  // поиск серии одного цвета вокруг индекса
+  findRun(seg,idx){
+    const bs=seg.balls; if(!bs.length) return {start:0,count:0};
+    idx=clamp(idx,0,bs.length-1);
+    const c=bs[idx].color; let l=idx,r=idx;
+    while(l>0&&bs[l-1].color===c) l--;
+    while(r<bs.length-1&&bs[r+1].color===c) r++;
+    return {start:l,count:r-l+1};
+  }
+  // вставка шара снаряда: k — индекс, side — сторона попадания
+  insertAt(segIdx,k,color,side){
+    const seg=this.segs[segIdx], SP=CFG.spacing;
+    const b=new Ball(this.game,color);
+    if(k===0){ b.dist=seg.head; for(const old of seg.balls) old.dist-=SP; seg.balls.unshift(b); }
+    else{ b.dist=seg.balls[k-1].dist-SP; for(let i=k;i<seg.balls.length;i++) seg.balls[i].dist-=SP; seg.balls.splice(k,0,b); }
+    b.visualDist=b.dist+(side==='front'?0.55:-0.55);
+    b.emerged=true; b.emergeT=0.06;
+    return b;
+  }
+  explodeRun(seg,start,count,cause){
+    const removed=seg.balls.splice(start,count);
+    this.removeBalls(removed,cause);
+  }
+  // удаление группы шаров + эффекты + бонусы + пересборка сегментов
+  removeBalls(removed,cause){
+    const g=this.game;
+    if(!removed.length) return;
+    if(cause==='shot') g.combo=1; else g.combo=Math.min(g.combo+1,9);
+    g.stats.maxCombo=Math.max(g.stats.maxCombo,g.combo);
+    const pts=removed.length*10*g.combo;
+    g.score+=pts;
+    const cen=new THREE.Vector3(), bp=g._v2, L=g.curveLen;
+    for(const b of removed){
+      b.dead=true;
+      g.curve.getPointAt(clamp(Math.max(0.001,b.visualDist)/L,0,1),bp);
+      b.mesh.position.copy(bp); b.mesh.visible=true;
+      cen.add(bp);
+      g.startBallDeath(b);
+      g.particles.burst(bp,COLORS[b.color].hex,22,6.5);
+    }
+    cen.divideScalar(removed.length);
+    g.spawnRing(cen,COLORS[removed[0].color].hex,removed.length);
+    g.flashAt(cen,COLORS[removed[0].color].hex);
+    g.addLabel(cen,'+'+pts+(g.combo>1?' ×'+g.combo:''),g.combo>1?'combo':'');
+    if(g.combo>1) g.announce('Комбо ×'+g.combo,'combo');
+    g.audio.explode(g.combo);
+    g.shake(Math.min(0.3,0.08+0.045*g.combo+removed.length*0.01));
+    this.rebuild();
+    // бонусы, попавшие в сам взрыв
+    for(const b of removed){
+      if(b.bonus==='slow') g.applyBonus('slow',cen);
+      else if(b.bonus==='reverse') g.applyBonus('reverse',cen);
+      else if(b.bonus==='bomb') this.bombAt(b.mesh.position.clone());
+    }
+    // бонусы рядом со взрывом тоже детонируют
+    const near=[];
+    this.forEachBall(b=>{ if(b.bonus&&b.mesh.visible&&b.mesh.position.distanceTo(cen)<2.3) near.push(b); });
+    for(const b of near){ if(!b.dead) this.removeBalls([b],'chain'); }
+  }
+  // бомба: радиальное уничтожение
+  bombAt(pos){
+    const g=this.game, victims=[];
+    this.forEachBall(b=>{ if(!b.dead&&b.mesh.visible&&b.mesh.position.distanceTo(pos)<3.4) victims.push(b); });
+    g.audio.bomb(); g.shake(0.42);
+    g.particles.burst(pos,0xff8c3a,60,10,{up:4,size:0.55});
+    g.spawnRing(pos,0xff8c3a,8);
+    g.addLabel(pos,'Бомба!','bomb');
+    if(victims.length) this.removeBalls(victims,'chain');
+  }
+  // пересборка сегментов по непрерывности (границы старых сегментов сохраняются)
+  rebuild(){
+    const SP=CFG.spacing, out=[];
+    for(const old of this.segs){
+      let cur=null,prev=null;
+      for(const b of old.balls){
+        if(b.dead){ prev=null; cur=null; continue; }
+        if(cur&&prev&&Math.abs(prev.dist-b.dist-SP)<SP*0.35){ cur.balls.push(b); }
+        else{ cur={balls:[b],head:b.dist}; out.push(cur); }
+        prev=b;
+      }
+    }
+    this.segs=out;
+  }
+  // главное обновление цепочки
+  update(dt){
+    const g=this.game, L=g.curveLen, SP=CFG.spacing, state=g.state;
+    if(state==='playing'||state==='menu'){
+      const sp=state==='menu'?0.55:g.chainSpeed();
+      const rev=state==='playing'&&g.bonus.reverse>0;
+      for(const s of this.segs){ s.pull=false; s.wait=false; }
+      if(state==='playing'){
+        // магнит: при совпадении цветов на стыке передний сегмент откатывается назад
+        for(let i=1;i<this.segs.length;i++){
+          const a=this.segs[i-1],b=this.segs[i];
+          const gap=a.balls[a.balls.length-1].dist-b.balls[0].dist-SP;
+          if(gap>0.02&&gap<CFG.magnetRange&&a.balls[a.balls.length-1].color===b.balls[0].color&&a.head>1.3){
+            a.pull=true; b.wait=true;
+          }
+        }
+      }
+      for(let i=0;i<this.segs.length;i++){
+        const s=this.segs[i];
+        if(s.pull) s.head=Math.max(1.25,s.head-CFG.pull*dt);
+        else if(i===0){ s.head+=(rev?-CFG.reverseSpeed:sp)*dt; if(rev) s.head=Math.max(1.25,s.head); }
+        else if(!s.wait) s.head+=(CFG.catchup+sp)*dt;
+        for(let k=0;k<s.balls.length;k++) s.balls[k].dist=s.head-k*SP;
+      }
+      if(state==='playing'){
+        // слияние сомкнувшихся сегментов + проверка стыка на комбо
+        let guard=0;
+        for(let i=1;i<this.segs.length&&guard<24;){
+          const a=this.segs[i-1],b=this.segs[i];
+          const tail=a.balls[a.balls.length-1];
+          const gap=tail.dist-b.balls[0].dist-SP;
+          if(gap<=0.001){
+            const j=a.balls.length, td=tail.dist;
+            for(let k=0;k<b.balls.length;k++){ b.balls[k].dist=td-SP*(k+1); a.balls.push(b.balls[k]); }
+            this.segs.splice(i,1);
+            g.audio.tick();
+            const run=this.findRun(a,j);
+            if(run.count>=3){ this.explodeRun(a,run.start,run.count,'chain'); }
+            i=1; guard++; continue;
+          } else i++;
+        }
+        if(this.segs.length<=1) g.combo=0;
+        if(this.segs.length&&this.segs[0].head>=L-CFG.overMargin){ g.startDying(); }
+      }
+      if(state==='menu'&&this.segs.length&&this.segs[0].head>L-6){ this.build(g.def); }
+    }
+    else if(state==='dying'){
+      // череп заглатывает цепочку
+      for(const s of this.segs){
+        s.head+=9*dt;
+        for(let k=0;k<s.balls.length;k++) s.balls[k].dist=s.head-k*SP;
+      }
+      for(const s of this.segs){
+        for(let i=s.balls.length-1;i>=0;i--){
+          const b=s.balls[i];
+          if(b.visualDist>=L-0.12){ b.dead=true; g.onSwallow(b); s.balls.splice(i,1); }
+        }
+      }
+      this.segs=this.segs.filter(s=>s.balls.length);
+    }
+    this.updateVisuals(dt,state==='dying'?20:14);
+  }
+  // плавные позиции, качение, появление из тоннеля, засасывание у черепа
+  updateVisuals(dt,lerpK){
+    const g=this.game,L=g.curveLen,P=g._v1,T=g._v2,A=g._v3;
+    const k=1-Math.exp(-lerpK*dt);
+    this.forEachBall(b=>{
+      b.visualDist+=(b.dist-b.visualDist)*k;
+      if(Math.abs(b.dist-b.visualDist)<0.001) b.visualDist=b.dist;
+      const hide=b.visualDist<0.02;
+      b.mesh.visible=!hide;
+      if(b.sprite) b.sprite.visible=!hide;
+      if(hide){ b.prevPos=null; return; }
+      g.curve.getPointAt(clamp(b.visualDist/L,0,1),P);
+      if(!b.emerged){ b.emerged=true; b.emergeT=0; }
+      b.emergeT+=dt;
+      let sc=Math.min(1,b.emergeT/0.18);
+      const endFade=clamp((L-b.visualDist)/1.4,0,1);
+      sc*=Math.max(0.05,endFade);
+      // качение шара по жёлобу
+      if(b.prevPos){
+        T.subVectors(P,b.prevPos);
+        const dl=T.length();
+        if(dl>1e-6){
+          T.divideScalar(dl);
+          A.crossVectors(UP,T).normalize();
+          b.roll+=dl/CFG.ballR;
+          b.mesh.quaternion.setFromAxisAngle(A,b.roll);
+        }
+      } else b.prevPos=new THREE.Vector3();
+      b.prevPos.copy(P);
+      b.mesh.position.copy(P);
+      b.mesh.scale.setScalar(sc);
+      if(b.sprite){
+        b.sprite.position.set(P.x,P.y+1.15+Math.sin(g.vt*3+b.dist)*0.1,P.z);
+        b.mesh.material.emissiveIntensity=0.25+0.22*Math.sin(g.vt*5+b.dist);
+      }
+    });
+  }
+}
+
+/* ============================================================
+   ПУШКА — нефритовый идол: поворот к курсору, выстрел, обмен
+   ============================================================ */
+class Shooter{
+  constructor(game){
+    this.game=game; this.angle=0; this.reload=0; this.swapT=0; this.recoil=0;
+    this.cur=0; this.next=1;
+    const g=game;
+    this.group=new THREE.Group(); g.scene.add(this.group);
+    // постамент
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(1.5,1.85,0.45,28),g.stoneMat);
+    base.position.y=0.22; base.castShadow=true; base.receiveShadow=true; this.group.add(base);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(1.5,0.07,10,40),g.goldMat);
+    ring.rotation.x=-Math.PI/2; ring.position.y=0.46; this.group.add(ring);
+    // вращающаяся голова
+    this.head=new THREE.Group(); this.head.position.y=0.55; this.group.add(this.head);
+    const body=new THREE.Mesh(g.ballGeo,g.jadeMat);
+    body.scale.set(1.5,1.3,1.9); body.castShadow=true; this.head.add(body);
+    // светящиеся золотые глаза идола
+    const eyeGeo=new THREE.SphereGeometry(0.16,12,10);
+    const eyeMat=new THREE.MeshStandardMaterial({color:0x3a2a08,emissive:0xffc23d,emissiveIntensity:2.2});
+    for(const sx of [-1,1]){
+      const e=new THREE.Mesh(eyeGeo,eyeMat); e.position.set(sx*0.5,0.35,0.72); this.head.add(e);
+    }
+    const brow=new THREE.Mesh(new THREE.BoxGeometry(1.3,0.14,0.2),g.goldMat);
+    brow.position.set(0,0.62,0.72); this.head.add(brow);
+    // ствол-пасть
+    const barrel=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.64,1.1,20,1,true),g.jadeDarkMat);
+    barrel.rotation.x=Math.PI/2; barrel.position.set(0,0.1,0.95); barrel.castShadow=true; this.head.add(barrel);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(0.52,0.08,10,26),g.goldMat);
+    rim.position.set(0,0.1,1.5); this.head.add(rim);
+    const fangGeo=new THREE.ConeGeometry(0.09,0.3,8);
+    for(const sx of [-1,1]){
+      const f=new THREE.Mesh(fangGeo,g.boneMat);
+      f.position.set(sx*0.38,-0.22,1.45); f.rotation.x=Math.PI; this.head.add(f);
+    }
+    // гребень
+    const crestGeo=new THREE.ConeGeometry(0.14,0.5,6);
+    for(let i=0;i<3;i++){
+      const c=new THREE.Mesh(crestGeo,g.goldMat);
+      c.position.set(0,0.85,-0.3-i*0.32); c.rotation.x=-0.3; this.head.add(c);
+    }
+    // держатель следующего шара
+    const cup=new THREE.Mesh(new THREE.CylinderGeometry(0.42,0.5,0.3,16),g.stoneMat);
+    cup.position.set(-1.15,0.15,-0.4); cup.castShadow=true; this.head.add(cup);
+    // шары пушки
+    this.curMesh=new THREE.Mesh(g.ballGeo,g.ballMats[0]); this.curMesh.castShadow=true; this.head.add(this.curMesh);
+    this.nextMesh=new THREE.Mesh(g.ballGeo,g.ballMats[1]); this.nextMesh.castShadow=true; this.head.add(this.nextMesh);
+    this.mouthPos=new THREE.Vector3(0,0.1,1.55); this.holderPos=new THREE.Vector3(-1.15,0.5,-0.4);
+    // вспышка выстрела
+    this.flash=new THREE.Sprite(new THREE.SpriteMaterial({map:g.softTex,color:0xffd97a,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));
+    this.flash.position.set(0,0.1,1.9); this.flash.scale.setScalar(0.1); this.head.add(this.flash);
+    this.flashT=1;
+    this.applyMeshes();
+  }
+  pickColor(){
+    const alive=this.game.chain.aliveColors();
+    if(alive.length) return alive[randi(alive.length)];
+    return randi(this.game.def.colors);
+  }
+  resetColors(){
+    this.cur=this.pickColor(); this.next=this.pickColor();
+    this.reload=0; this.swapT=0; this.applyMeshes(); this.syncSlots();
+  }
+  applyMeshes(){
+    this.curMesh.material=this.game.ballMats[this.cur];
+    this.nextMesh.material=this.game.ballMats[this.next];
+    this.curMesh.position.copy(this.mouthPos); this.curMesh.scale.setScalar(1);
+    this.nextMesh.position.copy(this.holderPos); this.nextMesh.scale.setScalar(0.62);
+  }
+  syncSlots(){
+    $('slotCur').style.setProperty('--c',COLORS[this.cur].css);
+    $('slotNext').style.setProperty('--c',COLORS[this.next].css);
+  }
+  popSlot(id){ const el=$(id); el.classList.remove('pop'); void el.offsetWidth; el.classList.add('pop'); }
+  swap(){
+    const g=this.game;
+    if(g.state!=='playing'||this.swapT>0) return;
+    this.swapT=0.0001; g.audio.swap();
+    $('btnSwap').classList.toggle('spin');
+  }
+  fire(){
+    const g=this.game;
+    if(g.state!=='playing'||this.reload>0||this.swapT>0) return;
+    const dir=g._v1.copy(g.aimPoint).sub(this.group.position); dir.y=0;
+    if(dir.lengthSq()<0.01) return;
+    dir.normalize();
+    const pos=this.group.position.clone().addScaledVector(dir,1.7); pos.y=CFG.ballY;
+    const mesh=new THREE.Mesh(g.ballGeo,g.ballMats[this.cur]);
+    mesh.castShadow=true; mesh.position.copy(pos); g.scene.add(mesh);
+    g.projectiles.push({mesh,pos:pos.clone(),vel:dir.clone().multiplyScalar(CFG.projSpeed),color:this.cur,dead:false});
+    g.stats.shots++;
+    this.cur=this.next; this.next=this.pickColor();
+    this.reload=CFG.reloadTime; this.recoil=0.22; this.flashT=0;
+    this.curMesh.material=g.ballMats[this.cur];
+    this.nextMesh.material=g.ballMats[this.next];
+    this.syncSlots();
+    g.audio.shoot(); g.shake(0.035);
+  }
+  update(dt){
+    const g=this.game;
+    // плавный поворот к курсору (lerp по кратчайшей дуге)
+    const d=g._v1.copy(g.aimPoint).sub(this.group.position);
+    const target=Math.atan2(d.x,d.z);
+    let da=target-this.angle;
+    da=((da+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
+    this.angle+=da*(1-Math.exp(-12*dt));
+    this.head.rotation.y=this.angle;
+    // отдача
+    this.recoil*=Math.exp(-10*dt);
+    this.head.position.z=-this.recoil;
+    // вспышка
+    this.flashT+=dt;
+    const fp=clamp(this.flashT/0.12,0,1);
+    this.flash.material.opacity=(1-fp)*0.9;
+    this.flash.scale.setScalar(0.4+fp*1.6);
+    // перезарядка: текущий шар вырастает в пасти
+    if(this.reload>0){
+      this.reload-=dt;
+      const p=clamp(1-this.reload/CFG.reloadTime,0,1);
+      const sc=p<0.6?0.05:0.05+0.95*((p-0.6)/0.4);
+      this.curMesh.scale.setScalar(sc);
+      this.curMesh.position.copy(this.mouthPos);
+      if(this.reload<=0){ this.curMesh.scale.setScalar(1); this.popSlot('slotCur'); }
+    }
+    // анимация обмена шарами по дуге
+    if(this.swapT>0){
+      this.swapT+=dt;
+      const p=clamp(this.swapT/0.18,0,1), e=p*p*(3-2*p);
+      const arc=Math.sin(p*Math.PI)*0.55;
+      this.curMesh.position.lerpVectors(this.mouthPos,this.holderPos,e); this.curMesh.position.y+=arc;
+      this.nextMesh.position.lerpVectors(this.holderPos,this.mouthPos,e); this.nextMesh.position.y+=arc;
+      this.curMesh.scale.setScalar(1-(1-0.62)*e);
+      this.nextMesh.scale.setScalar(0.62+(1-0.62)*e);
+      if(p>=1){
+        const t=this.cur; this.cur=this.next; this.next=t;
+        this.swapT=0; this.applyMeshes(); this.syncSlots();
+        this.popSlot('slotCur'); this.popSlot('slotNext');
+      }
+    } else if(this.reload<=0){
+      this.curMesh.position.copy(this.mouthPos);
+      this.nextMesh.position.copy(this.holderPos);
+    }
+    this.nextMesh.rotation.y+=dt*0.8;
+  }
+}
+
+/* ============================================================
+   ИГРА — сцена, мир, уровни, состояния, эффекты, UI
+   ============================================================ */
+class Game{
+  constructor(){
+    this.state='menu'; this.level=1; this.score=0; this.displayScore=0;
+    this.best=parseInt(LS.get('zuma_best')||'0',10)||0;
+    this.combo=0; this.vt=0; this.shakeAmp=0; this.danger=0;
+    this.projectiles=[]; this.dying=[]; this.rings=[];
+    this.bonus={slow:0,reverse:0};
+    this.stats={shots:0,hits:0,maxCombo:0};
+    this.levelTime=0; this.levelStartScore=0;
+    this.dyingTimer=0; this.clearTimer=0; this.gulpTimer=0; this.heartTimer=0;
+    this.dangerAnnounced=false; this.lastRush=false;
+    this.booted=false; this.lastT=0;
+    this._v1=new THREE.Vector3(); this._v2=new THREE.Vector3(); this._v3=new THREE.Vector3();
+    this.aimPoint=new THREE.Vector3(0,CFG.ballY,-5);
+    this.camTarget=new THREE.Vector3(0,0,0.4);
+    this.viewDir=new THREE.Vector3(0,0.83,0.55).normalize();
+    this.camBase=new THREE.Vector3();
+    this._hudCache={};
+  }
+
+  /* ---------- инициализация ---------- */
+  init(){
+    const canvas=$('scene');
+    this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.75));
+    this.renderer.setSize(window.innerWidth,window.innerHeight);
+    this.renderer.shadowMap.enabled=true;
+    this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure=1.1;
+
+    this.scene=new THREE.Scene();
+    this.scene.background=new THREE.Color(0x081514);
+    this.scene.fog=new THREE.Fog(0x081514,38,95);
+    this.camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,0.1,300);
+
+    // свет: ambient + hemisphere + направленный с тенями
+    this.scene.add(new THREE.AmbientLight(0x3a4a44,0.5));
+    this.scene.add(new THREE.HemisphereLight(0x9fd8c8,0x1a2a20,0.5));
+    const dir=new THREE.DirectionalLight(0xfff2d8,2.2);
+    dir.position.set(12,22,8); dir.castShadow=true;
+    dir.shadow.mapSize.set(2048,2048);
+    dir.shadow.camera.left=-20; dir.shadow.camera.right=20;
+    dir.shadow.camera.top=16; dir.shadow.camera.bottom=-16;
+    dir.shadow.camera.near=5; dir.shadow.camera.far=60;
+    dir.shadow.bias=-0.0003; dir.shadow.normalBias=0.02;
+    dir.shadow.camera.updateProjectionMatrix();
+    this.scene.add(dir); this.scene.add(dir.target);
+
+    // окружение для реалистичных отражений
+    const pmrem=new THREE.PMREMGenerator(this.renderer);
+    const env=new RoomEnvironment();
+    this.scene.environment=pmrem.fromScene(env,0.04).texture;
+    this.scene.environmentIntensity=0.7;
+    pmrem.dispose(); if(env.dispose) env.dispose();
+
+    // общие текстуры и материалы
+    this.softTex=this.makeSoftTexture();
+    this.stoneTex=this.makeStoneTexture();
+    this.bumpTex=this.makeBumpTexture();
+    this.iconTex={bomb:this.makeIconTexture('bomb'),slow:this.makeIconTexture('slow'),reverse:this.makeIconTexture('reverse')};
+    this.ballGeo=new THREE.SphereGeometry(CFG.ballR,28,20);
+    this.ringGeo=new THREE.RingGeometry(0.42,0.6,48);
+    this.ballMats=COLORS.map((c,i)=>new THREE.MeshPhysicalMaterial({
+      color:c.hex,roughness:0.16,metalness:0.02,
+      clearcoat:1,clearcoatRoughness:0.1,
+      emissive:c.hex,emissiveIntensity:0.05,
+      bumpMap:this.bumpTex,bumpScale:0.008,
+      iridescence:i===5?0.4:0,iridescenceIOR:1.3
+    }));
+    this.stoneMat=new THREE.MeshStandardMaterial({color:0x6b6152,roughness:0.85,metalness:0.05});
+    this.goldMat=new THREE.MeshStandardMaterial({color:0xc9a24b,metalness:0.9,roughness:0.32});
+    this.jadeMat=new THREE.MeshPhysicalMaterial({color:0x2f6e5a,roughness:0.45,clearcoat:0.5,clearcoatRoughness:0.3});
+    this.jadeDarkMat=new THREE.MeshStandardMaterial({color:0x1d4a3c,roughness:0.6,side:THREE.DoubleSide});
+    this.boneMat=new THREE.MeshStandardMaterial({color:0xd8cdb4,roughness:0.6});
+
+    this.buildStaticWorld();
+    this.buildSkull();
+    this.buildPortal();
+    this.trackG=new THREE.Group(); this.scene.add(this.trackG);
+    this.grooveMat=null;
+
+    this.shooter=new Shooter(this);
+    this.chain=new Chain(this);
+    this.particles=new Particles(this.scene,this.softTex);
+    this.flashLight=new THREE.PointLight(0xffffff,0,16,2); this.scene.add(this.flashLight);
+
+    // прицел: кольцо на земле + пунктирная дорожка
+    this.reticle=new THREE.Mesh(new THREE.RingGeometry(0.5,0.62,40),
+      new THREE.MeshBasicMaterial({color:0xffd97a,transparent:true,opacity:0.6,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false}));
+    this.reticle.rotation.x=-Math.PI/2; this.reticle.position.y=0.05; this.reticle.visible=false;
+    this.scene.add(this.reticle);
+    this.dots=[]; this.dotsG=new THREE.Group(); this.scene.add(this.dotsG);
+    const dotGeo=new THREE.SphereGeometry(0.09,8,8);
+    for(let i=0;i<7;i++){
+      const m=new THREE.Mesh(dotGeo,new THREE.MeshBasicMaterial({color:0xffd97a,transparent:true,opacity:(1-i/7)*0.5,blending:THREE.AdditiveBlending,depthWrite:false}));
+      this.dotsG.add(m); this.dots.push(m);
+    }
+    this.dotsG.visible=false;
+
+    // постобработка: bloom + корректный вывод
+    const pr=this.renderer.getPixelRatio();
+    const rt=new THREE.WebGLRenderTarget(window.innerWidth,window.innerHeight,{type:THREE.HalfFloatType,samples:pr>1.5?0:4});
+    this.composer=new EffectComposer(this.renderer,rt);
+    this.composer.addPass(new RenderPass(this.scene,this.camera));
+    this.bloom=new UnrealBloomPass(new THREE.Vector2(window.innerWidth,window.innerHeight),0.5,0.55,1.0);
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+
+    this.audio=new AudioFX();
+    this.raycaster=new THREE.Raycaster();
+    this.groundPlane=new THREE.Plane(UP.clone(),-CFG.ballY);
+    this.ndc=new THREE.Vector2();
+
+    this.bindEvents();
+    this.buildLevel(1);
+    this.frameBoard();
+    this.syncSoundUI();
+    $('startBest').textContent='Рекорд: '+this.best;
+    $('bestVal').textContent='Рекорд: '+this.best;
+
+    canvas.addEventListener('webglcontextlost',e=>{ e.preventDefault(); this.fatal('Контекст WebGL потерян. Обновите страницу.'); });
+
+    this.lastT=performance.now();
+    const loop=(t)=>{ this.tick(t); requestAnimationFrame(loop); };
+    requestAnimationFrame(loop);
+  }
+
+  fatal(msg){
+    $('boot').classList.add('done');
+    $('fatalMsg').textContent=msg;
+    $('fatal').hidden=false;
+  }
+
+  /* ---------- процедурные текстуры ---------- */
+  makeSoftTexture(){
+    const c=document.createElement('canvas'); c.width=c.height=64;
+    const x=c.getContext('2d');
+    const g=x.createRadialGradient(32,32,2,32,32,30);
+    g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(0.4,'rgba(255,255,255,0.6)'); g.addColorStop(1,'rgba(255,255,255,0)');
+    x.fillStyle=g; x.fillRect(0,0,64,64);
+    return new THREE.CanvasTexture(c);
+  }
+  makeStoneTexture(){
+    const c=document.createElement('canvas'); c.width=c.height=256;
+    const x=c.getContext('2d');
+    x.fillStyle='#6e6354'; x.fillRect(0,0,256,256);
+    for(let i=0;i<26;i++){
+      x.fillStyle='rgba('+(Math.random()<0.5?'30,24,16':'150,138,116')+','+rand(0.05,0.16).toFixed(2)+')';
+      const y=rand(0,256); x.fillRect(0,y,256,rand(2,9));
+    }
+    for(let i=0;i<1500;i++){
+      x.fillStyle='rgba('+(Math.random()<0.5?'20,16,10':'170,158,132')+','+rand(0.04,0.12).toFixed(2)+')';
+      x.fillRect(rand(0,256),rand(0,256),rand(1,3),rand(1,3));
+    }
+    for(let i=0;i<40;i++){
+      x.fillStyle='rgba(201,162,75,'+rand(0.2,0.5).toFixed(2)+')';
+      x.fillRect(rand(0,256),rand(0,256),2,2);
+    }
+    const t=new THREE.CanvasTexture(c);
+    t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace;
+    return t;
+  }
+  makeBumpTexture(){
+    const c=document.createElement('canvas'); c.width=c.height=128;
+    const x=c.getContext('2d');
+    x.fillStyle='#808080'; x.fillRect(0,0,128,128);
+    for(let i=0;i<2600;i++){
+      const v=128+rand(-22,22)|0;
+      x.fillStyle='rgb('+v+','+v+','+v+')';
+      x.fillRect(rand(0,128),rand(0,128),1.5,1.5);
+    }
+    const t=new THREE.CanvasTexture(c);
+    t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(2,2);
+    return t;
+  }
+  makeIconTexture(type){
+    const c=document.createElement('canvas'); c.width=c.height=128;
+    const x=c.getContext('2d');
+    const g=x.createRadialGradient(64,64,10,64,64,62);
+    g.addColorStop(0,'rgba(5,10,9,0.55)'); g.addColorStop(1,'rgba(5,10,9,0)');
+    x.fillStyle=g; x.fillRect(0,0,128,128);
+    x.lineCap='round'; x.lineJoin='round';
+    if(type==='bomb'){
+      x.fillStyle='#2b2b33'; x.strokeStyle='#ffd97a'; x.lineWidth=6;
+      x.beginPath(); x.arc(58,74,30,0,7); x.fill(); x.stroke();
+      x.strokeStyle='#ffb300'; x.lineWidth=7;
+      x.beginPath(); x.moveTo(78,52); x.quadraticCurveTo(92,34,104,40); x.stroke();
+      x.fillStyle='#ffe9ad'; x.beginPath(); x.arc(106,38,8,0,7); x.fill();
+    } else if(type==='slow'){
+      x.strokeStyle='#8fe8ff'; x.lineWidth=8;
+      for(let i=0;i<6;i++){
+        const a=i*Math.PI/3;
+        x.beginPath(); x.moveTo(64,64); x.lineTo(64+Math.cos(a)*40,64+Math.sin(a)*40); x.stroke();
+        const mx=64+Math.cos(a)*26,my=64+Math.sin(a)*26;
+        x.beginPath();
+        x.moveTo(mx+Math.cos(a+2.2)*10,my+Math.sin(a+2.2)*10); x.lineTo(mx,my);
+        x.lineTo(mx+Math.cos(a-2.2)*10,my+Math.sin(a-2.2)*10); x.stroke();
+      }
+    } else {
+      x.strokeStyle='#ffd97a'; x.lineWidth=9;
+      x.beginPath(); x.arc(64,68,30,-0.4,Math.PI*1.25); x.stroke();
+      x.fillStyle='#ffd97a';
+      x.beginPath(); x.moveTo(30,52); x.lineTo(52,44); x.lineTo(46,68); x.closePath(); x.fill();
+    }
+    const t=new THREE.CanvasTexture(c); t.colorSpace=THREE.SRGBColorSpace;
+    return t;
+  }
+  // пол уровня: плиты, мох, тень жёлоба, медальон пушки
+  makeFloorTexture(def,curve,cannon){
+    const W=1024,H=768;
+    const c=document.createElement('canvas'); c.width=W; c.height=H;
+    const x=c.getContext('2d');
+    const px=(wx)=>(wx+18)/36*W, py=(wz)=>(wz+13)/26*H;
+    const bg=x.createRadialGradient(W/2,H/2,80,W/2,H/2,720);
+    bg.addColorStop(0,'#1b332c'); bg.addColorStop(1,'#0c1a16');
+    x.fillStyle=bg; x.fillRect(0,0,W,H);
+    // плиты
+    const cell=96;
+    for(let gy=0;gy<H/cell+1;gy++)for(let gx=0;gx<W/cell+1;gx++){
+      const jx=rand(-6,6),jy=rand(-6,6);
+      const l=rand(-0.05,0.06);
+      x.fillStyle='rgba('+(l>0?'190,210,190':'8,14,10')+','+Math.abs(l).toFixed(2)+')';
+      x.fillRect(gx*cell+jx+3,gy*cell+jy+3,cell-6,cell-6);
+      x.strokeStyle='rgba(4,9,7,0.55)'; x.lineWidth=3;
+      x.strokeRect(gx*cell+jx+3,gy*cell+jy+3,cell-6,cell-6);
+    }
+    // мох
+    for(let i=0;i<26;i++){
+      const mx=rand(0,W),my=rand(0,H),r=rand(20,70);
+      const mg=x.createRadialGradient(mx,my,2,mx,my,r);
+      mg.addColorStop(0,'rgba(46,180,90,0.10)'); mg.addColorStop(1,'rgba(46,180,90,0)');
+      x.fillStyle=mg; x.beginPath(); x.arc(mx,my,r,0,7); x.fill();
+    }
+    // трещины
+    x.strokeStyle='rgba(0,0,0,0.28)'; x.lineWidth=2;
+    for(let i=0;i<14;i++){
+      let cx=rand(0,W),cy=rand(0,H);
+      x.beginPath(); x.moveTo(cx,cy);
+      for(let k=0;k<5;k++){ cx+=rand(-40,40); cy+=rand(-40,40); x.lineTo(cx,cy); }
+      x.stroke();
+    }
+    // тень жёлоба по трассе
+    const pts=[]; const v=new THREE.Vector3();
+    for(let i=0;i<=240;i++){ curve.getPointAt(i/240,v); pts.push([px(v.x),py(v.z)]); }
+    const stroke=(w,st)=>{ x.lineWidth=w; x.strokeStyle=st; x.lineJoin='round'; x.lineCap='round';
+      x.beginPath(); x.moveTo(pts[0][0],pts[0][1]); for(const p of pts) x.lineTo(p[0],p[1]); x.stroke(); };
+    stroke(92,'rgba(240,181,61,0.05)');
+    stroke(78,'rgba(0,0,0,0.34)');
+    stroke(46,'rgba(0,0,0,0.28)');
+    // медальон вокруг пушки
+    const cx=px(cannon[0]),cy=py(cannon[1]);
+    x.strokeStyle='rgba(240,181,61,0.18)';
+    for(const r of [52,72,96]){ x.lineWidth=r===72?4:2; x.beginPath(); x.arc(cx,cy,r,0,7); x.stroke(); }
+    x.lineWidth=2;
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      x.beginPath(); x.moveTo(cx+Math.cos(a)*76,cy+Math.sin(a)*76); x.lineTo(cx+Math.cos(a)*92,cy+Math.sin(a)*92); x.stroke();
+    }
+    // мягкие тени под объектами
+    const blob=(wx,wz,r)=>{
+      const bx=px(wx),by=py(wz);
+      const g2=x.createRadialGradient(bx,by,2,bx,by,r);
+      g2.addColorStop(0,'rgba(0,0,0,0.4)'); g2.addColorStop(1,'rgba(0,0,0,0)');
+      x.fillStyle=g2; x.beginPath(); x.arc(bx,by,r,0,7); x.fill();
+    };
+    blob(cannon[0],cannon[1],60);
+    const end=curve.getPointAt(1,new THREE.Vector3());
+    const tan=curve.getTangentAt(1,new THREE.Vector3());
+    blob(end.x+tan.x*2.3,end.z+tan.z*2.3,64);
+    blob(end.x,end.z,44);
+    const st=curve.getPointAt(0,new THREE.Vector3());
+    blob(st.x,st.z,44);
+    for(const t of [[-15.5,-10.5],[15.5,-10.5],[-15.5,10.5],[15.5,10.5]]) blob(t[0],t[1],34);
+    // виньетка и шум
+    const vg=x.createRadialGradient(W/2,H/2,300,W/2,H/2,760);
+    vg.addColorStop(0,'rgba(0,0,0,0)'); vg.addColorStop(1,'rgba(2,7,6,0.6)');
+    x.fillStyle=vg; x.fillRect(0,0,W,H);
+    for(let i=0;i<3500;i++){
+      x.fillStyle='rgba('+(Math.random()<0.5?'200,220,200':'0,0,0')+','+rand(0.02,0.06).toFixed(2)+')';
+      x.fillRect(rand(0,W),rand(0,H),1.5,1.5);
+    }
+    const t=new THREE.CanvasTexture(c);
+    t.colorSpace=THREE.SRGBColorSpace;
+    t.anisotropy=this.renderer.capabilities.getMaxAnisotropy();
+    return t;
+  }
+
+  /* ---------- статичный мир ---------- */
+  buildStaticWorld(){
+    const S=this.scene;
+    // дальний фон-пол
+    const apron=new THREE.Mesh(new THREE.PlaneGeometry(140,100),
+      new THREE.MeshStandardMaterial({color:0x0a1714,roughness:1}));
+    apron.rotation.x=-Math.PI/2; apron.position.y=-0.03; apron.receiveShadow=true; S.add(apron);
+    // основной пол (текстура пересоздаётся под уровень)
+    this.floorMat=new THREE.MeshStandardMaterial({roughness:0.95,metalness:0});
+    this.floor=new THREE.Mesh(new THREE.PlaneGeometry(36,26),this.floorMat);
+    this.floor.rotation.x=-Math.PI/2; this.floor.receiveShadow=true; S.add(this.floor);
+    // факелы по углам
+    this.torches=[];
+    const flameMat=new THREE.MeshStandardMaterial({color:0xff5a1a,emissive:0xff8c2a,emissiveIntensity:3,transparent:true,opacity:0.95});
+    const innerMat=new THREE.MeshStandardMaterial({color:0xffd97a,emissive:0xffe9ad,emissiveIntensity:4});
+    const spots=[[-15.5,-10.5],[15.5,-10.5],[-15.5,10.5],[15.5,10.5]];
+    spots.forEach((p,i)=>{
+      const g=new THREE.Group(); g.position.set(p[0],0,p[1]); S.add(g);
+      const col=new THREE.Mesh(new THREE.CylinderGeometry(0.28,0.38,2.2,12),this.stoneMat);
+      col.position.y=1.1; col.castShadow=true; g.add(col);
+      const bowl=new THREE.Mesh(new THREE.CylinderGeometry(0.46,0.3,0.3,12),this.goldMat);
+      bowl.position.y=2.3; bowl.castShadow=true; g.add(bowl);
+      const flame=new THREE.Mesh(new THREE.ConeGeometry(0.24,0.62,10),flameMat);
+      flame.position.y=2.75; g.add(flame);
+      const inner=new THREE.Mesh(new THREE.ConeGeometry(0.12,0.4,8),innerMat);
+      inner.position.y=2.68; g.add(inner);
+      const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:this.softTex,color:0xff8c3a,transparent:true,opacity:0.3,blending:THREE.AdditiveBlending,depthWrite:false}));
+      glow.position.y=2.8; glow.scale.setScalar(2.4); g.add(glow);
+      let light=null;
+      if(i===0||i===3){ light=new THREE.PointLight(0xff7a2a,55,20,2); light.position.y=2.8; g.add(light); }
+      this.torches.push({flame,inner,glow,light,seed:rand(0,10)});
+    });
+    // разрушенные колонны
+    const pillarSpots=[[-16.6,4,1.6],[16.6,-4,2.4],[-16.2,-9,1.1]];
+    for(const p of pillarSpots){
+      const g=new THREE.Group(); g.position.set(p[0],0,p[1]); S.add(g);
+      const col=new THREE.Mesh(new THREE.CylinderGeometry(0.5,0.62,p[2],14),this.stoneMat);
+      col.position.y=p[2]/2; col.castShadow=true; col.receiveShadow=true; g.add(col);
+      const cap=new THREE.Mesh(new THREE.BoxGeometry(1.3,0.24,1.3),this.goldMat);
+      cap.position.y=p[2]+0.12; cap.castShadow=true; g.add(cap);
+    }
+    // парящая пыль
+    const N=140; this.dustPos=new Float32Array(N*3); this.dustSeed=new Float32Array(N);
+    for(let i=0;i<N;i++){
+      this.dustPos[i*3]=rand(-17,17); this.dustPos[i*3+1]=rand(0.2,7); this.dustPos[i*3+2]=rand(-12,12);
+      this.dustSeed[i]=rand(0,10);
+    }
+    const dg=new THREE.BufferGeometry();
+    dg.setAttribute('position',new THREE.BufferAttribute(this.dustPos,3).setUsage(THREE.DynamicDrawUsage));
+    this.dust=new THREE.Points(dg,new THREE.PointsMaterial({map:this.softTex,size:0.18,transparent:true,opacity:0.35,
+      blending:THREE.AdditiveBlending,depthWrite:false,color:0xffd97a,sizeAttenuation:true}));
+    this.dust.frustumCulled=false; S.add(this.dust);
+  }
+
+  /* ---------- череп и портал ---------- */
+  buildSkull(){
+    const S=this.scene;
+    this.skullG=new THREE.Group(); S.add(this.skullG);
+    const dark=new THREE.MeshStandardMaterial({color:0x1a0f0a,roughness:1});
+    this.eyeMat=new THREE.MeshStandardMaterial({color:0x2a0505,emissive:0xff2233,emissiveIntensity:1.5});
+    const gemMat=new THREE.MeshStandardMaterial({color:0x0a3a20,emissive:0x2ee66b,emissiveIntensity:1.6});
+    const cr=new THREE.Mesh(new THREE.SphereGeometry(1.05,24,18),this.boneMat);
+    cr.scale.set(1,0.92,1.05); cr.position.y=1.35; cr.castShadow=true; this.skullG.add(cr);
+    const brow=new THREE.Mesh(new THREE.BoxGeometry(1.5,0.35,0.6),this.boneMat);
+    brow.position.set(0,1.62,0.55); brow.castShadow=true; this.skullG.add(brow);
+    for(const sx of [-1,1]){
+      const sock=new THREE.Mesh(new THREE.SphereGeometry(0.3,14,12),dark);
+      sock.position.set(sx*0.42,1.45,0.78); this.skullG.add(sock);
+      const eye=new THREE.Mesh(new THREE.SphereGeometry(0.14,10,8),this.eyeMat);
+      eye.position.set(sx*0.42,1.45,0.95); this.skullG.add(eye);
+    }
+    const nose=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.3,3),dark);
+    nose.position.set(0,1.15,0.95); nose.rotation.x=Math.PI/2; this.skullG.add(nose);
+    const toothGeo=new THREE.BoxGeometry(0.14,0.22,0.1);
+    for(let i=0;i<6;i++){
+      const t=new THREE.Mesh(toothGeo,this.boneMat);
+      t.position.set(-0.45+i*0.18,0.98,0.92); this.skullG.add(t);
+    }
+    this.jaw=new THREE.Group(); this.jaw.position.set(0,0.78,0.35); this.skullG.add(this.jaw);
+    const jb=new THREE.Mesh(new THREE.BoxGeometry(1.15,0.42,0.85),this.boneMat);
+    jb.position.set(0,-0.1,0.3); jb.castShadow=true; this.jaw.add(jb);
+    for(let i=0;i<6;i++){
+      const t=new THREE.Mesh(toothGeo,this.boneMat);
+      t.position.set(-0.45+i*0.18,0.15,0.62); this.jaw.add(t);
+    }
+    const circlet=new THREE.Mesh(new THREE.TorusGeometry(1.02,0.09,10,36),this.goldMat);
+    circlet.rotation.x=Math.PI/2-0.25; circlet.position.y=1.9; this.skullG.add(circlet);
+    for(let i=0;i<3;i++){
+      const gem=new THREE.Mesh(new THREE.SphereGeometry(0.12,10,8),gemMat);
+      gem.position.set(-0.4+i*0.4,1.72,0.86); this.skullG.add(gem);
+    }
+    for(const sx of [-1,1]){
+      const horn=new THREE.Mesh(new THREE.ConeGeometry(0.16,0.7,8),this.goldMat);
+      horn.position.set(sx*0.95,2.05,0); horn.rotation.z=-sx*0.5; horn.castShadow=true; this.skullG.add(horn);
+    }
+    this.skullG.scale.setScalar(1.15);
+    // яма-пасть в конце трассы
+    this.pitG=new THREE.Group(); S.add(this.pitG);
+    const hole=new THREE.Mesh(new THREE.CircleGeometry(1.05,32),new THREE.MeshBasicMaterial({color:0x05070a}));
+    hole.rotation.x=-Math.PI/2; hole.position.y=0.03; this.pitG.add(hole);
+    this.pitRingMat=new THREE.MeshStandardMaterial({color:0x330a0a,emissive:0xff2233,emissiveIntensity:1.5});
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(1.05,0.09,10,40),this.pitRingMat);
+    ring.rotation.x=Math.PI/2; ring.position.y=0.06; this.pitG.add(ring);
+    this.pitGlow=new THREE.Sprite(new THREE.SpriteMaterial({map:this.softTex,color:0xff2233,transparent:true,opacity:0.25,blending:THREE.AdditiveBlending,depthWrite:false}));
+    this.pitGlow.position.y=0.2; this.pitGlow.scale.setScalar(3.2); this.pitG.add(this.pitGlow);
+  }
+  buildPortal(){
+    this.portalG=new THREE.Group(); this.scene.add(this.portalG);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(1.0,0.22,12,32),this.stoneMat);
+    ring.castShadow=true; this.portalG.add(ring);
+    const hole=new THREE.Mesh(new THREE.CircleGeometry(0.85,28),new THREE.MeshBasicMaterial({color:0x04080a,side:THREE.DoubleSide}));
+    hole.position.z=-0.05; this.portalG.add(hole);
+    this.portalMat=new THREE.MeshStandardMaterial({color:0x0a2a24,emissive:0x2ee6c8,emissiveIntensity:1.6});
+    const inner=new THREE.Mesh(new THREE.TorusGeometry(0.8,0.05,8,32),this.portalMat);
+    inner.position.z=0.02; this.portalG.add(inner);
+  }
+
+  /* ---------- построение уровня ---------- */
+  buildLevel(n){
+    this.level=n;
+    const def=levelDef(n); this.def=def;
+    // очистка предыдущего уровня
+    this.chain.clear();
+    for(const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles=[];
+    for(const d of this.dying){ this.scene.remove(d.mesh); d.mat.dispose(); }
+    this.dying=[];
+    for(const r of this.rings){ this.scene.remove(r.mesh); r.mat.dispose(); }
+    this.rings=[];
+    $('labels').innerHTML='';
+    $('statusChips').innerHTML='';
+    this.bonus.slow=0; this.bonus.reverse=0;
+    this.combo=0; this.stats={shots:0,hits:0,maxCombo:0};
+    this.levelTime=0; this.levelStartScore=this.score;
+    this.dangerAnnounced=false; this.lastRush=false; this.heartTimer=0;
+    // кривая трассы
+    const pts=def.pts.map(p=>new THREE.Vector3(p[0],CFG.ballY,p[1]));
+    this.curve=new THREE.CatmullRomCurve3(pts,false,'centripetal',0.5);
+    this.curve.arcLengthDivisions=800; this.curve.updateArcLengths();
+    this.curveLen=this.curve.getLength();
+    const L=this.curveLen;
+    // жёлоб (TubeGeometry, видимая внутренняя поверхность) + золотые борта
+    while(this.trackG.children.length){
+      const m=this.trackG.children.pop();
+      m.geometry.dispose();
+      if(m.material&&m.material!==this.goldMat) m.material.dispose();
+    }
+    this.stoneTex.repeat.set(L/3,1);
+    this.grooveMat=new THREE.MeshStandardMaterial({map:this.stoneTex,roughness:0.85,metalness:0.05,side:THREE.BackSide});
+    const groove=new THREE.Mesh(new THREE.TubeGeometry(this.curve,320,0.82,18,false),this.grooveMat);
+    groove.receiveShadow=true; this.trackG.add(groove);
+    const side=new THREE.Vector3(),tan=new THREE.Vector3(),p=new THREE.Vector3();
+    for(const sgn of [-1,1]){
+      const railPts=[];
+      for(let i=0;i<=120;i++){
+        const u=i/120;
+        this.curve.getPointAt(u,p); this.curve.getTangentAt(u,tan);
+        side.crossVectors(tan,UP).normalize();
+        railPts.push(new THREE.Vector3(p.x+side.x*0.72*sgn,p.y+0.30,p.z+side.z*0.72*sgn));
+      }
+      const rc=new THREE.CatmullRomCurve3(railPts,false,'centripetal',0.5);
+      const rail=new THREE.Mesh(new THREE.TubeGeometry(rc,200,0.07,8,false),this.goldMat);
+      rail.castShadow=true; this.trackG.add(rail);
+    }
+    // пол
+    if(this.floorMat.map) this.floorMat.map.dispose();
+    this.floorMat.map=this.makeFloorTexture(def,this.curve,def.cannon);
+    this.floorMat.needsUpdate=true;
+    // позиции черепа, ямы, портала, пушки
+    const end=this.curve.getPointAt(1,new THREE.Vector3());
+    const endTan=this.curve.getTangentAt(1,new THREE.Vector3());
+    this.pitG.position.set(end.x,0,end.z);
+    this.skullG.position.set(end.x+endTan.x*2.3,0,end.z+endTan.z*2.3);
+    this.skullG.rotation.y=Math.atan2(-endTan.x,-endTan.z);
+    const start=this.curve.getPointAt(0,new THREE.Vector3());
+    const startTan=this.curve.getTangentAt(0,new THREE.Vector3());
+    this.portalG.position.set(start.x-startTan.x*0.6,CFG.ballY+0.15,start.z-startTan.z*0.6);
+    this.portalG.rotation.y=Math.atan2(startTan.x,startTan.z);
+    this.shooter.group.position.set(def.cannon[0],0,def.cannon[1]);
+    this.shooter.angle=0;
+    this.curve.getPointAt(0.5,this.aimPoint); this.aimPoint.y=CFG.ballY;
+    // цепочка и пушка
+    this.chain.build(def);
+    this.shooter.resetColors();
+    this.danger=0;
+    $('levelChip').textContent='Ур. '+n+' · '+def.name;
+    this._hudCache={};
+  }
+
+  chainSpeed(){
+    let sp=this.def.speed;
+    if(this.bonus.slow>0) sp*=0.45;
+    if(this.chain.aliveCount()<=6) sp*=1.5;
+    return sp;
+  }
+
+  /* ---------- бонусы ---------- */
+  applyBonus(type,pos){
+    if(type==='slow'){ this.bonus.slow=6; this.announce('Замедление!'); this.addLabel(pos,'Замедление','bonus'); }
+    else{ this.bonus.reverse=2.8; this.announce('Обратный ход!'); this.addLabel(pos,'Назад!','bonus'); }
+    this.audio.bonus();
+    const id='chip-'+type;
+    if(!$(id)){
+      const el=document.createElement('div');
+      el.id=id; el.className='status-chip '+type;
+      el.innerHTML='<svg><use href="#i-'+(type==='slow'?'snow':'reverse')+'"/></svg><span></span>';
+      $('statusChips').appendChild(el);
+    }
+  }
+  updateChips(){
+    const map=[['slow','Замедление'],['reverse','Обратный ход']];
+    for(const [k,name] of map){
+      const el=$('chip-'+k);
+      if(this.bonus[k]>0){ if(el) el.querySelector('span').textContent=name+' '+this.bonus[k].toFixed(1)+'с'; }
+      else if(el) el.remove();
+    }
+  }
+
+  /* ---------- эффекты ---------- */
+  startBallDeath(b){
+    if(b.sprite){ this.scene.remove(b.sprite); b.sprite.material.dispose(); b.sprite=null; }
+    const old=b.mesh.material;
+    const mat=old.clone(); mat.transparent=true;
+    b.mesh.material=mat;
+    if(b.ownMat) old.dispose();
+    b.mesh.castShadow=false;
+    this.dying.push({mesh:b.mesh,mat,t:0,dur:0.3,base:b.mesh.scale.x||1});
+  }
+  updateDying(dt){
+    for(let i=this.dying.length-1;i>=0;i--){
+      const d=this.dying[i];
+      d.t+=dt;
+      const p=clamp(d.t/d.dur,0,1);
+      d.mesh.scale.setScalar(Math.max(0.001,d.base*(1+0.8*p)*(1-p)));
+      d.mat.opacity=1-p;
+      d.mat.emissiveIntensity=2*(1-p);
+      if(p>=1){ this.scene.remove(d.mesh); d.mat.dispose(); this.dying.splice(i,1); }
+    }
+  }
+  spawnRing(pos,hex,count){
+    const mat=new THREE.MeshBasicMaterial({color:hex,transparent:true,opacity:0.9,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,depthWrite:false});
+    const mesh=new THREE.Mesh(this.ringGeo,mat);
+    mesh.rotation.x=-Math.PI/2; mesh.position.set(pos.x,0.75,pos.z);
+    this.scene.add(mesh);
+    this.rings.push({mesh,mat,t:0,dur:0.45,spread:2+count*0.6});
+  }
+  updateRings(dt){
+    for(let i=this.rings.length-1;i>=0;i--){
+      const r=this.rings[i];
+      r.t+=dt;
+      const p=clamp(r.t/r.dur,0,1);
+      r.mesh.scale.setScalar(0.6+p*r.spread);
+      r.mat.opacity=0.9*(1-p);
+      if(p>=1){ this.scene.remove(r.mesh); r.mat.dispose(); this.rings.splice(i,1); }
+    }
+  }
+  flashAt(pos,hex){
+    this.flashLight.color.setHex(hex);
+    this.flashLight.intensity=90;
+    this.flashLight.position.set(pos.x,pos.y+1,pos.z);
+  }
+  shake(a){ this.shakeAmp=Math.min(0.6,this.shakeAmp+a); }
+  addLabel(worldPos,text,cls){
+    const v=this._v3.copy(worldPos).project(this.camera);
+    if(v.z>1) return;
+    const box=$('labels');
+    if(box.children.length>40) box.removeChild(box.firstChild);
+    const el=document.createElement('div');
+    el.className='fl'+(cls?' '+cls:'');
+    el.textContent=text;
+    el.style.left=((v.x*0.5+0.5)*window.innerWidth)+'px';
+    el.style.top=((-v.y*0.5+0.5)*window.innerHeight)+'px';
+    el.addEventListener('animationend',()=>el.remove());
+    box.appendChild(el);
+  }
+  announce(text,cls){
+    const el=$('announce');
+    el.textContent=text;
+    el.className=cls||'';
+    void el.offsetWidth;
+    el.classList.add('show');
+  }
+
+  /* ---------- состояния ---------- */
+  hideScreens(){ for(const id of ['screenStart','screenPause','screenOver','screenClear']) $(id).hidden=true; }
+  startGame(){
+    this.audio.ensure(); this.audio.click();
+    this.score=0; this.displayScore=0;
+    this.buildLevel(1);
+    this.state='playing';
+    this.hideScreens();
+    $('pauseUse').setAttribute('href','#i-pause');
+    this.announce('Уровень 1 · '+this.def.name);
+  }
+  restart(){
+    this.audio.ensure(); this.audio.click();
+    this.score=0; this.displayScore=0;
+    this.buildLevel(1);
+    this.state='playing';
+    this.hideScreens();
+    $('pauseUse').setAttribute('href','#i-pause');
+    this.announce('Уровень 1 · '+this.def.name);
+  }
+  nextLevel(){
+    this.audio.click();
+    this.buildLevel(this.level+1);
+    this.state='playing';
+    this.hideScreens();
+    this.announce('Уровень '+this.level+' · '+this.def.name);
+  }
+  togglePause(){
+    if(this.state==='playing'){
+      this.state='paused';
+      $('screenPause').hidden=false;
+      $('pauseUse').setAttribute('href','#i-play');
+      this.audio.click();
+      $('btnResume').focus({preventScroll:true});
+    } else if(this.state==='paused'){
+      this.state='playing';
+      $('screenPause').hidden=true;
+      $('pauseUse').setAttribute('href','#i-pause');
+      this.audio.click();
+    }
+  }
+  startDying(){
+    if(this.state!=='playing') return;
+    this.state='dying'; this.dyingTimer=0; this.gulpTimer=0;
+    this.audio.over(); this.shake(0.5);
+    document.documentElement.style.setProperty('--danger','1');
+  }
+  onSwallow(b){
+    this.particles.burst(b.mesh.position,0xff2233,8,3,{up:1});
+    b.cleanup();
+    if(this.gulpTimer<=0){ this.audio.gulp(); this.gulpTimer=0.12; }
+  }
+  showOver(){
+    this.state='over';
+    let rec=false;
+    if(this.score>this.best){ this.best=this.score; LS.set('zuma_best',String(this.best)); rec=true; }
+    $('overScore').textContent=this.score;
+    $('overLevel').textContent=this.level;
+    $('overBest').textContent='Рекорд: '+this.best;
+    $('overRecord').innerHTML=rec?'<span class="record">Новый рекорд!</span>':'';
+    $('bestVal').textContent='Рекорд: '+this.best;
+    $('startBest').textContent='Рекорд: '+this.best;
+    this.hideScreens(); $('screenOver').hidden=false;
+    $('btnRetry').focus({preventScroll:true});
+  }
+  startClearing(){
+    this.state='clearing'; this.clearTimer=0; this._fw=[false,false,false];
+    for(const p of this.projectiles) this.scene.remove(p.mesh);
+    this.projectiles=[];
+    this.audio.win();
+  }
+  showClear(){
+    const acc=this.stats.shots?this.stats.hits/this.stats.shots:1;
+    const levelBonus=200, accBonus=Math.round(acc*300/10)*10, comboBonus=this.stats.maxCombo*50;
+    this.score+=levelBonus+accBonus+comboBonus;
+    let rec=false;
+    if(this.score>this.best){ this.best=this.score; LS.set('zuma_best',String(this.best)); rec=true; }
+    $('clearName').textContent=this.def.name;
+    $('stAcc').textContent=Math.round(acc*100)+'%';
+    $('stCombo').textContent='×'+Math.max(1,this.stats.maxCombo);
+    $('stTime').textContent=fmtTime(this.levelTime);
+    $('stScore').textContent=this.score-this.levelStartScore;
+    $('clearBonus').innerHTML='Бонус за уровень <b>+'+levelBonus+'</b> · точность <b>+'+accBonus+'</b> · комбо <b>+'+comboBonus+'</b>';
+    $('clearTotal').textContent=this.score;
+    $('clearRecord').innerHTML=rec?'<span class="record">Новый рекорд!</span>':'';
+    $('bestVal').textContent='Рекорд: '+this.best;
+    $('startBest').textContent='Рекорд: '+this.best;
+    this.state='clear';
+    this.hideScreens(); $('screenClear').hidden=false;
+    $('btnNext').focus({preventScroll:true});
+  }
+
+  /* ---------- снаряды ---------- */
+  updateProjectiles(dt){
+    const R=CFG.ballR, hitD=(2*R*0.94)*(2*R*0.94);
+    const T=this._v2;
+    for(const p of this.projectiles){
+      if(p.dead) continue;
+      const steps=Math.max(1,Math.ceil(CFG.projSpeed*dt/(R*0.8)));
+      for(let s=0;s<steps&&!p.dead;s++){
+        p.pos.addScaledVector(p.vel,dt/steps);
+        if(Math.abs(p.pos.x)>17.5||Math.abs(p.pos.z)>12.5){
+          p.dead=true;
+          this.particles.burst(p.pos,COLORS[p.color].hex,6,2,{up:0.5,size:0.25});
+          break;
+        }
+        let best=null,bestD=Infinity,bestSeg=-1,bestIdx=-1;
+        for(let si=0;si<this.chain.segs.length;si++){
+          const bs=this.chain.segs[si].balls;
+          for(let bi=0;bi<bs.length;bi++){
+            const b=bs[bi];
+            if(!b.mesh.visible) continue;
+            const d=p.pos.distanceToSquared(b.mesh.position);
+            if(d<bestD){ bestD=d; best=b; bestSeg=si; bestIdx=bi; }
+          }
+        }
+        if(best&&bestD<hitD){
+          p.dead=true;
+          this.stats.hits++;
+          this.curve.getTangentAt(clamp(best.visualDist/this.curveLen,0,1),T);
+          const side=this._v3.copy(p.pos).sub(best.mesh.position).dot(T)>0?'front':'back';
+          const k=side==='front'?bestIdx:bestIdx+1;
+          this.chain.insertAt(bestSeg,k,p.color,side);
+          this.audio.insert();
+          this.particles.burst(p.pos,0xffffff,6,3,{up:1,size:0.25});
+          this.shake(0.04);
+          const seg=this.chain.segs[bestSeg];
+          const run=this.chain.findRun(seg,k);
+          if(run.count>=3) this.chain.explodeRun(seg,run.start,run.count,'shot');
+          break;
+        }
+      }
+      if(!p.dead){
+        p.mesh.position.copy(p.pos);
+        p.mesh.rotation.x+=dt*8; p.mesh.rotation.z+=dt*5;
+        this.particles.burst(p.pos,COLORS[p.color].hex,1,0.5,{up:0.2,size:0.2,life:[0.12,0.22],gravity:0});
+      }
+    }
+    for(let i=this.projectiles.length-1;i>=0;i--){
+      if(this.projectiles[i].dead){ this.scene.remove(this.projectiles[i].mesh); this.projectiles.splice(i,1); }
+    }
+  }
+
+  /* ---------- обновления мира ---------- */
+  updateDanger(dt){
+    const head=this.chain.segs.length?this.chain.segs[0].head:0;
+    this.danger=clamp(head/this.curveLen,0,1);
+    if(this.danger>0.78){
+      this.heartTimer-=dt;
+      if(this.heartTimer<=0){
+        this.audio.heartbeat();
+        this.heartTimer=1.1-0.65*clamp((this.danger-0.78)/0.22,0,1);
+      }
+      if(!this.dangerAnnounced){ this.dangerAnnounced=true; this.announce('Опасность!','combo'); }
+    } else if(this.danger<0.7) this.dangerAnnounced=false;
+    document.documentElement.style.setProperty('--danger',String(clamp((this.danger-0.7)/0.3,0,1)*0.85));
+  }
+  updateSkull(dt){
+    const d=this.state==='dying'?1:this.danger;
+    const pulse=d>0.78?(0.5+0.5*Math.sin(this.vt*10))*3:0;
+    this.eyeMat.emissiveIntensity=1.5+d*5+pulse;
+    this.pitRingMat.emissiveIntensity=1.2+d*2.5+pulse*0.6;
+    this.pitGlow.material.opacity=0.2+d*0.5;
+    const target=this.state==='dying'?0.55:(d>0.85?0.35:0.06+0.04*Math.sin(this.vt*1.4));
+    this.jaw.rotation.x+=(target-this.jaw.rotation.x)*(1-Math.exp(-8*dt));
+    this.portalMat.emissiveIntensity=1.4+0.5*Math.sin(this.vt*2.2);
+  }
+  updateTorches(dt){
+    for(const t of this.torches){
+      const n=Math.sin(this.vt*9+t.seed)*0.5+Math.sin(this.vt*23+t.seed*2)*0.3+Math.sin(this.vt*4.3+t.seed)*0.2;
+      t.flame.scale.set(1+n*0.12,1+n*0.25,1+n*0.12);
+      t.inner.scale.setScalar(1+n*0.2);
+      t.glow.material.opacity=0.26+n*0.08;
+      if(t.light) t.light.intensity=55*(0.82+0.28*n);
+    }
+  }
+  updateDust(dt){
+    const N=this.dustSeed.length;
+    for(let i=0;i<N;i++){
+      this.dustPos[i*3+1]+=dt*0.16;
+      this.dustPos[i*3]+=Math.sin(this.vt*0.4+this.dustSeed[i])*dt*0.12;
+      if(this.dustPos[i*3+1]>7.2) this.dustPos[i*3+1]=0.2;
+    }
+    this.dust.geometry.attributes.position.needsUpdate=true;
+  }
+  updateCamera(dt){
+    this.shakeAmp*=Math.exp(-6*dt);
+    const drift=this.state==='menu'?0.6:0.15;
+    this.camera.position.set(
+      this.camBase.x+Math.sin(this.vt*0.13)*drift+(Math.random()-0.5)*this.shakeAmp,
+      this.camBase.y+(Math.random()-0.5)*this.shakeAmp*0.6,
+      this.camBase.z+Math.cos(this.vt*0.1)*drift*0.5+(Math.random()-0.5)*this.shakeAmp
+    );
+    this.camera.lookAt(this.camTarget);
+  }
+  updateAimVisuals(){
+    const play=this.state==='playing';
+    this.reticle.visible=play; this.dotsG.visible=play;
+    if(!play) return;
+    this.reticle.position.set(this.aimPoint.x,0.05,this.aimPoint.z);
+    this.reticle.scale.setScalar(1+0.08*Math.sin(this.vt*6));
+    const dir=this._v1.copy(this.aimPoint).sub(this.shooter.group.position); dir.y=0;
+    if(dir.lengthSq()>0.01){
+      dir.normalize();
+      for(let i=0;i<this.dots.length;i++){
+        const d=1.9+i*0.75;
+        this.dots[i].position.set(this.shooter.group.position.x+dir.x*d,CFG.ballY,this.shooter.group.position.z+dir.z*d);
+      }
+    }
+  }
+  updateHUD(dt){
+    this.displayScore+=(this.score-this.displayScore)*(1-Math.exp(-10*dt));
+    const sc=Math.round(this.displayScore);
+    const c=this._hudCache;
+    if(c.sc!==sc){ c.sc=sc; $('scoreVal').textContent=sc; }
+    const alive=this.chain.aliveCount();
+    if(c.alive!==alive){
+      c.alive=alive;
+      $('ballsChip').textContent='Шары: '+alive;
+      $('ballsBar').style.width=Math.round((1-alive/this.def.count)*100)+'%';
+    }
+    const dp=Math.round(this.danger*100);
+    if(c.dp!==dp){ c.dp=dp; $('dangerFill').style.width=dp+'%'; }
+    const hot=this.danger>0.78;
+    if(c.hot!==hot){ c.hot=hot; $('dangerWrap').classList.toggle('hot',hot); }
+  }
+
+  /* ---------- режимы ---------- */
+  menuUpdate(dt){
+    this.aimPoint.set(Math.sin(this.vt*0.3)*8,CFG.ballY,Math.cos(this.vt*0.23)*5);
+    this.chain.update(dt);
+    this.shooter.update(dt);
+  }
+  playUpdate(dt){
+    this.levelTime+=dt;
+    this.bonus.slow=Math.max(0,this.bonus.slow-dt);
+    this.bonus.reverse=Math.max(0,this.bonus.reverse-dt);
+    this.chain.update(dt);
+    if(this.state!=='playing') return;
+    this.shooter.update(dt);
+    this.updateProjectiles(dt);
+    this.updateChips();
+    this.updateDanger(dt);
+    const alive=this.chain.aliveCount();
+    if(alive===0){ this.startClearing(); return; }
+    if(alive<=6&&!this.lastRush){ this.lastRush=true; this.announce('Последние шары!','combo'); }
+  }
+  dyingUpdate(dt){
+    this.dyingTimer+=dt; this.gulpTimer-=dt;
+    this.chain.update(dt);
+    if(this.chain.aliveCount()===0||this.dyingTimer>2.6) this.showOver();
+  }
+  clearingUpdate(dt){
+    this.clearTimer+=dt;
+    const marks=[0,0.35,0.7];
+    for(let i=0;i<3;i++){
+      if(!this._fw[i]&&this.clearTimer>=marks[i]){
+        this._fw[i]=true;
+        const pos=new THREE.Vector3(rand(-8,8),rand(1.5,3.5),rand(-5,5));
+        this.particles.burst(pos,[0xffd97a,0x2ee66b,0x3fa4ff][i],60,9,{gravity:0.35,up:3,size:0.5,life:[0.5,1]});
+        this.audio.bonus();
+      }
+    }
+    if(this.clearTimer>=1.25) this.showClear();
+  }
+
+  /* ---------- главный цикл ---------- */
+  tick(t){
+    const dt=clamp((t-this.lastT)/1000,0,0.05); this.lastT=t;
+    this.vt+=dt;
+    if(this.state==='menu') this.menuUpdate(dt);
+    else if(this.state==='playing') this.playUpdate(dt);
+    else if(this.state==='dying') this.dyingUpdate(dt);
+    else if(this.state==='clearing') this.clearingUpdate(dt);
+    this.particles.update(dt);
+    this.updateDying(dt);
+    this.updateRings(dt);
+    this.flashLight.intensity*=Math.exp(-9*dt);
+    this.updateTorches(dt);
+    this.updateDust(dt);
+    this.updateSkull(dt);
+    this.updateAimVisuals();
+    this.updateCamera(dt);
+    this.updateHUD(dt);
+    this.composer.render();
+    if(!this.booted){
+      this.booted=true; window.__zumaBoot=true;
+      $('boot').classList.add('done');
+      setTimeout(()=>{ const b=$('boot'); if(b) b.remove(); },700);
+    }
+  }
+
+  /* ---------- размер окна и кадрирование ---------- */
+  frameBoard(){
+    const w=window.innerWidth,h=window.innerHeight,aspect=w/h;
+    const pr=Math.min(window.devicePixelRatio||1,1.75);
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w,h);
+    this.camera.aspect=aspect; this.camera.fov=42;
+    const t=Math.tan(THREE.MathUtils.degToRad(21));
+    const dist=Math.max(31,17.2/(t*aspect),12.5/t);
+    this.camBase.copy(this.viewDir).multiplyScalar(dist).add(this.camTarget);
+    this.scene.fog.near=dist+6; this.scene.fog.far=dist+60;
+    this.camera.updateProjectionMatrix();
+    this.composer.setPixelRatio(pr);
+    this.composer.setSize(w,h);
+    this.particles.mat.uniforms.uScale.value=this.renderer.domElement.height/(2*t);
+  }
+
+  /* ---------- ввод ---------- */
+  updateAim(e){
+    this.ndc.set((e.clientX/window.innerWidth)*2-1,-(e.clientY/window.innerHeight)*2+1);
+    this.raycaster.setFromCamera(this.ndc,this.camera);
+    const hit=this.raycaster.ray.intersectPlane(this.groundPlane,this._v1);
+    if(hit) this.aimPoint.set(clamp(hit.x,-16.5,16.5),CFG.ballY,clamp(hit.z,-12,12));
+  }
+  syncSoundUI(){
+    const m=this.audio.muted;
+    $('soundUse').setAttribute('href',m?'#i-sound-off':'#i-sound-on');
+    $('btnSound').setAttribute('aria-pressed',String(!m));
+    $('btnSoundStart').textContent=m?'выключен':'включён';
+    $('btnSoundPause').textContent=m?'выключен':'включён';
+  }
+  toggleMute(){
+    this.audio.ensure();
+    this.audio.setMuted(!this.audio.muted);
+    this.syncSoundUI();
+  }
+  bindEvents(){
+    const canvas=$('scene');
+    window.addEventListener('resize',()=>this.frameBoard());
+    canvas.addEventListener('pointermove',e=>this.updateAim(e));
+    canvas.addEventListener('pointerdown',e=>{
+      this.audio.ensure();
+      if(e.button===0&&this.state==='playing'){ this.updateAim(e); this.shooter.fire(); }
+    });
+    canvas.addEventListener('contextmenu',e=>{
+      e.preventDefault();
+      if(this.state==='playing') this.shooter.swap();
+    });
+    window.addEventListener('keydown',e=>{
+      if(e.code==='Space'){ e.preventDefault(); this.audio.ensure(); if(this.state==='playing') this.shooter.swap(); }
+      else if(e.code==='KeyP'||e.code==='Escape'){ if(this.state==='playing'||this.state==='paused') this.togglePause(); }
+      else if(e.code==='KeyR'){ this.restart(); }
+      else if(e.code==='KeyM'){ this.toggleMute(); }
+    });
+    document.addEventListener('visibilitychange',()=>{ if(document.hidden&&this.state==='playing') this.togglePause(); });
+    $('btnStart').addEventListener('click',()=>this.startGame());
+    $('btnResume').addEventListener('click',()=>this.togglePause());
+    $('btnRetry').addEventListener('click',()=>this.restart());
+    $('btnNext').addEventListener('click',()=>this.nextLevel());
+    $('btnRestartPause').addEventListener('click',()=>this.restart());
+    $('btnRestartClear').addEventListener('click',()=>this.restart());
+    $('btnPause').addEventListener('click',()=>{ this.audio.ensure(); this.togglePause(); });
+    $('btnRestart').addEventListener('click',()=>this.restart());
+    $('btnSwap').addEventListener('click',()=>{ this.audio.ensure(); this.shooter.swap(); });
+    $('btnSound').addEventListener('click',()=>this.toggleMute());
+    $('btnSoundStart').addEventListener('click',()=>this.toggleMute());
+    $('btnSoundPause').addEventListener('click',()=>this.toggleMute());
+  }
+}
+
+/* ============================================================
+   ЗАПУСК
+   ============================================================ */
+try{
+  const game=new Game();
+  game.init();
+}catch(err){
+  console.error(err);
+  const b=$('boot'); if(b) b.classList.add('done');
+  $('fatalMsg').textContent='Не удалось запустить игру: '+(err&&err.message?err.message:'WebGL недоступен')+'. Обновите страницу или попробуйте другой браузер.';
+  $('fatal').hidden=false;
+}
 </script>
 </body>
 </html>
