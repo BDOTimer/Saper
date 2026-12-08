@@ -10,6 +10,13 @@
  * ступеньку высотой до STEP_HEIGHT (телепорт вверх + проверка поверхности).
  * При спуске — «слип» к полу, чтобы не подпрыгивать на каждой ступени.
  *
+ * Камера: НИКОГДА не следует за капсулой 1:1 — физика тикает фиксированными шагами
+ * (60 Гц), и прямое копирование позиции даёт дрожание. Вместо этого позиция камеры
+ * сглаживается экспоненциальным фильтром с горизонтальным упреждением по скорости.
+ * Покачивание при ходьбе — низкочастотное, в такт шагам (~2.2 Гц ходьба, ~3 Гц бег):
+ * вертикаль + боковой свей (вдвое медленнее) + лёгкий крен, амплитуда и частота
+ * сглаживаются, чтобы ритм не «дёргался» при разгоне и шагах на ступени.
+ *
  * Управление: WASD/стрелки — движение, мышь — обзор (PointerLock),
  * Shift — бег, Space — прыжок. Защита от выпадения в космос: респаун.
  */
@@ -28,6 +35,13 @@ const ACCEL_AIR = 5;
 const STEP_HEIGHT = 0.55; // максимальная высота ступени, на которую умеет шагать перс
 const EYE_HEIGHT = 0.8;   // от центра капсулы до глаз (центр на 0.9 над ногами)
 const CAPSULE_HALF = 0.9; // половина высоты капсулы
+
+/* --- плавность камеры (анти-дрожание) --- */
+const CAM_FOLLOW = 32;     // жёсткость следования (1/с): выше — жёстче, ниже — плавнее
+const CAM_PREDICT = 0.035; // упреждение (с) по скорости: компенсирует задержку сглаживания
+const BOB_AMP = 0.042;     // вертикальная амплитуда покачивания на беге (м)
+const BOB_SIDE = 0.5;      // доля бокового свея от вертикальной амплитуды
+const BOB_ROLL = 0.09;     // доля крена (рад на метр амплитуды, ~0.2° максимум)
 
 export class PlayerController {
   constructor(scene, canvas, havokReady, spawnPos, spawnYaw) {
@@ -53,6 +67,9 @@ export class PlayerController {
     this._groundN = null;        // нормаль пола (для пандусов, fallback)
     this._lastPos = new Vector3(); // позиция в начале прошлого кадра (детект упора)
     this._lastIntent = 0;          // планируемый горизонтальный шаг прошлого кадра
+    this._camBase = this.spawnPos.add(new Vector3(0, EYE_HEIGHT, 0)); // сглаженная база камеры
+    this._camInit = false;         // первая привязка камеры — без сглаживания
+    this._bobSpeed = 0;            // сглаженная скорость для частоты/амплитуды покачивания
 
     this._createCamera();
     if (this.havokReady) this._createHavokBody();
@@ -279,8 +296,6 @@ export class PlayerController {
       tz -= n.z * d;
       ty = -n.y * d; // вертикальная составляющая вдоль склона (вверх/вниз)
     }
-    const walkH = Math.sqrt(tx * tx + tz * tz); // скорость ходьбы без прижима (для HUD)
-
     // вертикаль: прыжок / прижим / гравитация
     if (this.grounded && this.jumpQueued) {
       ty = JUMP_SPEED;
@@ -327,12 +342,11 @@ export class PlayerController {
         this.body.setLinearVelocity(this.vel);
       }
     }
-    this.speedH = stepped ? v.x * v.x + v.z * v.z : walkH * walkH;
-    this.speedH = Math.sqrt(this.speedH);
+    // фактическая горизонтальная скорость (для HUD, FOV и покачивания)
+    this.speedH = Math.hypot(this.vel.x, this.vel.z);
 
-    // камера следует за телом
-    const bob = this._bobOffset(dt);
-    this.camera.position.set(pos.x, pos.y + EYE_HEIGHT + bob, pos.z);
+    // камера: сглаженное следование + покачивание в такт шагам
+    this._followCamera(dt, pos.x, pos.y, pos.z, v.x, v.y, v.z);
 
     // запоминаем план кадра для детекта упора в следующем кадре
     this._lastPos.copyFrom(pos);
@@ -428,26 +442,95 @@ export class PlayerController {
     }
     this._wasGrounded = this.grounded;
 
-    // ноги = позиция тела; камера следует за телом
+    // ноги = позиция тела
     this.feet.set(body.position.x, body.position.y, body.position.z);
-    this.speedH = Math.sqrt(this.vel.x ** 2 + this.vel.z ** 2);
+    this.speedH = Math.hypot(this.vel.x, this.vel.z);
 
-    const bob = this._bobOffset(dt);
-    cam.position.set(body.position.x, body.position.y + EYE_HEIGHT + bob, body.position.z);
+    // камера: сглаженное следование + покачивание в такт шагам
+    this._followCamera(dt, body.position.x, body.position.y, body.position.z,
+      this.vel.x, this.vel.y, this.vel.z);
 
     if (this.feet.y < -45 || !isFinite(this.feet.y)) this._respawnFallback();
   }
 
-  _bobOffset(dt) {
-    const moving = this.grounded && this.speedH > 0.6;
-    const targetAmp = moving ? 0.032 * Math.min(1, this.speedH / SPRINT_SPEED + 0.35) : 0;
-    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 8);
-    if (moving) this.bobPhase += dt * (7 + this.speedH * 0.8);
-    return Math.sin(this.bobPhase * Math.PI * 2) * this.bobAmp;
+  /* ---------------- Плавная камера и покачивание ----------------
+   *
+   * Дрожание при ходьбе возникает из трёх источников, и все три здесь устранены:
+   *  1) Физика Havok тикает фиксированными шагами (1/60 с), рендер — со своей частотой.
+   *     Прямое копирование позиции капсулы в камеру даёт ступенчатое движение.
+   *     → экспоненциальное сглаживание + упреждение по скорости (CAM_PREDICT).
+   *  2) Контактный решатель микроколеблет капсулу (прижим −1.8 м/с в пол).
+   *     → тот же фильтр глотает микроколебания.
+   *  3) Частота покачивания 9–12 Гц — это тремор, а не покачивание.
+   *     → частота шагов: ~2.2 Гц ходьба, ~3 Гц бег; боковой свей и крен вдвое
+   *       медленнее, амплитуда/частота сглаживаются (без «дёрганья» ритма).
+   */
+
+  /** Офферты покачивания: {up, side, roll} — низкочастотные, в такт шагам */
+  _bob(dt) {
+    // сглаженная скорость: частота и амплитуда не меняются скачком
+    // (разгон, ступени, упор в стену — ритм остаётся ровным)
+    this._bobSpeed += (this.speedH - this._bobSpeed) * Math.min(1, dt * 6);
+
+    const moving = this.grounded && this._bobSpeed > 0.6;
+    const targetAmp = moving
+      ? BOB_AMP * (0.5 + 0.5 * Math.min(1, this._bobSpeed / SPRINT_SPEED))
+      : 0;
+    this.bobAmp += (targetAmp - this.bobAmp) * Math.min(1, dt * 9);
+
+    if (moving) {
+      // фаза в «шагах»: прирост = частота шагов (Гц). Ходьба 3 м/с ≈ 2.2 Гц, бег 6 ≈ 3 Гц
+      this.bobPhase += dt * (1.4 + this._bobSpeed * 0.26);
+      if (this.bobPhase > 1024) this.bobPhase %= 2; // периодичность sin/cos — переход плавный
+    } else if (this.bobAmp < 0.0015) {
+      this.bobAmp = 0;
+      this.bobPhase = 0; // следующая ходьба начнётся с нулевой точки — без рывка
+    }
+
+    const a = this.bobPhase * Math.PI * 2;
+    const up = Math.sin(a) * this.bobAmp;                     // «шаг»: проседание на каждый шаг
+    const side = Math.cos(a * 0.5) * this.bobAmp * BOB_SIDE;  // свей влево-вправо (цикл на два шага)
+    const roll = Math.cos(a * 0.5) * this.bobAmp * BOB_ROLL;  // лёгкий крен в такт свею
+    return { up, side, roll };
+  }
+
+  /** Камера следует за телом через экспоненциальный фильтр (анти-дрожание).
+   *  Телепорты (респаун) дальше 2.5 м — мгновенно, шаги/слипы на лестницах — плавно. */
+  _followCamera(dt, px, py, pz, vx, vy, vz) {
+    // упреждение: горизонталь всегда, вертикаль только в полёте (прыжок/падение)
+    const tx = px + vx * CAM_PREDICT;
+    const tz = pz + vz * CAM_PREDICT;
+    const ty = py + EYE_HEIGHT + (this.grounded ? 0 : vy * CAM_PREDICT);
+
+    const dx = tx - this._camBase.x;
+    const dy = ty - this._camBase.y;
+    const dz = tz - this._camBase.z;
+    if (!this._camInit || dx * dx + dy * dy + dz * dz > 6.25) {
+      // телепорт / первая привязка — без сглаживания
+      this._camBase.set(tx, ty, tz);
+      this._camInit = true;
+    } else {
+      const k = 1 - Math.exp(-CAM_FOLLOW * dt); // независимая от FPS жёсткость
+      this._camBase.x += dx * k;
+      this._camBase.y += dy * k;
+      this._camBase.z += dz * k;
+    }
+
+    const b = this._bob(dt);
+    const cam = this.camera;
+    // «право» камеры в горизонте — свей не зависит от наклона взгляда
+    const yaw = cam.rotation.y;
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    cam.position.set(
+      this._camBase.x + rx * b.side,
+      this._camBase.y + b.up,
+      this._camBase.z + rz * b.side
+    );
+    cam.rotation.z = b.roll; // мышиный ввод не трогает ось Z — крен только здесь
   }
 
   _updateFeel(dt) {
-    // лёгкое расширение FOV при спринте
+    // лёгкое расширение FOV при спринте (само покачивание — в _followCamera)
     const cam = this.camera;
     const targetFov = this._sprinting() && this.speedH > 4.4 ? 1.06 : 0.95;
     cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 5);

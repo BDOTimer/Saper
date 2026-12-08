@@ -245,7 +245,7 @@ class HUDManager {
     if (mode === 'pause') { this.el.cardTitle.textContent = 'ПАУЗА'; this.el.cardSub.textContent = 'Кликните по экрану, чтобы продолжить · пульт справа доступен'; }
     else { this.el.cardTitle.textContent = 'УПРАВЛЕНИЕ ГОТОВО'; this.el.cardSub.textContent = 'Кликните по экрану, чтобы захватить мышь'; }
   }
-  caption(i) {
+  caption(i, hold = 5000) {
     if (i === this._capIdx) return;
     if (i < 0 && this._capSticky) return;
     this._capIdx = i;
@@ -263,9 +263,23 @@ class HUDManager {
         this._capHideT = setTimeout(() => {
           this._capSticky = false; this._capHideT = 0;
           this.caption(-1);
-        }, 5000);
+        }, hold);
       }
     }, 240);
+  }
+  welcome(hold = 5000) {
+    const last = this.captions.length - 1;
+    if (this._capIdx === last && this.el.cap.classList.contains('show')) {
+      clearTimeout(this._capHideT);
+      this._capSticky = true;
+      this._capHideT = setTimeout(() => {
+        this._capSticky = false; this._capHideT = 0;
+        this.caption(-1);
+      }, hold);
+      return;
+    }
+    this._capIdx = -2;
+    this.caption(last, hold);
   }
   cineProgress(t) { this.el.cineBar.style.width = (t * 100) + '%'; }
   toast(msg, type = 'info', sub = '') {
@@ -814,13 +828,13 @@ class StationBuilder {
         const sm = this.signTex(`0${idx + 1} · ${mod}`, 'РАДИАЛЬНЫЙ КОРИДОР C-' + (idx + 1), PAL.cyan);
         this.panelMesh(hub, sm, 6.4, 1.6, d.x * 25.2, 6.6, d.z * 25.2, yaw + Math.PI);
       } else {
-        this.box(hub, M.wall, facetW, 2.2, .55, px, 1.1, pz, yaw);
-        this.box(hub, M.glass, facetW - .5, 3.2, .16, d.x * 25.6, 3.8, d.z * 25.6, yaw);
-        this.box(hub, M.wall, facetW, 3.6, .55, px, 7.2, pz, yaw);
+        this.box(hub, M.wall, facetW, 1, .55, px, .5, pz, yaw);
+        this.box(hub, M.glass, facetW - .5, 3.2, .16, d.x * 25.6, 2.6, d.z * 25.6, yaw);
+        this.box(hub, M.wall, facetW, 4.8, .55, px, 6.6, pz, yaw);
         for (const s of [-1, 0, 1])
-          this.box(hub, M.trim, .28, 3.3, .4, px + t.x * s * facetW / 3.2, 3.8, pz + t.z * s * facetW / 3.2, yaw);
-        this.strip(hub, M.neonCyan, facetW - .4, px - d.x * .35, 2.26, pz - d.z * .35, yaw);
-        this.strip(hub, M.neonCyan, facetW - .4, px - d.x * .35, 5.42, pz - d.z * .35, yaw);
+          this.box(hub, M.trim, .28, 3.3, .4, px + t.x * s * facetW / 3.2, 2.6, pz + t.z * s * facetW / 3.2, yaw);
+        this.strip(hub, M.neonCyan, facetW - .4, px - d.x * .35, 1.06, pz - d.z * .35, yaw);
+        this.strip(hub, M.neonCyan, facetW - .4, px - d.x * .35, 4.22, pz - d.z * .35, yaw);
       }
       /* галерея (мезонин) */
       this.box(hub, M.floor, facetW - .15, .35, 4.2, d.x * 23.6, 5.2, d.z * 23.6, yaw);
@@ -866,6 +880,7 @@ class StationBuilder {
     const datM = this._holoMat('hubDat', 'data');
     for (let i = 0; i < 4; i++) {
       const p = this.panelMesh(hub, datM, 1.7, 1.05, 4.6, 3.1, 0, 0, true);
+      p.billboardMode = Mesh.BILLBOARDMODE_Y | Mesh.BILLBOARDMODE_USE_POSITION;
       this.hub.orbitPanels.push({ mesh: p, phase: i * Math.PI / 2, r: 4.6, y: 3.1 });
     }
     /* скамьи, кадки, указатели */
@@ -899,11 +914,12 @@ class StationBuilder {
       this.panelMesh(hub, nm, 13, 3.2, d.x * 26.4, 7, d.z * 26.4, yawRadial(phi));
     }
   }
-  _holoMat(name, kind) {
+  _holoMat(name, kind, flip = false) {
     if (!this._holoMats) this._holoMats = {};
     if (this._holoMats[name]) return this._holoMats[name];
     const t = new DynamicTexture('holo' + name, { width: 256, height: 256 }, this.scene, false);
     t.hasAlpha = true;
+    if (flip) { t.uScale = -1; t.uOffset = 1; }
     t.update();
     const m = new StandardMaterial('holoM' + name, this.scene);
     m.emissiveTexture = t; m.opacityTexture = t; m.disableLighting = true;
@@ -941,11 +957,11 @@ class StationBuilder {
         cb(M.floor, 7.6, .5, len, rm, 0, -.25);
       }
       for (const s of [-1, 1]) {
-        cb(M.wall, .4, 2.3, len, rm, s * 3.9, 1.15);
-        cb(M.glass, .14, 1.5, len, rm, s * 3.86, 3.05);
-        cb(M.wall, .4, 1.75, len, rm, s * 3.9, 4.73);
+        cb(M.wall, .4, 1.1, len, rm, s * 3.9, .55);
+        cb(M.glass, .14, 1.5, len, rm, s * 3.86, 1.85);
+        cb(M.wall, .4, 3, len, rm, s * 3.9, 4.1);
         this.strip(area, M.neonCyan, len, ...at(rm, s * 3.55, .05), yaw);
-        this.strip(area, M.neonCyan, len, ...at(rm, s * 3.66, 2.32), yaw, .08, .05);
+        this.strip(area, M.neonCyan, len, ...at(rm, s * 3.66, 1.12), yaw, .08, .05);
       }
       cb(M.ceil, 8.2, .4, len, rm, 0, 5.8);
       for (let r = r0 + 3; r < r1 - 2; r += 6) {
@@ -954,7 +970,7 @@ class StationBuilder {
       }
       for (let r = r0 + 6; r < r1 - 4; r += 12) {
         this.box(area, M.neonWhite, 2.6, .07, .55, ...at(r, 0, 5.58), yaw, 'deco');
-        this.greebles.push({ x: d.x * r + t.x * 3.6, y: 1.35, z: d.z * r + t.z * 3.6, ry: yaw, v: Math.floor(rnd() * 3) });
+        this.greebles.push({ x: d.x * r + t.x * 3.6, y: 3, z: d.z * r + t.z * 3.6, ry: yaw, v: Math.floor(rnd() * 3) });
         this.greebles.push({ x: d.x * (r + 3) - t.x * 3.6, y: 4.4, z: d.z * (r + 3) - t.z * 3.6, ry: yaw, v: Math.floor(rnd() * 3) });
       }
     }
@@ -993,10 +1009,10 @@ class StationBuilder {
         continue;
       }
       if (opts.bandK && opts.bandK.includes(k)) {
-        this.box(area, M.wall, fw, 2.4, .55, px, 1.2, pz, yaw);
-        this.box(area, M.glass, fw - .4, 2.6, .16, center.x + d.x * (Rw - .15), 3.7, center.z + d.z * (Rw - .15), yaw);
-        this.box(area, M.wall, fw, 7, .55, px, 8.5, pz, yaw);
-        this.strip(area, M.neonCyan, fw - .3, px - d.x * .35, 2.45, pz - d.z * .35, yaw);
+        this.box(area, M.wall, fw, 1.05, .55, px, .525, pz, yaw);
+        this.box(area, M.glass, fw - .4, 2.6, .16, center.x + d.x * (Rw - .15), 2.35, center.z + d.z * (Rw - .15), yaw);
+        this.box(area, M.wall, fw, 8.35, .55, px, 7.825, pz, yaw);
+        this.strip(area, M.neonCyan, fw - .3, px - d.x * .35, 1.1, pz - d.z * .35, yaw);
         continue;
       }
       if (opts.collarK === k) {
@@ -1046,7 +1062,7 @@ class StationBuilder {
     const body = MeshBuilder.CreateBox('cons', { width: 1.9, height: 1.12, depth: .8 }, this.scene);
     body.position.set(x, .56, z); body.rotation.y = yaw; body.material = M.hullDark;
     body.checkCollisions = true; body.isPickable = true;
-    const scrM = this._holoMat('cons' + action, 'data');
+    const scrM = this._holoMat('cons' + action, 'data', true);
     const scr = MeshBuilder.CreatePlane('consScr', { width: 1.7, height: .8, sideOrientation: Mesh.DOUBLESIDE }, this.scene);
     scr.parent = body; scr.position.set(0, .78, .12); scr.rotation.x = -.5; scr.material = scrM; scr.isPickable = true;
     const ring = MeshBuilder.CreateTorus('consRing', { diameter: 2.4, thickness: .06, tessellation: 28 }, this.scene);
@@ -1111,7 +1127,7 @@ class StationBuilder {
       this.box(area, M.hullDark, 2.3, .95, .8, px, .48, pz, yaw, 'prop');
       const sm = this._holoMat('bridgeScr', 'radar');
       const scr = this.panelMesh(area, sm, 2.1, .95, px + .15, 1.35, pz, yaw);
-      scr.rotation.x = -.35; scr.rotation.y = yaw - Math.PI / 2;
+      scr.rotation.x = -.35;
     }
     this.consoleProp(area, c.x - 1.5, c.z + 4.6, yaw + Math.PI, 'Голостол: сменить проекцию', 'bridge', PAL.blue);
     /* кресло капитана */
@@ -2426,6 +2442,7 @@ class App {
       this.scene.activeCamera = this.fps;
       this.player.teleport(this.builder.hubArea.spawnPos, Math.PI / 2);
       this.state = 'ready'; this.hud.setState('ready'); this.hud.card('ready');
+      this.hud.welcome();
       this.hud.fade(false);
       this.hud.toast('Борт «Аврора-9» приветствует экипаж', 'ok', 'Осмотрите 8 секторов станции');
     }, 560);
