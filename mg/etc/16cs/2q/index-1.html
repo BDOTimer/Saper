@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>АВРОРА-9 — межпланетная станция · Babylon.js</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Exo+2:wght@400;600;700&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070d; --panel:rgba(7,13,23,.86); --panel2:rgba(10,18,30,.72);
+  --accent:#3ae8ff; --accent2:#3d7bff; --amber:#ffb03a; --magenta:#ff3d9e;
+  --green:#6dff7c; --red:#ff4747; --text:#d9e8f4; --dim:#8aa2b8; --line:rgba(58,232,255,.22);
+  --mono:'JetBrains Mono',ui-monospace,monospace; --disp:'Russo One',system-ui,sans-serif; --body:'Exo 2',system-ui,sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--body)}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none;transition:filter .5s}
+body[data-state="pause"] #cv{filter:brightness(.62) saturate(.85)}
+#grain{position:fixed;inset:-40px;z-index:5;pointer-events:none;opacity:.055;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation:grain 1.2s steps(4) infinite}
+@keyframes grain{0%{transform:translate(0,0)}25%{transform:translate(-14px,9px)}50%{transform:translate(11px,-13px)}75%{transform:translate(-7px,-8px)}100%{transform:translate(0,0)}}
+#vig{position:fixed;inset:0;z-index:4;pointer-events:none;background:radial-gradient(ellipse at center,transparent 52%,rgba(2,6,12,.5) 100%)}
+#fade{position:fixed;inset:0;z-index:40;background:#000;opacity:0;pointer-events:none;transition:opacity .55s}
+#fade.on{opacity:1}
+/* ---------- letterbox / cinematic ---------- */
+#lbT,#lbB{position:fixed;left:0;right:0;height:0;background:#010309;z-index:20;transition:height .9s cubic-bezier(.7,0,.3,1);pointer-events:none}
+#lbT{top:0;border-bottom:1px solid rgba(58,232,255,.12)} #lbB{bottom:0;border-top:1px solid rgba(58,232,255,.12)}
+body[data-state="intro"] #lbT,body[data-state="intro"] #lbB{height:9vh}
+#cineBar{position:fixed;top:0;left:0;height:2px;width:0;z-index:22;background:linear-gradient(90deg,var(--accent),var(--magenta));box-shadow:0 0 12px var(--accent);opacity:0;transition:opacity .4s}
+body[data-state="intro"] #cineBar{opacity:1}
+#cap{position:fixed;left:5vw;bottom:14vh;z-index:21;pointer-events:none;opacity:0;transform:translateY(16px);transition:opacity .7s,transform .7s;max-width:70vw}
+#cap.show{opacity:1;transform:translateY(0)}
+#capOver{font-family:var(--mono);font-size:12px;letter-spacing:.42em;color:var(--accent);text-shadow:0 0 14px rgba(58,232,255,.6);margin-bottom:10px}
+#capTitle{font-family:var(--disp);font-size:clamp(30px,5.2vw,62px);line-height:1.04;color:#f2f9ff;text-shadow:0 2px 30px rgba(61,123,255,.55),0 0 60px rgba(58,232,255,.25);letter-spacing:.02em}
+#capSub{margin-top:10px;font-size:clamp(13px,1.4vw,17px);color:var(--dim);letter-spacing:.14em}
+#cineTele{position:fixed;top:calc(9vh + 14px);left:5vw;z-index:21;font-family:var(--mono);font-size:11px;color:var(--dim);letter-spacing:.18em;opacity:0;transition:opacity .6s}
+body[data-state="intro"] #cineTele{opacity:.9}
+#cineTele b{color:var(--accent)}
+#skipBtn{position:fixed;right:5vw;bottom:calc(9vh + 18px);z-index:23;display:none}
+body[data-state="intro"] #skipBtn{display:inline-flex}
+/* ---------- HUD ---------- */
+#hud{position:fixed;inset:0;z-index:10;pointer-events:none;opacity:0;transition:opacity .8s}
+body[data-state="ready"] #hud,body[data-state="play"] #hud,body[data-state="pause"] #hud{opacity:1}
+#info{position:absolute;top:14px;left:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 16px;backdrop-filter:blur(12px);box-shadow:0 0 30px rgba(58,232,255,.07),inset 0 0 24px rgba(61,123,255,.05);min-width:238px}
+#info::before{content:"";position:absolute;inset:0;border-radius:12px;pointer-events:none;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(58,232,255,.022) 3px 4px)}
+#stName{font-family:var(--disp);font-size:15px;letter-spacing:.14em;color:var(--accent);text-shadow:0 0 16px rgba(58,232,255,.5)}
+#stName small{color:var(--dim);font-family:var(--mono);font-size:9px;letter-spacing:.3em;display:block;margin-top:2px}
+#sectorName{margin-top:8px;font-weight:700;font-size:14px;color:#f0f7ff;letter-spacing:.06em}
+#coords{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:5px;letter-spacing:.04em}
+#stats{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:5px;display:flex;gap:12px}
+#stats b{color:var(--accent)}
+#physBadge{display:inline-block;margin-top:7px;font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--green);border:1px solid rgba(109,255,124,.3);border-radius:4px;padding:2px 7px}
+#topBtns{position:absolute;top:14px;right:14px;display:flex;gap:8px;pointer-events:auto}
+.icon-btn{display:inline-flex;align-items:center;gap:7px;background:var(--panel);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 13px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;cursor:pointer;transition:all .18s;backdrop-filter:blur(10px)}
+.icon-btn:hover{border-color:var(--accent);box-shadow:0 0 18px rgba(58,232,255,.25);transform:translateY(-1px)}
+.icon-btn:active{transform:scale(.96)}
+.icon-btn .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.icon-btn.off .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
+#panelBtn{display:none}
+/* crosshair */
+#ch{position:absolute;left:50%;top:50%;width:0;height:0;opacity:0;transition:opacity .3s}
+body[data-state="play"] #ch{opacity:1}
+#ch i{position:absolute;background:var(--accent);box-shadow:0 0 6px var(--accent);border-radius:1px;transition:all .15s}
+#ch .d{width:3px;height:3px;left:-1.5px;top:-1.5px;border-radius:50%}
+#ch .t{width:2px;height:7px;left:-1px;top:calc(-11px - var(--sp,0px))}
+#ch .b{width:2px;height:7px;left:-1px;top:calc(4px + var(--sp,0px))}
+#ch .l{width:7px;height:2px;top:-1px;left:calc(-11px - var(--sp,0px))}
+#ch .r{width:7px;height:2px;top:-1px;left:calc(4px + var(--sp,0px))}
+#ch.hot i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+#prompt{position:absolute;left:50%;top:calc(50% + 36px);transform:translateX(-50%);display:none;align-items:center;gap:9px;background:var(--panel);border:1px solid rgba(255,176,58,.45);border-radius:9px;padding:7px 13px;font-size:13px;letter-spacing:.06em;box-shadow:0 0 22px rgba(255,176,58,.18)}
+#prompt.show{display:inline-flex}
+#prompt kbd{font-family:var(--mono);background:rgba(255,176,58,.15);border:1px solid var(--amber);color:var(--amber);border-radius:5px;padding:2px 8px;font-size:12px}
+/* toasts */
+#toasts{position:absolute;top:16px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;gap:8px;align-items:center;z-index:30}
+.toast{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:10px;padding:10px 18px;font-size:13px;letter-spacing:.05em;backdrop-filter:blur(10px);box-shadow:0 6px 30px rgba(0,0,0,.5);animation:tin .35s cubic-bezier(.2,.9,.3,1.2);max-width:74vw}
+.toast.warn{border-left-color:var(--amber)} .toast.ok{border-left-color:var(--green)} .toast.bad{border-left-color:var(--red)}
+.toast small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+.toast.out{opacity:0;transform:translateY(-12px);transition:all .4s}
+@keyframes tin{from{opacity:0;transform:translateY(-16px) scale(.94)}to{opacity:1;transform:none}}
+/* right control panel */
+#panel{position:absolute;top:64px;right:14px;bottom:14px;width:278px;pointer-events:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;backdrop-filter:blur(14px) saturate(1.2);display:flex;flex-direction:column;box-shadow:0 0 40px rgba(58,232,255,.06);transition:transform .4s,opacity .4s;overflow:hidden}
+body[data-state="play"] #panel{opacity:.82}
+#panelScroll{overflow-y:auto;padding:14px 16px 16px;flex:1;scrollbar-width:thin;scrollbar-color:var(--accent) rgba(10,20,34,.6)}
+#panelScroll::-webkit-scrollbar{width:8px}
+#panelScroll::-webkit-scrollbar-track{background:rgba(10,20,34,.6);border-radius:8px}
+#panelScroll::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--accent),var(--accent2));border-radius:8px;border:2px solid rgba(7,13,23,.9)}
+#panelScroll::-webkit-scrollbar-thumb:hover{background:var(--accent)}
+.p-h{font-family:var(--disp);font-size:12px;letter-spacing:.24em;color:var(--accent);margin:16px 0 10px;display:flex;align-items:center;gap:8px}
+.p-h:first-child{margin-top:0}
+.p-h::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,var(--line),transparent)}
+.row{margin-bottom:10px}
+.row label{display:flex;justify-content:space-between;font-size:11.5px;letter-spacing:.1em;color:var(--dim);margin-bottom:5px;text-transform:uppercase}
+.row label output{font-family:var(--mono);color:var(--accent)}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:linear-gradient(90deg,rgba(58,232,255,.55),rgba(61,123,255,.55));box-shadow:inset 0 0 4px rgba(0,0,0,.6)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:var(--accent);box-shadow:0 0 10px var(--accent);border:2px solid #06121e;transition:transform .15s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.25)}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:linear-gradient(90deg,rgba(58,232,255,.55),rgba(61,123,255,.55))}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:var(--accent);border:2px solid #06121e;box-shadow:0 0 10px var(--accent)}
+select{width:100%;background:#0a1420;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-family:var(--body);font-size:12.5px;letter-spacing:.06em;cursor:pointer;outline:none}
+select:focus{border-color:var(--accent)}
+.trow{display:flex;justify-content:space-between;align-items:center;margin-bottom:9px;font-size:12px;letter-spacing:.08em;color:var(--dim);text-transform:uppercase}
+.sw{position:relative;width:36px;height:19px;flex:none}
+.sw input{opacity:0;width:0;height:0}
+.sw i{position:absolute;inset:0;border-radius:19px;background:#0a1420;border:1px solid var(--line);transition:.2s;cursor:pointer}
+.sw i::before{content:"";position:absolute;left:2px;top:2px;width:13px;height:13px;border-radius:50%;background:var(--dim);transition:.2s}
+.sw input:checked+i{background:rgba(58,232,255,.18);border-color:var(--accent)}
+.sw input:checked+i::before{transform:translateX(17px);background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;background:rgba(58,232,255,.07);border:1px solid var(--line);color:var(--text);border-radius:9px;padding:9px 14px;font-family:var(--body);font-weight:600;font-size:12.5px;letter-spacing:.1em;cursor:pointer;transition:all .18s;text-transform:uppercase}
+.btn:hover{border-color:var(--accent);background:rgba(58,232,255,.16);box-shadow:0 0 16px rgba(58,232,255,.22);transform:translateY(-1px)}
+.btn:active{transform:scale(.96)}
+.btn.wide{width:100%;margin-bottom:8px}
+.btn.amber{border-color:rgba(255,176,58,.5);background:rgba(255,176,58,.09)}
+.btn.amber:hover{border-color:var(--amber);background:rgba(255,176,58,.2);box-shadow:0 0 16px rgba(255,176,58,.3)}
+#sectors{display:flex;flex-direction:column;gap:5px}
+.sec{display:flex;align-items:center;gap:9px;background:rgba(10,20,34,.5);border:1px solid rgba(58,232,255,.1);border-radius:8px;padding:7px 10px;font-size:12px;letter-spacing:.05em;cursor:pointer;transition:all .16s;color:var(--dim)}
+.sec:hover{border-color:var(--accent);color:var(--text);transform:translateX(-2px)}
+.sec .sd{width:7px;height:7px;border-radius:50%;border:1px solid var(--dim);flex:none;transition:all .3s}
+.sec.visited{color:var(--text)} .sec.visited .sd{background:var(--accent);border-color:var(--accent);box-shadow:0 0 8px var(--accent)}
+.sec.cur{border-color:rgba(255,176,58,.6)} .sec.cur .sd{background:var(--amber);border-color:var(--amber);box-shadow:0 0 8px var(--amber)}
+.sec .go{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--accent);opacity:0;transition:opacity .16s}
+.sec:hover .go{opacity:1}
+#secProg{font-family:var(--mono);font-size:10px;color:var(--dim);letter-spacing:.2em;margin-bottom:7px}
+#secProg b{color:var(--accent)}
+#secBar{height:3px;border-radius:3px;background:#0a1420;margin-bottom:10px;overflow:hidden}
+#secBar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--accent),var(--green));box-shadow:0 0 8px var(--accent);transition:width .6s}
+/* minimap + hints */
+#mmapWrap{position:absolute;left:14px;bottom:64px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;backdrop-filter:blur(10px)}
+#mmapWrap span{display:block;font-family:var(--mono);font-size:9px;letter-spacing:.3em;color:var(--dim);text-align:center;margin-top:5px}
+#mmap{display:block;width:150px;height:150px}
+#hints{position:absolute;left:14px;bottom:14px;display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--dim);letter-spacing:.06em;align-items:center}
+#hints kbd{font-family:var(--mono);font-size:10px;background:rgba(10,20,34,.8);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 7px;color:var(--accent);margin-right:4px}
+/* center card */
+#card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:25;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:30px 42px;text-align:center;backdrop-filter:blur(16px);display:none;box-shadow:0 0 60px rgba(58,232,255,.12);animation:cardp 2.6s ease-in-out infinite;max-width:88vw}
+body[data-state="ready"] #card,body[data-state="pause"] #card{display:block}
+@keyframes cardp{0%,100%{box-shadow:0 0 40px rgba(58,232,255,.1)}50%{box-shadow:0 0 70px rgba(58,232,255,.25)}}
+#cardTitle{font-family:var(--disp);font-size:21px;letter-spacing:.14em;color:var(--accent);text-shadow:0 0 20px rgba(58,232,255,.5)}
+#cardSub{margin-top:9px;color:var(--dim);font-size:13px;letter-spacing:.1em}
+#cardKeys{margin-top:18px;display:grid;grid-template-columns:auto auto;gap:7px 18px;font-size:12px;color:var(--dim);text-align:left}
+#cardKeys kbd{font-family:var(--mono);font-size:10px;background:rgba(58,232,255,.1);border:1px solid var(--line);border-radius:5px;padding:2px 8px;color:var(--accent);margin-right:7px}
+/* touch */
+#touch{position:fixed;inset:0;z-index:16;display:none;touch-action:none}
+body.touch[data-state="play"] #touch{display:block}
+#stickBase{position:absolute;width:110px;height:110px;border-radius:50%;border:2px solid rgba(58,232,255,.35);background:rgba(10,20,34,.35);display:none;pointer-events:none}
+#stickNub{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px;border-radius:50%;background:rgba(58,232,255,.4);box-shadow:0 0 16px rgba(58,232,255,.5)}
+.tbtn{position:absolute;pointer-events:auto;width:64px;height:64px;border-radius:50%;border:2px solid var(--line);background:rgba(10,20,34,.55);color:var(--accent);font-family:var(--mono);font-size:10px;letter-spacing:.1em;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(6px)}
+.tbtn:active,.tbtn.on{background:rgba(58,232,255,.25);border-color:var(--accent)}
+#btnJump{right:22px;bottom:96px}#btnRun{right:96px;bottom:34px}#btnAct{right:22px;bottom:180px;border-color:var(--amber);color:var(--amber);display:none}
+#btnAct.show{display:flex}
+/* loading */
+#load{position:fixed;inset:0;z-index:50;background:radial-gradient(1200px 700px at 50% 38%,#0a1526 0%,#04070d 62%,#02040a 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0;transition:opacity .8s;text-align:center;padding:20px}
+#load.hide{opacity:0;pointer-events:none}
+#loadRing{width:120px;height:120px;margin-bottom:26px;filter:drop-shadow(0 0 18px rgba(58,232,255,.4))}
+#loadRing .r1{transform-origin:60px 60px;animation:spin 3.2s linear infinite}
+#loadRing .r2{transform-origin:60px 60px;animation:spin 5s linear infinite reverse}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loadTitle{font-family:var(--disp);font-size:clamp(26px,4.5vw,42px);letter-spacing:.22em;color:#f2f9ff;text-shadow:0 0 34px rgba(58,232,255,.55)}
+#loadSub{font-family:var(--mono);font-size:11px;letter-spacing:.5em;color:var(--accent);margin:10px 0 30px}
+#loadTrack{width:min(420px,80vw);height:5px;border-radius:5px;background:rgba(58,232,255,.1);border:1px solid rgba(58,232,255,.18);overflow:hidden}
+#loadBar{height:100%;width:0%;border-radius:5px;background:linear-gradient(90deg,var(--accent2),var(--accent),var(--magenta));box-shadow:0 0 14px var(--accent);transition:width .3s}
+#loadMeta{width:min(420px,80vw);display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.14em;margin-top:10px}
+#loadPct{color:var(--accent)}
+#loadTip{margin-top:34px;font-size:12.5px;color:var(--dim);letter-spacing:.08em;max-width:440px;min-height:34px;transition:opacity .4s}
+#loadTip b{color:var(--amber)}
+#startBtn{display:none;margin-top:26px;font-family:var(--disp);font-size:15px;letter-spacing:.22em;padding:15px 44px;border-radius:12px;border:1px solid var(--accent);color:#04121c;background:linear-gradient(120deg,var(--accent),#7df3ff);cursor:pointer;box-shadow:0 0 34px rgba(58,232,255,.45);transition:all .2s;position:relative;overflow:hidden}
+#startBtn:hover{transform:translateY(-2px);box-shadow:0 0 54px rgba(58,232,255,.7)}
+#startBtn::after{content:"";position:absolute;top:0;left:-70%;width:40%;height:100%;background:linear-gradient(100deg,transparent,rgba(255,255,255,.55),transparent);animation:shine 2.4s infinite}
+@keyframes shine{0%{left:-70%}60%,100%{left:130%}}
+#load.ready #startBtn{display:inline-block}
+#load.ready #loadTip{opacity:.55}
+/* fatal */
+#fatal{position:fixed;inset:0;z-index:60;background:rgba(2,4,10,.96);display:none;align-items:center;justify-content:center;text-align:center;padding:24px}
+#fatal.show{display:flex}
+#fatal .box{max-width:520px;border:1px solid rgba(255,71,71,.4);border-radius:14px;padding:32px;background:var(--panel)}
+#fatal h2{font-family:var(--disp);color:var(--red);letter-spacing:.16em;font-size:18px;margin-bottom:12px}
+#fatalMsg{color:var(--dim);font-size:13px;line-height:1.6;font-family:var(--mono);word-break:break-word}
+#fatalBtn{margin-top:20px}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+@media (max-width:980px){
+  #panel{transform:translateX(calc(100% + 20px));top:60px;width:min(300px,86vw)}
+  #panel.open{transform:none}
+  #panelBtn{display:inline-flex}
+  #hints{display:none}
+  #mmapWrap{bottom:14px;transform:scale(.82);transform-origin:bottom left}
+  #info{min-width:0;padding:9px 12px}#coords{display:none}
+  #capTitle{font-size:clamp(24px,7vw,40px)}
+}
+@media (prefers-reduced-motion:reduce){#grain{animation:none}#card{animation:none}#startBtn::after{animation:none}}
+</style>
+</head>
+<body data-state="loading">
+<canvas id="cv"></canvas>
+<div id="vig"></div><div id="grain"></div>
+<div id="lbT"></div><div id="lbB"></div><div id="cineBar"></div>
+<div id="cineTele">ВЫСОТА <b>412.6 КМ</b> · СКОРОСТЬ <b>7.66 КМ/С</b> · НАКЛОНЕНИЕ <b>51.6°</b> · СВЯЗЬ <b>НОМИНАЛ</b></div>
+<div id="cap"><div id="capOver"></div><div id="capTitle"></div><div id="capSub"></div></div>
+<button id="skipBtn" class="btn">Пропустить облёт ⏭</button>
+<div id="hud">
+  <div id="info">
+    <div id="stName">АВРОРА-9<small>ОРБИТАЛЬНЫЙ КОМПЛЕКС · ТЕЯ-ПРИМ</small></div>
+    <div id="sectorName">Атриум · ядро станции</div>
+    <div id="coords">X +000.0 · Y +000.0 · Z +000.0</div>
+    <div id="stats"><span>FPS <b id="fpsV">—</b></span><span>СКОР <b id="spdV">0.0</b> м/с</span><span id="qV">АВТО</span></div>
+    <span id="physBadge">ФИЗИКА: …</span>
+  </div>
+  <div id="topBtns">
+    <button id="sndBtn" class="icon-btn" title="Звук (M)"><span class="dot"></span><span id="sndState">ЗВУК ВКЛ</span></button>
+    <button id="shotBtn" class="icon-btn" title="Скриншот">⬇ КАДР</button>
+    <button id="panelBtn" class="icon-btn">☰ ПУЛЬТ</button>
+  </div>
+  <div id="ch"><i class="d"></i><i class="t"></i><i class="b"></i><i class="l"></i><i class="r"></i></div>
+  <div id="prompt"><kbd>E</kbd><span id="promptText"></span></div>
+  <div id="toasts"></div>
+  <div id="panel"><div id="panelScroll">
+    <div class="p-h">ЖУРНАЛ ОСМОТРА</div>
+    <div id="secProg">СЕКТОРЫ <b>0/8</b></div>
+    <div id="secBar"><i></i></div>
+    <div id="sectors"></div>
+    <div class="p-h">ОПТИКА</div>
+    <div class="row"><label>Свечение (bloom)<output id="vBloom"></output></label><input type="range" id="rBloom" min="0" max="1.5" step="0.01"></div>
+    <div class="row"><label>Экспозиция<output id="vExposure"></output></label><input type="range" id="rExposure" min="0.4" max="2" step="0.01"></div>
+    <div class="row"><label>Туман / глубина<output id="vFog"></output></label><input type="range" id="rFog" min="0" max="2" step="0.01"></div>
+    <div class="row"><label>Поле зрения<output id="vFov"></output></label><input type="range" id="rFov" min="60" max="110" step="1"></div>
+    <div class="trow"><span>Depth of Field</span><label class="sw"><input type="checkbox" id="tDoF"><i></i></label></div>
+    <div class="trow"><span>SSAO (затенение)</span><label class="sw"><input type="checkbox" id="tSSAO"><i></i></label></div>
+    <div class="p-h">СТАНЦИЯ</div>
+    <div class="row"><label>Скорость колец<output id="vRings"></output></label><input type="range" id="rRings" min="0" max="3" step="0.05"></div>
+    <div class="row"><label>Частицы и пыль<output id="vParticles"></output></label><input type="range" id="rParticles" min="0" max="2" step="0.05"></div>
+    <div class="row"><label>Качество рендера</label><select id="selQuality">
+      <option value="auto">Авто (адаптивное)</option><option value="low">Низкое</option><option value="med">Среднее</option><option value="high">Высокое</option><option value="ultra">Ультра + SSAO</option>
+    </select></div>
+    <div class="p-h">УПРАВЛЕНИЕ</div>
+    <div class="row"><label>Чувствительность мыши<output id="vSens"></output></label><input type="range" id="rSens" min="0.2" max="3" step="0.05"></div>
+    <div class="row"><label>Громкость<output id="vVol"></output></label><input type="range" id="rVol" min="0" max="1" step="0.01"></div>
+    <div class="trow"><span>Инверсия оси Y</span><label class="sw"><input type="checkbox" id="tInvert"><i></i></label></div>
+    <div class="p-h">ДЕЙСТВИЯ</div>
+    <button class="btn wide" id="bAccent">✦ Сменить неоновые акценты</button>
+    <button class="btn wide" id="bReplay">🛰 Повторить облёт станции</button>
+    <button class="btn wide" id="bRespawn">⌂ Вернуться в атриум</button>
+    <button class="btn wide amber" id="bReset">Сбросить настройки</button>
+  </div></div>
+  <div id="mmapWrap"><canvas id="mmap" width="150" height="150"></canvas><span>ТАКТИЧЕСКАЯ СХЕМА</span></div>
+  <div id="hints">
+    <span><kbd>W A S D</kbd>движение</span><span><kbd>МЫШЬ</kbd>обзор</span><span><kbd>SHIFT</kbd>бег</span>
+    <span><kbd>SPACE</kbd>прыжок</span><span><kbd>E</kbd>действие</span><span><kbd>F</kbd>фонарь</span><span><kbd>M</kbd>звук</span><span><kbd>ESC</kbd>пауза</span>
+  </div>
+</div>
+<div id="card">
+  <div id="cardTitle">УПРАВЛЕНИЕ ГОТОВО</div>
+  <div id="cardSub">Кликните по экрану, чтобы захватить мышь</div>
+  <div id="cardKeys">
+    <span><kbd>WASD</kbd>перемещение</span><span><kbd>SHIFT</kbd>бег</span>
+    <span><kbd>SPACE</kbd>прыжок</span><span><kbd>E</kbd>консоли</span>
+    <span><kbd>F</kbd>нашлемный фонарь</span><span><kbd>ESC</kbd>пауза / пульт</span>
+  </div>
+</div>
+<div id="touch">
+  <div id="stickBase"><div id="stickNub"></div></div>
+  <button class="tbtn" id="btnJump">ПРЫЖОК</button>
+  <button class="tbtn" id="btnRun">БЕГ</button>
+  <button class="tbtn" id="btnAct">E</button>
+</div>
+<div id="fade"></div>
+<div id="load">
+  <svg id="loadRing" viewBox="0 0 120 120" fill="none">
+    <circle cx="60" cy="60" r="52" stroke="rgba(58,232,255,.14)" stroke-width="2"/>
+    <g class="r1"><circle cx="60" cy="60" r="52" stroke="#3ae8ff" stroke-width="2.5" stroke-dasharray="82 245" stroke-linecap="round"/></g>
+    <g class="r2"><circle cx="60" cy="60" r="38" stroke="#ff3d9e" stroke-width="2" stroke-dasharray="50 189" stroke-linecap="round"/></g>
+    <circle cx="60" cy="60" r="7" fill="#3ae8ff"><animate attributeName="opacity" values="1;.3;1" dur="1.6s" repeatCount="indefinite"/></circle>
+    <circle cx="60" cy="60" r="20" stroke="rgba(255,176,58,.6)" stroke-width="1.5" stroke-dasharray="3 6"/>
+  </svg>
+  <div id="loadTitle">АВРОРА-9</div>
+  <div id="loadSub">МЕЖПЛАНЕТНАЯ СТАНЦИЯ · СЕКТОР K-7</div>
+  <div id="loadTrack"><div id="loadBar"></div></div>
+  <div id="loadMeta"><span id="loadStage">ИНИЦИАЛИЗАЦИЯ</span><span id="loadPct">0%</span></div>
+  <div id="loadTip"></div>
+  <button id="startBtn">НАЧАТЬ ОБЛЁТ ▸</button>
+</div>
+<div id="fatal"><div class="box"><h2>СБОЙ ЗАГРУЗКИ</h2><div id="fatalMsg"></div><button id="fatalBtn" class="btn amber" onclick="location.reload()">Перезапустить</button></div></div>
+<noscript><div style="position:fixed;inset:0;background:#04070d;color:#d9e8f4;display:flex;align-items:center;justify-content:center;z-index:99">Для станции нужен JavaScript.</div></noscript>
+<script>
+(function(){
+  var tips=[
+    '<b>SHIFT</b> — бег по палубам. Гравитация станции: 0.9 g.',
+    'Силовое поле ангара удерживает атмосферу — сквозь него не выйти.',
+    '<b>E</b> — консоли мостика, реактора и гидропоники реагируют на экипаж.',
+    'Посетите все <b>8 секторов</b> — журнал осмотра ведётся автоматически.',
+    '<b>F</b> — нашлемный фонарь. Пригодится в технических туннелях.',
+    'Клик по сектору в журнале — мгновенное перемещение по станции.',
+    'Внешние жилые кольца вращаются: встречное течение компенсирует момент.'
+  ], i=0, el=document.getElementById('loadTip');
+  el.innerHTML=tips[0];
+  window.__tipTimer=setInterval(function(){ el.style.opacity=0; setTimeout(function(){ i=(i+1)%tips.length; el.innerHTML=tips[i]; el.style.opacity=1; },400); },3600);
+  window.__setLoad=function(p,s){ document.getElementById('loadBar').style.width=p+'%'; document.getElementById('loadPct').textContent=Math.round(p)+'%'; if(s)document.getElementById('loadStage').textContent=s; };
+  window.__fatal=function(m){ document.getElementById('fatalMsg').textContent=String(m&&m.message||m); document.getElementById('fatal').classList.add('show'); };
+})();
+</script>
+<script type="module">
+import('./main.js').catch(e=>{ console.error(e); window.__fatal('Не удалось загрузить модули станции. Проверьте сеть и обновите страницу. '+(e&&e.message||'')); });
+</script>
+</body>
+</html>
