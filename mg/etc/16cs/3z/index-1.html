@@ -36,24 +36,32 @@
   .panel::after{content:'';position:absolute;bottom:-1px;right:-1px;width:10px;height:10px;
     border-bottom:2px solid var(--cyan);border-right:2px solid var(--cyan)}
 
-  #hudTop{top:18px;left:18px;font-family:'Orbitron';font-size:12px;letter-spacing:2px;
-    color:var(--cyan);text-shadow:0 0 8px rgba(100,232,255,.7)}
+  /* верхняя строка: все панели в один ряд, выровнены по вертикали, складываются кнопками */
+  #hudBar{top:18px;left:18px;right:18px;display:flex;align-items:stretch;gap:10px;flex-wrap:wrap}
+  .hud-card{display:flex;flex-direction:column}
+  .hud-card .p-head{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:6px}
+  .p-title{font-family:'Orbitron';font-size:9px;letter-spacing:3px;color:var(--cyan);opacity:.85;white-space:nowrap}
+  .p-btn{pointer-events:auto;appearance:none;background:rgba(100,232,255,.08);border:1px solid var(--panel-brd);
+    color:var(--cyan);width:20px;height:20px;line-height:1;flex:0 0 auto;padding:0;cursor:pointer;
+    font:700 12px 'Orbitron',sans-serif}
+  .p-btn:hover{background:rgba(100,232,255,.28)}
+  .hud-card.collapsed .p-body{display:none}
+  .hud-card.collapsed{padding-bottom:7px}
+
+  #hudTop{font-size:11.5px;letter-spacing:1.5px;color:var(--cyan);text-shadow:0 0 8px rgba(100,232,255,.55)}
   #hudTop .ok{color:#7dffa8}
   #hudTop .warn{color:var(--amber)}
 
-  #hudStats{top:18px;right:18px;text-align:right;font-size:13px;line-height:1.55;
-    font-family:'Rajdhani';letter-spacing:1px;color:#9fc8d8}
+  #hudStats{font-size:12.5px;line-height:1.55;letter-spacing:1px;color:#9fc8d8;min-width:175px}
   #hudStats b{color:var(--cyan);font-weight:600}
 
-  #hudCoords{bottom:18px;left:18px;font-size:14px;line-height:1.6;min-width:230px}
-  #hudCoords .label{font-family:'Orbitron';font-size:9px;letter-spacing:3px;color:var(--cyan-dim);margin-bottom:2px}
-  #hudCoords .val{color:#e6f6ff;font-weight:600;letter-spacing:.5px}
+  #hudCoords{min-width:250px}
+  #hudCoords .val{font-size:13.5px;line-height:1.55;color:#e6f6ff;font-weight:600;letter-spacing:.5px}
   #hudCoords .sector{color:var(--amber);font-family:'Orbitron';font-size:11px;letter-spacing:2px;margin-top:4px;
     text-shadow:0 0 10px rgba(255,180,84,.5)}
 
-  #hudKeys{bottom:18px;right:18px;font-size:12.5px;line-height:1.75;color:#8fb6c6;letter-spacing:.5px;text-align:left}
-  #hudKeys .k{display:inline-block;min-width:52px;color:var(--cyan);font-weight:700;font-family:'Orbitron';font-size:10px}
-  #hudKeys .title{font-family:'Orbitron';font-size:9px;letter-spacing:3px;color:var(--cyan-dim);margin-bottom:4px}
+  #hudKeys{font-size:12px;line-height:1.7;color:#8fb6c6;letter-spacing:.5px}
+  #hudKeys .k{display:inline-block;min-width:44px;color:var(--cyan);font-weight:700;font-family:'Orbitron';font-size:10px}
 
   /* прицел */
   #crosshair{top:50%;left:50%;transform:translate(-50%,-50%);width:36px;height:36px;opacity:.9}
@@ -115,6 +123,7 @@
 
   @media (max-width:820px){
     #hudKeys{display:none}
+    #hudBar{top:12px;left:12px;right:12px;gap:8px}
     #bootBox .station-name{letter-spacing:6px}
   }
 </style>
@@ -124,27 +133,35 @@
 
 <div id="vignette"></div>
 
-<!-- HUD -->
-<div id="hudTop" class="hud-el panel hidden">
-  ГЕЛИОС-9 &nbsp;<span class="ok">// ЖИЗНЕОБЕСПЕЧЕНИЕ: НОРМА</span> &nbsp;<span class="warn">// ГРАВИТАЦИЯ: 0.38G</span>
-</div>
-<div id="hudStats" class="hud-el panel hidden">
-  FPS <b id="stFps">—</b> &nbsp;·&nbsp; ТЕЛО <b id="stMeshes">—</b><br>
-  ФИЗИКА <b id="stPhys">—</b><br>
-  РЕЖИМ <b id="stMode">ОБЛЁТ</b>
-</div>
-<div id="hudCoords" class="hud-el panel hidden">
-  <div class="label">ПОЗИЦИЯ // СКАФАНДР-7</div>
-  <div class="val">X <span id="cX">0.0</span> &nbsp; Y <span id="cY">0.0</span> &nbsp; Z <span id="cZ">0.0</span></div>
-  <div class="val">СКОРОСТЬ <span id="cSpd">0.0</span> м/с</div>
-  <div class="sector" id="cSector">ЯДРО-ХАБ</div>
-</div>
-<div id="hudKeys" class="hud-el panel hidden">
-  <div class="title">УПРАВЛЕНИЕ</div>
-  <span class="k">WASD</span> движение<br>
-  <span class="k">МЫШЬ</span> обзор (клик — захват)<br>
-  <span class="k">SHIFT</span> бег &nbsp;&nbsp; <span class="k">SPACE</span> прыжок<br>
-  <span class="k">O</span> SSAO &nbsp;&nbsp; <span class="k">F</span> глубина резкости
+<!-- HUD: верхняя строка панелей (складываются кнопками в шапке) -->
+<div id="hudBar" class="hud-el hidden">
+  <div id="hudTop" class="panel hud-card">
+    <div class="p-head"><span class="p-title">СТАНЦИЯ // СТАТУС</span><button class="p-btn" type="button">–</button></div>
+    <div class="p-body">ГЕЛИОС-9 <span class="ok">// ЖИЗНЕОБЕСПЕЧЕНИЕ: НОРМА</span> <span class="warn">// ГРАВИТАЦИЯ: 0.38G</span></div>
+  </div>
+  <div id="hudStats" class="panel hud-card">
+    <div class="p-head"><span class="p-title">ТЕЛЕМЕТРИЯ</span><button class="p-btn" type="button">–</button></div>
+    <div class="p-body">
+      FPS <b id="stFps">—</b> &nbsp;·&nbsp; ТЕЛО <b id="stMeshes">—</b><br>
+      ФИЗИКА <b id="stPhys">—</b><br>
+      РЕЖИМ <b id="stMode">ОБЛЁТ</b>
+    </div>
+  </div>
+  <div id="hudCoords" class="panel hud-card">
+    <div class="p-head"><span class="p-title">ПОЗИЦИЯ // СКАФАНДР-7</span><button class="p-btn" type="button">–</button></div>
+    <div class="p-body">
+      <div class="val">X <span id="cX">0.0</span> &nbsp; Y <span id="cY">0.0</span> &nbsp; Z <span id="cZ">0.0</span></div>
+      <div class="val">СКОРОСТЬ <span id="cSpd">0.0</span> м/с</div>
+      <div class="sector" id="cSector">ЯДРО-ХАБ</div>
+    </div>
+  </div>
+  <div id="hudKeys" class="panel hud-card">
+    <div class="p-head"><span class="p-title">УПРАВЛЕНИЕ</span><button class="p-btn" type="button">–</button></div>
+    <div class="p-body">
+      <span class="k">WASD</span> движение &nbsp;<span class="k">SHIFT</span> бег &nbsp;<span class="k">SPACE</span> прыжок<br>
+      <span class="k">МЫШЬ</span> обзор (клик — захват) &nbsp;<span class="k">O</span> SSAO &nbsp;<span class="k">F</span> глубина резкости
+    </div>
+  </div>
 </div>
 <div id="crosshair" class="hud-el hidden">
   <span class="c"></span><span class="n"></span><span class="s"></span><span class="w"></span><span class="e"></span>

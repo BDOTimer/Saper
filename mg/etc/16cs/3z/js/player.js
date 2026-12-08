@@ -5,21 +5,27 @@
  * гравитация и прыжок контролируются вручную (gravityFactor = 0).
  * Резервный режим (Havok не загрузился): moveWithCollisions + сцена-коллизии + raycast до пола.
  *
+ * Ходьба по пандусам: скорость проецируется на плоскость пола (по нормали из raycast).
+ * Ходьба по лестницам/трапам: если движение уперлось в препятствие — пробуем шаг на
+ * ступеньку высотой до STEP_HEIGHT (телепорт вверх + проверка поверхности).
+ * При спуске — «слип» к полу, чтобы не подпрыгивать на каждой ступени.
+ *
  * Управление: WASD/стрелки — движение, мышь — обзор (PointerLock),
  * Shift — бег, Space — прыжок. Защита от выпадения в космос: респаун.
  */
 import {
-  Vector3, Quaternion, Color3, MeshBuilder, PBRMaterial,
+  Vector3, MeshBuilder,
   UniversalCamera, PhysicsShapeCapsule, PhysicsBody, PhysicsMotionType,
   PhysicsRaycastResult, Ray, Axis
 } from "@babylonjs/core";
 
-const WALK_SPEED = 4.2;
-const SPRINT_SPEED = 8.2;
+const WALK_SPEED = 3;
+const SPRINT_SPEED = 6;
 const JUMP_SPEED = 7.4;
 const GRAVITY = 22;
 const ACCEL_GROUND = 14;
 const ACCEL_AIR = 5;
+const STEP_HEIGHT = 0.55; // максимальная высота ступени, на которую умеет шагать перс
 const EYE_HEIGHT = 0.8;   // от центра капсулы до глаз (центр на 0.9 над ногами)
 const CAPSULE_HALF = 0.9; // половина высоты капсулы
 
@@ -43,6 +49,10 @@ export class PlayerController {
     this.speedH = 0;
     this._tmpA = new Vector3();
     this._tmpB = new Vector3();
+    this._wasGrounded = false;   // статус «на земле» в прошлом кадре
+    this._groundN = null;        // нормаль пола (для пандусов, fallback)
+    this._lastPos = new Vector3(); // позиция в начале прошлого кадра (детект упора)
+    this._lastIntent = 0;          // планируемый горизонтальный шаг прошлого кадра
 
     this._createCamera();
     if (this.havokReady) this._createHavokBody();
@@ -78,9 +88,12 @@ export class PlayerController {
       new Vector3(0, CAPSULE_HALF - 0.35, 0),
       0.35, scene
     );
+    // скользкий материал капсулы: трение контакта не «съедает» задаваемую скорость
+    shape.material = { friction: 0.02, restitution: 0 };
     const body = new PhysicsBody(bodyMesh, PhysicsMotionType.DYNAMIC, false, scene);
     body.shape = shape;
     body.setMassProperties({ mass: 82, inertia: Vector3.ZeroReadOnly, centerOfMass: Vector3.ZeroReadOnly });
+    body.disablePreStep = false; // синхронизация меша→тела: позволяет телепортировать капсулу
     body.setLinearDamping(0);
     body.setAngularDamping(1);
     body.setGravityFactor(0); // гравитация — вручную, для полного контроля
@@ -91,9 +104,11 @@ export class PlayerController {
     this._rayResult = new PhysicsRaycastResult();
   }
 
-  _groundCheckHavok(pos) {
+  /** Есть земля под ногами + нормаль самой «идущей» поверхности (для пандусов) */
+  _groundInfoHavok(pos) {
+    const out = { hit: false, normal: null };
     const pe = this.physicsEngine;
-    if (!pe || !pe.raycastToRef) return false;
+    if (!pe || !pe.raycastToRef) return out;
     const res = this._rayResult;
     // 4 луча по краям капсулы (вне собственного тела) + центральный
     const feet = pos.y - CAPSULE_HALF;
@@ -104,9 +119,56 @@ export class PlayerController {
       this._tmpA.set(pos.x + ox, y0, pos.z + oz);
       this._tmpB.set(pos.x + ox, y1, pos.z + oz);
       pe.raycastToRef(this._tmpA, this._tmpB, res);
-      if (res.hasHit && (!res.body || res.body !== this.body)) return true;
+      if (res.hasHit && (!res.body || res.body !== this.body)) {
+        out.hit = true;
+        const n = res.hitNormal || res.hitNormalWorld;
+        if (n && n.y > 0.55 && (!out.normal || n.y > out.normal.y)) {
+          if (!out.normal) out.normal = new Vector3();
+          out.normal.copyFrom(n);
+        }
+      }
     }
-    return false;
+    return out;
+  }
+
+  /** Подъём по ступеням: маленький «прыжок» на поверхность впереди (лучи вниз на нескольких дистанциях) */
+  _probeStepHavok(pos, dir, feetY) {
+    const pe = this.physicsEngine;
+    if (!pe || !pe.raycastToRef) return 0;
+    const res = this._rayResult;
+    for (const dist of [0.38, 0.46, 0.54]) {
+      const px = pos.x + dir.x * dist, pz = pos.z + dir.z * dist;
+      res.reset();
+      this._tmpA.set(px, feetY + STEP_HEIGHT + 0.12, pz);
+      this._tmpB.set(px, feetY - 0.05, pz);
+      pe.raycastToRef(this._tmpA, this._tmpB, res);
+      if (!res.hasHit || (res.body && res.body === this.body)) continue;
+      const hp = res.hitPoint || res.hitPointWorld;
+      const lift = hp.y - feetY;
+      if (lift > 0.05 && lift <= STEP_HEIGHT) return lift;
+    }
+    return 0;
+  }
+
+  /** Плавный «слип» на ступеньку ниже при спуске (в пределах 0.5 м) */
+  _snapDownHavok(pos, feetY, v) {
+    const pe = this.physicsEngine;
+    if (!pe || !pe.raycastToRef) return false;
+    const res = this._rayResult;
+    res.reset();
+    this._tmpA.set(pos.x, feetY + 0.05, pos.z);
+    this._tmpB.set(pos.x, feetY - 0.55, pos.z);
+    pe.raycastToRef(this._tmpA, this._tmpB, res);
+    if (!res.hasHit || (res.body && res.body === this.body)) return false;
+    const hp = res.hitPoint || res.hitPointWorld;
+    const drop = feetY - hp.y;
+    if (drop < 0.06 || drop > 0.5) return false;
+    pos.y -= drop + 0.01;
+    this.bodyMesh.position.copyFrom(pos);
+    this.bodyMesh.computeWorldMatrix(true);
+    this.vel.set(v.x, -0.4, v.z);
+    this.body.setLinearVelocity(this.vel);
+    return true;
   }
 
   /* ---------------- Fallback (без Havok) ---------------- */
@@ -114,9 +176,16 @@ export class PlayerController {
   _setupFallback() {
     const scene = this.scene;
     scene.collisionsEnabled = true;
-    this.camera.ellipsoid = new Vector3(0.38, 0.85, 0.38);
-    this.camera.position.copyFrom(this.spawnPos.add(new Vector3(0, EYE_HEIGHT, 0)));
+    // невидимое тело-прокси: в Babylon 9 у камер нет moveWithCollisions,
+    // поэтому движение делаем меш-капсулой, а камера следует за ней
+    const body = MeshBuilder.CreateCapsule("fbBody", { height: 1.8, radius: 0.38, tessellation: 8 }, scene);
+    body.isVisible = false;
+    body.isPickable = false;
+    body.ellipsoid = new Vector3(0.38, 0.9, 0.38);
+    body.position.copyFrom(this.spawnPos);
+    this._fbBody = body;
     this.feet = this.spawnPos.clone(); // позиция ног
+    this.camera.position.copyFrom(this.spawnPos.add(new Vector3(0, EYE_HEIGHT, 0)));
     this.camera.rotation.set(0, this.spawnYaw, 0);
   }
 
@@ -192,34 +261,82 @@ export class PlayerController {
     const target = this._sprinting() ? SPRINT_SPEED : WALK_SPEED;
     const v = this.body.getLinearVelocity();
     const pos = this.bodyMesh.position;
+    const feetY = pos.y - CAPSULE_HALF;
+    const wasGrounded = this._wasGrounded;
+    const moving = (dir.x !== 0 || dir.z !== 0);
 
-    // проверка земли: лучи по краям капсулы + контактная скорость (пол гасит vy)
-    this.grounded = (v.y > -2.2 && v.y < 1.2) && this._groundCheckHavok(pos);
+    // земля: лучи + нормаль поверхности
+    const g = this._groundInfoHavok(pos);
+    this.grounded = g.hit && v.y > -3.2 && v.y < 2.4;
+    this._wasGrounded = this.grounded;
 
-    // горизонтальное движение с ускорением
-    const accel = this.grounded ? ACCEL_GROUND : ACCEL_AIR;
-    const k = 1 - Math.exp(-accel * dt);
-    const tx = dir.x * target, tz = dir.z * target;
-    const nx = v.x + (tx - v.x) * k;
-    const nz = v.z + (tz - v.z) * k;
+    // горизонтальная цель; на склоне — проекция на плоскость пола (ходьба по пандусам)
+    let tx = dir.x * target, tz = dir.z * target, ty = 0;
+    if (this.grounded && g.normal) {
+      const n = g.normal;
+      const d = tx * n.x + tz * n.z;
+      tx -= n.x * d;
+      tz -= n.z * d;
+      ty = -n.y * d; // вертикальная составляющая вдоль склона (вверх/вниз)
+    }
+    const walkH = Math.sqrt(tx * tx + tz * tz); // скорость ходьбы без прижима (для HUD)
 
-    // вертикаль: гравитация / прыжок
-    let ny = v.y;
-    if (this.grounded) {
-      if (this.jumpQueued) { ny = JUMP_SPEED; this.grounded = false; }
-      else ny = -1.8; // прижим к полу
+    // вертикаль: прыжок / прижим / гравитация
+    if (this.grounded && this.jumpQueued) {
+      ty = JUMP_SPEED;
+      this.grounded = false;
+    } else if (this.grounded) {
+      // прижим ДОБАВЛЯЕТСЯ вдоль нормали пола — ходьба сохраняется, стоя на месте
+      // не скользим по склону (прижим чисто нормальный, без тангенциальной составляющей)
+      const n = g.normal || Vector3.UpReadOnly;
+      const press = ty > -0.35 ? -1.8 : 0;
+      tx += n.x * press;
+      ty += n.y * press;
+      tz += n.z * press;
     } else {
-      ny = v.y - GRAVITY * dt;
+      ty = v.y - GRAVITY * dt;
     }
     this.jumpQueued = false;
 
-    this.vel.set(nx, ny, nz);
-    this.body.setLinearVelocity(this.vel);
-    this.speedH = Math.sqrt(nx * nx + nz * nz);
+    // ступени/лестницы: в прошлом кадре движение упёрлось — пробуем шаг вверх (маленький прыжок)
+    let stepped = false;
+    if (moving && wasGrounded && this._lastIntent > 0.012) {
+      const ax = pos.x - this._lastPos.x, az = pos.z - this._lastPos.z;
+      const actual = Math.sqrt(ax * ax + az * az);
+      if (actual < this._lastIntent * 0.45) {
+        const lift = this._probeStepHavok(pos, dir, feetY);
+        if (lift > 0) {
+          // телепорт вверх на высоту ступени (disablePreStep=false — смещение меша
+          // синхронизируется в физическое тело на след. шаге, без «сервера-макси»)
+          pos.y += lift + 0.01;
+          this.bodyMesh.position.copyFrom(pos);
+          this.bodyMesh.computeWorldMatrix(true);
+          this.vel.set(v.x, 0, v.z);
+          this.body.setLinearVelocity(this.vel);
+          stepped = true;
+        }
+      }
+    }
+
+    if (!stepped) {
+      // спуск: плавный слип к полу вместо подпрыгивания на ступенях
+      const snapped = (!this.grounded && wasGrounded && v.y <= 0.6 && moving)
+        ? this._snapDownHavok(pos, feetY, v) : false;
+      if (!snapped) {
+        this.vel.set(tx, ty, tz);
+        this.body.setLinearVelocity(this.vel);
+      }
+    }
+    this.speedH = stepped ? v.x * v.x + v.z * v.z : walkH * walkH;
+    this.speedH = Math.sqrt(this.speedH);
 
     // камера следует за телом
     const bob = this._bobOffset(dt);
     this.camera.position.set(pos.x, pos.y + EYE_HEIGHT + bob, pos.z);
+
+    // запоминаем план кадра для детекта упора в следующем кадре
+    this._lastPos.copyFrom(pos);
+    this._lastIntent = moving ? target * dt : 0;
 
     // защита от выпадения в космос
     if (pos.y < -45 || !isFinite(pos.x + pos.y + pos.z)) this._respawn();
@@ -229,10 +346,22 @@ export class PlayerController {
     const dir = this._inputDir();
     const target = this._sprinting() ? SPRINT_SPEED : WALK_SPEED;
     const cam = this.camera;
+    const body = this._fbBody;
+    const wasGrounded = this._wasGrounded;
     const accel = this.grounded ? ACCEL_GROUND : ACCEL_AIR;
     const k = 1 - Math.exp(-accel * dt);
-    this.vel.x += (dir.x * target - this.vel.x) * k;
-    this.vel.z += (dir.z * target - this.vel.z) * k;
+    let vx = this.vel.x + (dir.x * target - this.vel.x) * k;
+    let vz = this.vel.z + (dir.z * target - this.vel.z) * k;
+
+    // проекция скорости на плоскость пола — ходьба по пандусам
+    let vySlope = 0;
+    if (this.grounded && this._groundN && this._groundN.y > 0.55 && this._groundN.y < 0.999) {
+      const n = this._groundN;
+      const d = vx * n.x + vz * n.z;
+      vx -= n.x * d;
+      vz -= n.z * d;
+      vySlope = -n.y * d;
+    }
 
     // прыжок / гравитация
     if (this.grounded && this.jumpQueued) {
@@ -241,29 +370,70 @@ export class PlayerController {
     } else if (!this.grounded) {
       this.vel.y -= GRAVITY * dt;
     } else {
-      this.vel.y = -1.5;
+      this.vel.y = vySlope > -0.35 ? -1.5 : vySlope;
     }
     this.jumpQueued = false;
 
-    // движение с коллизиями (горизонталь и вертикаль раздельно)
-    const disp = new Vector3(this.vel.x * dt, 0, this.vel.z * dt);
-    cam.moveWithCollisions(disp);
-    const dy = this.vel.y * dt;
-    cam.moveWithCollisions(new Vector3(0, dy, 0));
+    const moving = (dir.x !== 0 || dir.z !== 0);
+    const intended = moving ? Math.sqrt(vx * vx + vz * vz) * dt : 0;
 
-    // проверка земли лучом
-    const from = cam.position.clone();
-    const to = from.add(new Vector3(0, -(EYE_HEIGHT + 0.45), 0));
-    const pick = this.scene.pickWithRay(new Ray(from, to), (m) => m.checkCollisions && m.isEnabled());
-    this.grounded = !!(pick && pick.hit && this.vel.y <= 0);
-    if (this.grounded) this.vel.y = 0;
+    // движение с коллизиями: горизонталь + подъём по ступеням
+    const bx = body.position.x, bz = body.position.z;
+    body.moveWithCollisions(new Vector3(vx * dt, 0, vz * dt));
+    if (intended > 0.012 && wasGrounded) {
+      const ax = body.position.x - bx, az = body.position.z - bz;
+      if (Math.sqrt(ax * ax + az * az) < intended * 0.5) {
+        // упёрлись: классический «step-up» — вверх, вперёд, вниз
+        const y0 = body.position.y, cx = bx, cz = bz;
+        body.moveWithCollisions(new Vector3(0, STEP_HEIGHT, 0));
+        body.moveWithCollisions(new Vector3(vx * dt, 0, vz * dt));
+        body.moveWithCollisions(new Vector3(0, -STEP_HEIGHT, 0));
+        // защита: шаг принимаем только если есть горизонтальный прогресс
+        // и подъём ограничен высотой ступени — иначе откат (не «лезем по стене»)
+        const hx = body.position.x - cx, hz = body.position.z - cz;
+        const progress = Math.sqrt(hx * hx + hz * hz);
+        const rise = body.position.y - y0;
+        if (progress < intended * 0.35 || rise > STEP_HEIGHT + 0.05 || rise < -0.05) {
+          body.position.set(cx, y0, cz);
+          body.computeWorldMatrix(true);
+        }
+      }
+    }
 
-    // ноги = позиция камеры минус высота глаз
-    this.feet.set(cam.position.x, cam.position.y - EYE_HEIGHT, cam.position.z);
+    // вертикаль
+    body.moveWithCollisions(new Vector3(0, this.vel.y * dt, 0));
+
+    // проверка земли лучом + нормаль + прилепивание к полу
+    // (луч до 0.35 м ниже ног: центр капсулы на 0.9 над стопами)
+    const from = body.position.add(new Vector3(0, EYE_HEIGHT, 0));
+    const down = new Vector3(0, -1, 0);
+    const rayLen = EYE_HEIGHT + 1.25;
+    const pick = this.scene.pickWithRay(new Ray(from, down, rayLen), (m) => m.checkCollisions && m.isEnabled());
+    if (pick && pick.hit) {
+      const py = pick.pickedPoint.y;
+      // защита от некорректного пика: точка обязана быть ниже уровня глаз
+      if (py <= body.position.y + 0.5 && this.vel.y <= 0.1) {
+        this.grounded = true;
+        if (body.position.y - py < 0.5) body.position.y = py; // слип к полу
+        this.vel.y = 0;
+        const n = pick.getNormal ? pick.getNormal(true) : null;
+        this._groundN = (n && n.y > 0.55) ? n : null;
+      } else {
+        this.grounded = false;
+        this._groundN = null;
+      }
+    } else {
+      this.grounded = false;
+      this._groundN = null;
+    }
+    this._wasGrounded = this.grounded;
+
+    // ноги = позиция тела; камера следует за телом
+    this.feet.set(body.position.x, body.position.y, body.position.z);
     this.speedH = Math.sqrt(this.vel.x ** 2 + this.vel.z ** 2);
 
     const bob = this._bobOffset(dt);
-    cam.position.y += bob;
+    cam.position.set(body.position.x, body.position.y + EYE_HEIGHT + bob, body.position.z);
 
     if (this.feet.y < -45 || !isFinite(this.feet.y)) this._respawnFallback();
   }
@@ -279,18 +449,24 @@ export class PlayerController {
   _updateFeel(dt) {
     // лёгкое расширение FOV при спринте
     const cam = this.camera;
-    const targetFov = this._sprinting() && this.speedH > 5 ? 1.06 : 0.95;
+    const targetFov = this._sprinting() && this.speedH > 4.4 ? 1.06 : 0.95;
     cam.fov += (targetFov - cam.fov) * Math.min(1, dt * 5);
   }
 
   _respawn() {
+    // телепорт: disablePreStep=false → смещение меша синхронизируется в тело на след. шаге
     this.bodyMesh.position.copyFrom(this.spawnPos);
+    this.bodyMesh.computeWorldMatrix(true);
     this.body.setLinearVelocity(Vector3.Zero());
-    this.body.setTargetTransform?.(this.spawnPos, Quaternion.Identity());
     this.onToast && this.onToast("СИСТЕМА БЕЗОПАСНОСТИ: телепорт в спасательную капсулу");
   }
 
   _respawnFallback() {
+    const body = this._fbBody;
+    if (body) {
+      body.position.copyFrom(this.spawnPos);
+      body.computeWorldMatrix(true);
+    }
     this.camera.position.copyFrom(this.spawnPos.add(new Vector3(0, EYE_HEIGHT, 0)));
     this.vel.setAll(0);
     this.onToast && this.onToast("СИСТЕМА БЕЗОПАСНОСТИ: телепорт в спасательную капсулу");

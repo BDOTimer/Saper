@@ -18,11 +18,23 @@ export class HUD {
   constructor() {
     this.el = {};
     ["boot", "barFill", "bootLabel", "bootPct", "bootLog", "bootTip", "bootErr",
-      "hudTop", "hudStats", "hudCoords", "hudKeys", "crosshair", "clickHint", "toast",
+      "hudBar", "hudTop", "hudStats", "hudCoords", "hudKeys", "crosshair", "clickHint", "toast",
       "cineTitle", "skipHint", "fade", "debug", "stFps", "stMeshes", "stPhys", "stMode",
       "cX", "cY", "cZ", "cSpd", "cSector"].forEach((id) => {
       this.el[id] = document.getElementById(id);
     });
+    // кнопки сворачивания панелей (работают, когда курсор не захвачен)
+    if (this.el.hudBar) {
+      this.el.hudBar.querySelectorAll(".hud-card").forEach((card) => {
+        const btn = card.querySelector(".p-btn");
+        if (!btn) return;
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const collapsed = card.classList.toggle("collapsed");
+          btn.textContent = collapsed ? "+" : "–";
+        });
+      });
+    }
     this._statAcc = 0;
     this._coordAcc = 0;
     this._toastTimer = null;
@@ -71,10 +83,7 @@ export class HUD {
     this._mode = mode;
     const e = this.el;
     const fpsLike = mode === "fps" || mode === "locked";
-    e.hudTop.classList.toggle("hidden", !fpsLike);
-    e.hudStats.classList.toggle("hidden", !fpsLike);
-    e.hudCoords.classList.toggle("hidden", !fpsLike);
-    e.hudKeys.classList.toggle("hidden", !fpsLike);
+    e.hudBar.classList.toggle("hidden", !fpsLike);
     e.crosshair.classList.toggle("hidden", !fpsLike);
     e.clickHint.classList.toggle("hidden", !(mode === "fps"));
     e.skipHint.classList.toggle("hidden", mode !== "cine");

@@ -144,6 +144,16 @@ export class StationBuilder {
   /** Вертикальная неоновая полоса */
   _vStrip(color, x, y0, y1, z) { this._strip(color, new Vector3(x, y0, z), new Vector3(x, y1, z)); }
 
+  /**
+   * Хорда пластины-сегмента кольца: перекрывает дугу halfSpan с запасом,
+   * чтобы между соседними плитами не было сквозных щелей.
+   * (Плоская пластина на радиусе R «не достаёт» до концов дуги — удлиняем
+   * до касательной длины 2(R−t/2)·tan(halfSpan) + 1% перекрытия.)
+   */
+  _chordSeal(R, t, halfSpan) {
+    return 2 * (R - t / 2) * Math.tan(halfSpan) * 1.01;
+  }
+
   /* ================= ЯДРО-ХАБ ================= */
 
   buildHub() {
@@ -171,22 +181,26 @@ export class StationBuilder {
       const a1 = doorAz + side * (Math.PI / 3 - ga);
       const mid = (a0 + a1) / 2;
       const span = Math.abs(a1 - a0);
-      const chord = 2 * R * Math.sin(span / 2);
+      const chord = this._chordSeal(R, 0.5, span / 2);   // глухие части (без щелей на стыках)
+      const chordG = this._chordSeal(R, 0.22, span / 2); // остекление
       const center = dirOf(mid).scale(R);
 
       // нижняя и верхняя глухие части
       this._box("hubWallLow" + i, chord, 2.2, 0.5, M.matPanel, center.add(new Vector3(0, 1.1, 0)), this._qYaw(mid));
       this._box("hubWallUp" + i, chord, 5.6, 0.5, M.matPanel, center.add(new Vector3(0, 11.2, 0)), this._qYaw(mid));
       // панорамное остекление (y 2.2–8.4)
-      this._box("hubGlass" + i, chord, 6.2, 0.22, M.matGlass, center.add(new Vector3(0, 5.3, 0)), this._qYaw(mid), false);
-      this._colliders.push({ pos: center.add(new Vector3(0, 5.3, 0)), size: new Vector3(chord, 6.2, 0.24), quat: this._qYaw(mid) });
+      this._box("hubGlass" + i, chordG, 6.2, 0.22, M.matGlass, center.add(new Vector3(0, 5.3, 0)), this._qYaw(mid), false);
+      this._colliders.push({ pos: center.add(new Vector3(0, 5.3, 0)), size: new Vector3(chordG, 6.2, 0.24), quat: this._qYaw(mid) });
       this._colliders.push({ pos: center.add(new Vector3(0, 1.1, 0)), size: new Vector3(chord, 2.2, 0.5), quat: this._qYaw(mid) });
       this._colliders.push({ pos: center.add(new Vector3(0, 11.2, 0)), size: new Vector3(chord, 5.6, 0.5), quat: this._qYaw(mid) });
 
-      // неон: верх и низ остекления
-      const s0 = dirOf(a0 + 0.02).scale(R + 0.32), s1 = dirOf(a1 - 0.02).scale(R + 0.32);
-      this._strip("cyan", s0.add(new Vector3(0, 8.42, 0)), s1.add(new Vector3(0, 8.42, 0)), 0.07);
-      this._strip("white", s0.add(new Vector3(0, 2.18, 0)), s1.add(new Vector3(0, 2.18, 0)), 0.07);
+      // неон: верх и низ остекления — вдоль наружной грани стены (без «провисания» хорды)
+      const faceC = dirOf(mid).scale(R + 0.3);
+      const tvec = new Vector3(Math.cos(mid), 0, -Math.sin(mid));
+      const hc = chord / 2 - 0.06;
+      const pA = faceC.add(tvec.scale(hc)), pB = faceC.add(tvec.scale(-hc));
+      this._strip("cyan", pA.add(new Vector3(0, 8.42, 0)), pB.add(new Vector3(0, 8.42, 0)), 0.07);
+      this._strip("white", pA.add(new Vector3(0, 2.18, 0)), pB.add(new Vector3(0, 2.18, 0)), 0.07);
     }
 
     // --- перемычки над дверями + колонны у проёмов ---
@@ -208,11 +222,11 @@ export class StationBuilder {
     }
 
     // --- мезонин (кольцевая палуба второго уровня, r13–17, y4.2) ---
-    const skipSeg = [15, 16]; // проём пандуса (аз ~240°)
+    const skipSeg = [6, 7, 15, 16]; // проёмы лестницы (аз ~90°) и пандуса (аз ~240°)
     for (let i = 0; i < 24; i++) {
       if (skipSeg.includes(i)) continue;
       const mid = i * (Math.PI / 12) + Math.PI / 24;
-      const chord = 2 * 15 * Math.sin(Math.PI / 24);
+      const chord = this._chordSeal(15, 0.3, Math.PI / 24);
       const c = dirOf(mid).scale(15);
       this._box("mezz" + i, chord, 0.3, 4, M.matFloor, c.add(new Vector3(0, 4.05, 0)), this._qYaw(mid));
       this._colliders.push({ pos: c.add(new Vector3(0, 4.05, 0)), size: new Vector3(chord, 0.3, 4), quat: this._qYaw(mid) });
@@ -233,10 +247,13 @@ export class StationBuilder {
     // --- пандус на мезонин (аз 200° → 240°) ---
     this._buildRamp();
 
+    // --- лестница на мезонин (аз 90°, честные ступени) ---
+    this._buildStairs();
+
     // --- крыша: кольцо балок + стеклянный купол ---
     for (let i = 0; i < 24; i++) {
       const mid = i * (Math.PI / 12) + Math.PI / 24;
-      const chord = 2 * 22 * Math.sin(Math.PI / 24);
+      const chord = this._chordSeal(23.5, 0.5, Math.PI / 24);
       const c = dirOf(mid).scale(23.5);
       this._box("roof" + i, chord, 0.5, 5, M.matDark, c.add(new Vector3(0, 11.6, 0)), this._qYaw(mid));
     }
@@ -312,6 +329,58 @@ export class StationBuilder {
     }
   }
 
+  /**
+   * Лестница на мезонин (аз 90°, вдоль +X): 13 честных ступеней 0.3×0.215 + площадка
+   * в проёме мезонина (сегменты 6–7 пропущены). Проходима благодаря step-assist
+   * контроллера (ступени до 0.55 м).
+   */
+  _buildStairs() {
+    const M = this.M;
+    const N = 13, RISE = 0.3, TREAD = 0.215, W = 1.5;
+    const x0 = 20.0; // лицевая грань нижней ступени
+    for (let i = 0; i < N; i++) {
+      const top = RISE * (i + 1);
+      const cx = x0 - (i + 0.5) * TREAD;
+      this._box("stair" + i, TREAD, top, W, M.matFloor, new Vector3(cx, top / 2, 0));
+      this._colliders.push({ pos: new Vector3(cx, top / 2, 0), size: new Vector3(TREAD, top, W), quat: this._qYaw(0) });
+      // неоновая кромка проступи
+      const xe = x0 - (i + 1) * TREAD;
+      this._strip("cyan", new Vector3(xe, top + 0.025, -0.72), new Vector3(xe, top + 0.025, 0.72), 0.05);
+    }
+    // площадка наверху (в уровне палубы мезонина, y4.2); внешний край не перекрывает
+    // верхнюю ступень, чтобы капсула могла стоять и шагнуть на площадку (0.3 м)
+    const LW = 7.0, LD = 3.8, LX = 15.0; // x 13.1–16.9, z ±3.5
+    this._box("stairLanding", LD, 0.3, LW, M.matFloor, new Vector3(LX, 4.05, 0));
+    this._colliders.push({ pos: new Vector3(LX, 4.05, 0), size: new Vector3(LD, 0.3, LW), quat: this._qYaw(0) });
+    // неон по кромкам площадки
+    this._strip("cyan", new Vector3(13.2, 4.23, -3.45), new Vector3(13.2, 4.23, 3.45), 0.05);
+    for (const sz of [-1, 1]) {
+      this._strip("cyan", new Vector3(13.2, 4.23, sz * 3.45), new Vector3(16.8, 4.23, sz * 3.45), 0.05);
+      // перила площадки
+      this._box("landRail" + sz, 3.4, 0.07, 0.07, M.neon.warm, new Vector3(15.0, 5.15, sz * 3.55), null, false);
+      for (const px of [13.3, 16.7]) {
+        this._box("landPost", 0.08, 0.95, 0.08, M.matStructure, new Vector3(px, 4.675, sz * 3.55), null, false);
+      }
+    }
+    // наклонные перила вдоль лестницы (как у пандуса)
+    const p0 = new Vector3(x0 + 0.1, 0, 0);
+    const p1 = new Vector3(x0 - N * TREAD + 0.1, N * RISE, 0);
+    const d = p1.subtract(p0);
+    const horiz = Math.sqrt(d.x * d.x + d.z * d.z);
+    const yaw = Math.atan2(d.x, d.z);
+    const pitch = -Math.atan2(d.y, horiz);
+    const len = d.length();
+    const mid = p0.add(p1).scale(0.5);
+    const quat = this._qYawPitch(yaw, pitch);
+    const rotM = Matrix.RotationYawPitchRoll(yaw, pitch, 0);
+    for (const side of [-1, 1]) {
+      const off = Vector3.TransformNormal(new Vector3(side * 0.82, 0.95, 0), rotM);
+      this._box("stairRail" + side, 0.07, 0.07, len, M.neon.warm, mid.add(off), quat, false);
+      const postOff = Vector3.TransformNormal(new Vector3(side * 0.82, 0.45, 0), rotM);
+      this._box("stairPost" + side, 0.08, 0.9, 0.08, M.matStructure, mid.add(postOff), quat, false);
+    }
+  }
+
   /* ================= КРЫША-ШПИЛЬ И ВНЕШНИЕ ЭЛЕМЕНТЫ (статичные части) ================= */
 
   buildSpire() {
@@ -341,6 +410,8 @@ export class StationBuilder {
   buildCorridors() {
     const M = this.M;
     const origin = Vector3.Zero();
+    const CC = this._chordSeal(2.6, 0.25, Math.PI / 8); // хорда панелей обшивки (без щелей на стыках)
+    const CG = this._chordSeal(2.6, 0.15, Math.PI / 8); // хорда стекол смотровых окон
     for (let k = 0; k < 6; k++) {
       const az = MODULE_AZ[k];
       // пол
@@ -356,17 +427,17 @@ export class StationBuilder {
         const cx = 2.6 * Math.sin(th), cy = 1.9 + 2.6 * Math.cos(th);
         const quat = this._qYawRoll(az, roll);
         if (j === 1) { // правая панель с окном (z 24.3–27.7)
-          this._box("corP" + k + "a", 0.25, 1.99, 3.3, M.matPanel, rotY(new Vector3(cx, cy, 22.65), az), quat);
-          this._box("corP" + k + "b", 0.25, 1.99, 20.3, M.matPanel, rotY(new Vector3(cx, cy, 37.85), az), quat);
-          this._box("corWinR" + k, 0.15, 1.99, 3.4, M.matGlass, rotY(new Vector3(cx, cy, 26), az), quat, false);
+          this._box("corP" + k + "a", 0.25, CC, 3.3, M.matPanel, rotY(new Vector3(cx, cy, 22.65), az), quat);
+          this._box("corP" + k + "b", 0.25, CC, 20.3, M.matPanel, rotY(new Vector3(cx, cy, 37.85), az), quat);
+          this._box("corWinR" + k, 0.15, CG, 3.4, M.matGlass, rotY(new Vector3(cx, cy, 26), az), quat, false);
           this._corWindowFrame(az, cx, 26);
         } else if (j === 5) { // левая панель с окном (z 36.3–39.7)
-          this._box("corP" + k + "c", 0.25, 1.99, 15.3, M.matPanel, rotY(new Vector3(cx, cy, 28.65), az), quat);
-          this._box("corP" + k + "d", 0.25, 1.99, 8.3, M.matPanel, rotY(new Vector3(cx, cy, 43.85), az), quat);
-          this._box("corWinL" + k, 0.15, 1.99, 3.4, M.matGlass, rotY(new Vector3(cx, cy, 38), az), quat, false);
+          this._box("corP" + k + "c", 0.25, CC, 15.3, M.matPanel, rotY(new Vector3(cx, cy, 28.65), az), quat);
+          this._box("corP" + k + "d", 0.25, CC, 8.3, M.matPanel, rotY(new Vector3(cx, cy, 43.85), az), quat);
+          this._box("corWinL" + k, 0.15, CG, 3.4, M.matGlass, rotY(new Vector3(cx, cy, 38), az), quat, false);
           this._corWindowFrame(az, cx, 38);
         } else {
-          this._box("corP" + k + "_" + j, 0.25, 1.99, 27, M.matPanel, rotY(new Vector3(cx, cy, 34.5), az), quat);
+          this._box("corP" + k + "_" + j, 0.25, CC, 27, M.matPanel, rotY(new Vector3(cx, cy, 34.5), az), quat);
         }
       }
       // коллайдеры стен/потолка/перемычек
@@ -425,6 +496,7 @@ export class StationBuilder {
 
   buildModules() {
     const M = this.M;
+    const CM = this._chordSeal(9.8, 0.4, Math.PI / 5); // хорда плит обшивки (без щелей на стыках)
     for (let k = 0; k < 6; k++) {
       const az = MODULE_AZ[k];
       const center = moduleCenter(k);
@@ -439,8 +511,8 @@ export class StationBuilder {
         if (j === 2) this._moduleSideDoor(az, center, 1);       // +X: к техкольцу
         else if (j === 7) this._moduleSideDoor(az, center, -1); // -X: к техкольцу
         else {
-          this._box("modW" + k + "_" + j, 0.4, 6.08, 30, M.matPanel, center.add(rotY(new Vector3(lx, ly, 0), az)), quat);
-          this._colliders.push({ pos: center.add(rotY(new Vector3(lx, ly, 0), az)), size: new Vector3(0.6, 6.08, 29), quat });
+          this._box("modW" + k + "_" + j, 0.4, CM, 30, M.matPanel, center.add(rotY(new Vector3(lx, ly, 0), az)), quat);
+          this._colliders.push({ pos: center.add(rotY(new Vector3(lx, ly, 0), az)), size: new Vector3(0.6, CM, 29), quat });
         }
       }
       // внешний обод
@@ -481,21 +553,22 @@ export class StationBuilder {
   /** Боковая дверь модуля в техкольцо (сторона sx: +1 → +X, -1 → -X) */
   _moduleSideDoor(az, center, sx) {
     const M = this.M;
+    const CM = this._chordSeal(9.8, 0.4, Math.PI / 5);
     const th = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
     const roll = Math.PI / 2 - th; // 0 или π
     const quat = this._qYawRoll(az, roll);
     const nx = 9.8 * Math.sin(th), ny = 9.8 * Math.cos(th);
     // проём 2.8 (по оси Z) × 3.2 (по хорде): боковые, верхняя и нижняя части
-    this._box("modSDa" + sx, 0.4, 6.08, 13.6, M.matPanel, center.add(rotY(new Vector3(nx, ny, -8.2 * 1), az)), quat);
-    this._box("modSDb" + sx, 0.4, 6.08, 13.6, M.matPanel, center.add(rotY(new Vector3(nx, ny, 8.2), az)), quat);
+    this._box("modSDa" + sx, 0.4, CM, 13.6, M.matPanel, center.add(rotY(new Vector3(nx, ny, -8.2 * 1), az)), quat);
+    this._box("modSDb" + sx, 0.4, CM, 13.6, M.matPanel, center.add(rotY(new Vector3(nx, ny, 8.2), az)), quat);
     const pieceQ = quat;
     // верхняя и нижняя перемычки проёма (вдоль хорды)
     const upQ = this._qYawRoll(az, roll);
     this._box("modSDc" + sx, 0.4, 1.43, 2.8, M.matPanel, center.add(rotY(new Vector3(nx, ny + 2.31, 0), az)), upQ);
     this._box("modSDd" + sx, 0.4, 1.43, 2.8, M.matPanel, center.add(rotY(new Vector3(nx, ny - 2.31, 0), az)), upQ);
     // коллайдеры проёма
-    this._colliders.push({ pos: center.add(rotY(new Vector3(nx, ny, -8.2), az)), size: new Vector3(0.6, 6.08, 13.6), quat: pieceQ });
-    this._colliders.push({ pos: center.add(rotY(new Vector3(nx, ny, 8.2), az)), size: new Vector3(0.6, 6.08, 13.6), quat: pieceQ });
+    this._colliders.push({ pos: center.add(rotY(new Vector3(nx, ny, -8.2), az)), size: new Vector3(0.6, CM, 13.6), quat: pieceQ });
+    this._colliders.push({ pos: center.add(rotY(new Vector3(nx, ny, 8.2), az)), size: new Vector3(0.6, CM, 13.6), quat: pieceQ });
     this._colliders.push({ pos: center.add(rotY(new Vector3(nx, ny + 2.31, 0), az)), size: new Vector3(0.6, 1.6, 2.8), quat: pieceQ });
     // рама
     for (const dz of [-1.5, 1.5]) {
@@ -874,6 +947,7 @@ export class StationBuilder {
   buildTechRing() {
     const M = this.M, S = this.scene;
     const R = 62;
+    const CT = this._chordSeal(2.2, 0.22, Math.PI / 8); // хорда панелей (без щелей на стыках)
     for (let k = 0; k < 6; k++) {
       const az0 = MODULE_AZ[k];
       // сторона между модулем k и k+1: от az+10° до az+50°, две секции
@@ -884,7 +958,7 @@ export class StationBuilder {
         for (let j = 0; j < 8; j++) {
           const th = j * Math.PI / 4;
           const roll = Math.PI / 2 - th;
-          this._box("techP", 0.22, 1.72, 21.4, M.matDark,
+          this._box("techP", 0.22, CT, 21.4, M.matDark,
             center.add(rotY(new Vector3(2.2 * Math.sin(th), 2.2 * Math.cos(th), 0), mid)), this._qYawRoll(mid, roll));
         }
         // пол
@@ -1047,13 +1121,18 @@ export class StationBuilder {
   /** Установка коллайдеров: невидимые боксы + физические тела Havok (если доступна физика) */
   installColliders(scene, havokReady) {
     for (const c of this._colliders) {
-      const m = MeshBuilder.CreateBox("collider", { width: 1, height: 1, depth: 1 }, scene);
+      // геометрия сразу нужного размера (не scaling) — корректные пики и коллизии fallback-режима
+      const m = MeshBuilder.CreateBox("collider", {
+        width: Math.max(0.01, c.size.x),
+        height: Math.max(0.01, c.size.y),
+        depth: Math.max(0.01, c.size.z)
+      }, scene);
       m.position.copyFrom(c.pos);
       m.rotationQuaternion = c.quat ? c.quat.clone() : Quaternion.Identity();
       m.isVisible = false;
       m.checkCollisions = true;
       m.isPickable = false;
-      m.freezeWorldMatrix();
+      m.doNotSyncBoundingInfo = false;
       if (havokReady) {
         const shape = new PhysicsShapeBox(Vector3.Zero(), Quaternion.Identity(), c.size, scene);
         const body = new PhysicsBody(m, PhysicsMotionType.POSITION, false, scene);
