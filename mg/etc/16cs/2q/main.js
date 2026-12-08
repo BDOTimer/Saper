@@ -829,7 +829,7 @@ class StationBuilder {
         this.panelMesh(hub, sm, 6.4, 1.6, d.x * 25.2, 6.6, d.z * 25.2, yaw + Math.PI);
       } else {
         this.box(hub, M.wall, facetW, 1, .55, px, .5, pz, yaw);
-        this.box(hub, M.glass, facetW - .5, 3.2, .16, d.x * 25.6, 2.6, d.z * 25.6, yaw);
+        this.box(hub, M.glass, facetW - .5, 3.22, .16, d.x * 25.6, 2.6, d.z * 25.6, yaw);
         this.box(hub, M.wall, facetW, 4.8, .55, px, 6.6, pz, yaw);
         for (const s of [-1, 0, 1])
           this.box(hub, M.trim, .28, 3.3, .4, px + t.x * s * facetW / 3.2, 2.6, pz + t.z * s * facetW / 3.2, yaw);
@@ -837,12 +837,30 @@ class StationBuilder {
         this.strip(hub, M.neonCyan, facetW - .4, px - d.x * .35, 4.22, pz - d.z * .35, yaw);
       }
       /* галерея (мезонин) */
-      this.box(hub, M.floor, facetW - .15, .35, 4.2, d.x * 23.6, 5.2, d.z * 23.6, yaw);
-      this.box(hub, M.trim, facetW - .15, 1.05, .12, d.x * 21.55, 5.9, d.z * 21.55, yaw);
-      this.strip(hub, M.neonCyan, facetW - .15, d.x * 21.5, 6.44, d.z * 21.5, yaw, .08, .06);
+      const gy = (k % 2) * -.004;
+      this.box(hub, M.trim, facetW - .15, 1.05, .12, d.x * 21.55, 5.9 + gy, d.z * 21.55, yaw);
+      this.strip(hub, M.neonCyan, facetW - .15, d.x * 21.5, 6.44 + gy, d.z * 21.5, yaw, .08, .06);
       /* радиальные балки потолка */
       this.box(hub, M.trim, .5, .6, 24, d.x * 13, 8.7, d.z * 13, yaw);
     }
+    /* настил галереи — единое кольцо, без наложения сегментов */
+    const galPts = (r, y) => {
+      const pts = [];
+      for (let i = 0; i <= 96; i++) {
+        const a = i / 96 * Math.PI * 2;
+        pts.push(V3(Math.cos(a) * r, y, Math.sin(a) * r));
+      }
+      return pts;
+    };
+    const galRib = (name, pA, pB, su, sv) => {
+      const m = MeshBuilder.CreateRibbon(name, { pathArray: [pA, pB], sideOrientation: Mesh.DOUBLESIDE }, this.scene);
+      m.material = M.floor; tileUV(m, su, sv);
+      this._bucket(hub, M.floor, 'solid').push(m);
+    };
+    galRib('galTop', galPts(25.7, 5.375), galPts(21.5, 5.375), 38, 1.1);
+    galRib('galBot', galPts(25.7, 5.025), galPts(21.5, 5.025), 38, 1.1);
+    galRib('galIn', galPts(21.5, 5.375), galPts(21.5, 5.025), 34, .1);
+    galRib('galOut', galPts(25.7, 5.375), galPts(25.7, 5.025), 40, .1);
     /* пандус на галерею */
     const p0 = dirOf(rad(190)).scale(8).add(V3(0, .05, 0));
     const p1 = dirOf(rad(150)).scale(21.6).add(V3(0, 5.2, 0));
@@ -943,9 +961,9 @@ class StationBuilder {
       const at = (r, off, y) => [d.x * r + t.x * off, y, d.z * r + t.z * off];
       const cb = (mat, w, h, l, r, off, y, kind = 'solid') => this.box(area, mat, w, h, l, ...at(r, off, y), yaw, kind);
       if (i === 5) {
-        cb(M.floor, 7.6, .5, 5.2, 27.8, 0, -.25);
-        cb(M.floor, 3.7, .5, 12, 36, -1.95, -.25);
-        cb(M.floor, 7.6, .5, r1 - 42, (42 + r1) / 2, 0, -.25);
+        cb(M.floor, 7.6, .5, 4.8, 27.6, 0, -.246);
+        cb(M.floor, 3.7, .5, 12, 36, -1.95, -.246);
+        cb(M.floor, 7.6, .5, r1 - 42, (42 + r1) / 2, 0, -.246);
         const rp0 = d.scale(30).add(t.scale(1.9)).add(V3(0, .05, 0));
         const rp1 = d.scale(42.4).add(t.scale(1.9)).add(V3(0, -4.5, 0));
         this.ramp(area, rp0, rp1, 3.4, M.floor);
@@ -954,11 +972,11 @@ class StationBuilder {
         const sm = this.signTex('▼ ТЕХУРОВЕНЬ', 'СЛУЖЕБНЫЙ СПУСК', PAL.amber);
         this.panelMesh(area, sm, 3.4, .85, ...at(29.4, 1.9, 2.6), yaw + Math.PI);
       } else {
-        cb(M.floor, 7.6, .5, len, rm, 0, -.25);
+        cb(M.floor, 7.6, .5, len, rm, 0, -.246);
       }
       for (const s of [-1, 1]) {
         cb(M.wall, .4, 1.1, len, rm, s * 3.9, .55);
-        cb(M.glass, .14, 1.5, len, rm, s * 3.86, 1.85);
+        cb(M.glass, .14, 1.52, len, rm, s * 3.86, 1.85);
         cb(M.wall, .4, 3, len, rm, s * 3.9, 4.1);
         this.strip(area, M.neonCyan, len, ...at(rm, s * 3.55, .05), yaw);
         this.strip(area, M.neonCyan, len, ...at(rm, s * 3.66, 1.12), yaw, .08, .05);
@@ -1002,7 +1020,7 @@ class StationBuilder {
       }
       if (opts.fullGlassK && opts.fullGlassK.includes(k)) {
         this.box(area, M.hull, fw, .8, .6, px, .4, pz, yaw);
-        this.box(area, M.glass, fw - .4, 10.2, .18, center.x + d.x * (Rw - .15), 5.9, center.z + d.z * (Rw - .15), yaw);
+        this.box(area, M.glass, fw - .4, 10.22, .18, center.x + d.x * (Rw - .15), 5.9, center.z + d.z * (Rw - .15), yaw);
         this.box(area, M.hull, fw, 1, .6, px, 11.5, pz, yaw);
         for (const s of [-1, 0, 1])
           this.box(area, M.trim, .3, 10.4, .45, px + t.x * s * fw / 3.2 - d.x * .1, 5.9, pz + t.z * s * fw / 3.2 - d.z * .1, yaw);
@@ -1010,7 +1028,7 @@ class StationBuilder {
       }
       if (opts.bandK && opts.bandK.includes(k)) {
         this.box(area, M.wall, fw, 1.05, .55, px, .525, pz, yaw);
-        this.box(area, M.glass, fw - .4, 2.6, .16, center.x + d.x * (Rw - .15), 2.35, center.z + d.z * (Rw - .15), yaw);
+        this.box(area, M.glass, fw - .4, 2.62, .16, center.x + d.x * (Rw - .15), 2.35, center.z + d.z * (Rw - .15), yaw);
         this.box(area, M.wall, fw, 8.35, .55, px, 7.825, pz, yaw);
         this.strip(area, M.neonCyan, fw - .3, px - d.x * .35, 1.1, pz - d.z * .35, yaw);
         continue;

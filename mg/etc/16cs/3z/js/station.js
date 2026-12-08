@@ -348,10 +348,12 @@ export class StationBuilder {
       this._strip("cyan", new Vector3(xe, top + 0.025, -0.72), new Vector3(xe, top + 0.025, 0.72), 0.05);
     }
     // площадка наверху (в уровне палубы мезонина, y4.2); внешний край не перекрывает
-    // верхнюю ступень, чтобы капсула могла стоять и шагнуть на площадку (0.3 м)
+    // верхнюю ступень, чтобы капсула могла стоять и шагнуть на площадку (0.3 м).
+    // Верх площадки y=4.21 (на 1 см выше сегментов мезонина): без этого зазора
+    // площадка и сегмент №5 копланарны на y=4.2 → Z-fighting на стыке.
     const LW = 7.0, LD = 3.8, LX = 15.0; // x 13.1–16.9, z ±3.5
-    this._box("stairLanding", LD, 0.3, LW, M.matFloor, new Vector3(LX, 4.05, 0));
-    this._colliders.push({ pos: new Vector3(LX, 4.05, 0), size: new Vector3(LD, 0.3, LW), quat: this._qYaw(0) });
+    this._box("stairLanding", LD, 0.3, LW, M.matFloor, new Vector3(LX, 4.06, 0));
+    this._colliders.push({ pos: new Vector3(LX, 4.06, 0), size: new Vector3(LD, 0.3, LW), quat: this._qYaw(0) });
     // неон по кромкам площадки
     this._strip("cyan", new Vector3(13.2, 4.23, -3.45), new Vector3(13.2, 4.23, 3.45), 0.05);
     for (const sz of [-1, 1]) {
@@ -414,11 +416,14 @@ export class StationBuilder {
     const CG = this._chordSeal(2.6, 0.15, Math.PI / 8); // хорда стекол смотровых окон
     for (let k = 0; k < 6; k++) {
       const az = MODULE_AZ[k];
-      // пол
-      this._box("corFloor" + k, 3.4, 0.35, 27.4, M.matFloor, rotY(new Vector3(0, -0.175, 34.5), az), this._qYaw(az));
+      // пол. ВАЖНО: верхняя грань на y=-0.002, а не y=0 — иначе в зоне перекрытия
+      // с полом хаба (r 20.8–23.5) и полом модуля (r 47.5–48.2) две копланарные
+      // поверхности дрожат (Z-fighting). Коллайдер остаётся с верхом y=0 — физика не меняется.
+      this._box("corFloor" + k, 3.4, 0.35, 27.4, M.matFloor, rotY(new Vector3(0, -0.177, 34.5), az), this._qYaw(az));
       this._colL(az, origin, new Vector3(0, -0.175, 34.5), new Vector3(3.4, 0.35, 27.4));
-      // аварийная разметка у входа в модуль
-      this._box("corHazard" + k, 3.4, 0.05, 2, this._matHazard(), rotY(new Vector3(0, 0.03, 46.5), az), this._qYaw(az));
+      // аварийная разметка у входа в модуль (2.2 см над полом — запас от Z-fighting
+      // при взгляде снаружи через окна коридора)
+      this._box("corHazard" + k, 3.4, 0.05, 2, this._matHazard(), rotY(new Vector3(0, 0.045, 46.5), az), this._qYaw(az));
 
       // восьмигранная обшивка (центр трубы y=1.9, r=2.6)
       for (let j = 0; j < 8; j++) {
