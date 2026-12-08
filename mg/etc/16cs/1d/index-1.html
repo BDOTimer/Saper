@@ -1,84 +1,64 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Orbital Station — Babylon.js FPS</title>
-  <style>
-    html, body { margin: 0; padding: 0; overflow: hidden; background: #000; }
-    #renderCanvas { width: 100vw; height: 100vh; display: block; touch-action: none; }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ORBITAL STATION «KEPLER-7»</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  #renderCanvas { width: 100%; height: 100%; display: block; outline: none; }
 
-    #hud {
-      position: fixed; inset: 0; pointer-events: none;
-      font-family: 'Consolas', monospace; color: #7fffd4;
-      text-shadow: 0 0 8px #00ffcc; user-select: none;
-    }
-    #crosshair {
-      position: absolute; left: 50%; top: 50%;
-      width: 22px; height: 22px; transform: translate(-50%, -50%);
-      border: 1px solid #7fffd4; border-radius: 50%;
-      box-shadow: 0 0 10px #00ffcc, inset 0 0 6px #00ffcc;
-    }
-    #crosshair::before, #crosshair::after {
-      content: ''; position: absolute; background: #7fffd4;
-      box-shadow: 0 0 6px #00ffcc;
-    }
-    #crosshair::before { left: 50%; top: -6px; width: 1px; height: 6px; }
-    #crosshair::after  { left: 50%; bottom: -6px; width: 1px; height: 6px; }
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; font-family: "Consolas", monospace; color: #7ee3ff; z-index: 5; display: none; }
+  #hud.visible { display: block; }
+  #crosshair { position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; transform: translate(-50%, -50%); }
+  #crosshair::before, #crosshair::after { content: ""; position: absolute; background: rgba(126,227,255,.85); }
+  #crosshair::before { left: 8px; top: 0; width: 2px; height: 18px; }
+  #crosshair::after  { left: 0; top: 8px; width: 18px; height: 2px; }
+  #coords { position: absolute; left: 16px; bottom: 14px; font-size: 13px; text-shadow: 0 0 6px rgba(126,227,255,.8); line-height: 1.6; }
+  #hints  { position: absolute; right: 16px; top: 14px; font-size: 12px; text-align: right; opacity: .85; line-height: 1.7; text-shadow: 0 0 6px rgba(126,227,255,.6); }
+  #title  { position: absolute; left: 50%; top: 10%; transform: translateX(-50%); font-size: 22px; letter-spacing: 6px; opacity: .9; text-shadow: 0 0 14px rgba(126,227,255,.9); }
 
-    #info {
-      position: absolute; left: 16px; bottom: 16px;
-      font-size: 13px; line-height: 1.5; opacity: 0.85;
-    }
-    #info b { color: #ffffff; }
-
-    #loading {
-      position: fixed; inset: 0; display: flex; flex-direction: column;
-      align-items: center; justify-content: center;
-      background: radial-gradient(circle at center, #04121a 0%, #000 100%);
-      color: #7fffd4; font-family: 'Consolas', monospace; z-index: 10;
-      transition: opacity 0.8s ease;
-    }
-    #loading h1 { font-size: 28px; letter-spacing: 6px; margin: 0 0 20px; }
-    #loading .bar { width: 280px; height: 3px; background: #05303a; overflow: hidden; }
-    #loading .bar > div { width: 0%; height: 100%; background: #00ffcc;
-      box-shadow: 0 0 12px #00ffcc; transition: width 0.2s; }
-    #loading.hidden { opacity: 0; pointer-events: none; }
-
-    #startHint {
-      position: absolute; left: 50%; top: 60%; transform: translate(-50%, 0);
-      font-family: 'Consolas', monospace; color: #7fffd4; letter-spacing: 3px;
-      font-size: 14px; opacity: 0.9; text-align: center;
-    }
-  </style>
+  /* ---------- Оверлеи ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: "Consolas", monospace; color: #7ee3ff; background: radial-gradient(ellipse at center, #04121e 0%, #000 75%); }
+  .overlay h1 { font-size: 28px; letter-spacing: 8px; font-weight: 300; text-shadow: 0 0 20px rgba(126,227,255,.7); }
+  .overlay p  { margin-top: 14px; font-size: 13px; opacity: .75; letter-spacing: 2px; }
+  #loadbar { width: 320px; height: 3px; margin-top: 28px; background: rgba(126,227,255,.15); }
+  #loadfill { width: 0%; height: 100%; background: #7ee3ff; box-shadow: 0 0 12px #7ee3ff; transition: width .2s; }
+  #clickToPlay { display: none; cursor: pointer; }
+  #clickToPlay .box { border: 1px solid rgba(126,227,255,.5); padding: 18px 42px; font-size: 15px; letter-spacing: 3px; box-shadow: 0 0 30px rgba(126,227,255,.15) inset; }
+  #errorBox { display: none; max-width: 640px; white-space: pre-wrap; font-size: 12px; color: #ff7a7a; margin-top: 20px; }
+</style>
 </head>
 <body>
   <canvas id="renderCanvas"></canvas>
 
   <div id="hud">
     <div id="crosshair"></div>
-    <div id="info">
-      <b>WASD</b> — движение · <b>Shift</b> — бег · <b>Space</b> — прыжок<br/>
-      <b>Мышь</b> — обзор · <b>Esc</b> — пауза
+    <div id="title">KEPLER-7 · ОРБИТАЛЬНАЯ СТАНЦИЯ</div>
+    <div id="coords"></div>
+    <div id="hints">
+      WASD   — движение · SHIFT — бег<br>
+      ПРОБЕЛ — прыжок   · МЫШЬ  — обзор<br>
+      ESC    — пауза
     </div>
-    <div id="startHint">КЛИКНИТЕ, ЧТОБЫ ВОЙТИ НА СТАНЦИЮ</div>
   </div>
 
-  <div id="loading">
-    <h1>ORBITAL STATION</h1>
-    <div class="bar"><div id="loadBar"></div></div>
-    <p id="loadText" style="margin-top:16px;font-size:12px;opacity:0.7">Инициализация...</p>
+  <div id="loading" class="overlay">
+    <h1>KEPLER-7</h1>
+    <p>ИНИЦИАЛИЗАЦИЯ БОРТОВЫХ СИСТЕМ…</p>
+    <div id="loadbar"><div id="loadfill"></div></div>
+    <div id="errorBox"></div>
   </div>
 
-  <!-- Babylon.js core + Havok physics
-  <script src="https://cdn.babylonjs.com/babylon.js"></script>
-  <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
-  <script src="https://cdn.babylonjs.com/havok/HavokPhysics_umd.js"></script>
-  -->
-  
-  <script src="../../!libs/babylon.js"></script>
-  <script src="../../!libs/HavokPhysics_umd.js"></script>
+  <div id="clickToPlay" class="overlay">
+    <div class="box">КЛИКНИТЕ, ЧТОБЫ ВЗЯТЬ УПРАВЛЕНИЕ</div>
+    <p>мышь — обзор · WASD — движение · SHIFT — бег · ПРОБЕЛ — прыжок</p>
+  </div>
 
+  <!-- Зеркало jsDelivr (работает из РФ). Если недоступно — замените домен на fastly.jsdelivr.net -->
+  <script src="https://gcore.jsdelivr.net/npm/babylonjs@9.25.0/babylon.js"></script>
   <script src="main.js"></script>
 </body>
 </html>

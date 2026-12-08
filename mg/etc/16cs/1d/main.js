@@ -1,651 +1,800 @@
-/* =========================================================
-   ORBITAL STATION — Babylon.js FPS demo
-   ========================================================= */
+"use strict";
 
-const canvas = document.getElementById("renderCanvas");
-const engine = new BABYLON.Engine(canvas, true, {
-  preserveDrawingBuffer: true,
-  stencil: true,
-  antialias: true,
-});
+/* ============================================================
+   ORBITAL STATION «KEPLER-7»
+   Модули: LightingRig, StationBuilder, HoloPanels, ShipFleet,
+           PlayerController, CinematicIntro
+   Физика игрока: встроенные коллизии Babylon (эллипсоид +
+   гравитация) — плагин физики не нужен.
+   ============================================================ */
 
-/* ---------- HUD helpers ---------- */
-const loadBar   = document.getElementById("loadBar");
-const loadText  = document.getElementById("loadText");
-const loadingEl = document.getElementById("loading");
-const startHint = document.getElementById("startHint");
+const COLORS = {
+  neonCyan:  [0.25, 0.90, 1.00],
+  neonRed:   [1.00, 0.15, 0.20],
+  neonAmber: [1.00, 0.62, 0.10],
+  neonBlue:  [0.20, 0.45, 1.00],
+};
 
-function setProgress(p, text) {
-  loadBar.style.width = Math.round(p * 100) + "%";
-  if (text) loadText.textContent = text;
+// ---------- Утилиты ----------
+
+function makeGlowTexture(scene) {
+  const dt = new BABYLON.DynamicTexture("glowTex", { width: 64, height: 64 }, scene, false);
+  const ctx = dt.getContext();
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.4, "rgba(255,255,255,.6)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  dt.update();
+  dt.hasAlpha = true;
+  return dt;
 }
 
-/* =========================================================
-   CREATE SCENE
-   ========================================================= */
-async function createScene() {
+function makeEnvTexture(scene) {
+  // Процедурная кубическая карта: 6 граней через canvas → data-URL.
+  try {
+    const size = 64;
+    const faces = [];
+    for (let f = 0; f < 6; f++) {
+      const cv = document.createElement("canvas");
+      cv.width = size; cv.height = size;
+      const ctx = cv.getContext("2d");
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        const t = y / size;
+        const base = 8 + Math.round(18 * Math.abs(t - 0.5) * 2);
+        for (let x = 0; x < size; x++) {
+          const i = (y * size + x) * 4;
+          let r = base * 0.4, g = base * 0.7, b = base + 12;
+          if (Math.random() < 0.004) { // звезда
+            const b2 = 140 + Math.random() * 115;
+            r = b2; g = b2; b = 255;
+          }
+          img.data[i] = r; img.data[i + 1] = g; img.data[i + 2] = b; img.data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      faces.push(cv.toDataURL());
+    }
+    const env = new BABYLON.CubeTexture("", scene, faces);
+    env.coordinatesMode = BABYLON.Texture.CUBIC_MODE;
+    return env;
+  } catch (e) {
+    console.warn("env texture skipped:", e && e.message);
+    return null;
+  }
+}
+
+
+function makePBR(scene, name, hex, metallic, roughness, maxLights) {
+  const m = new BABYLON.PBRMaterial(name, scene);
+  m.albedoColor = BABYLON.Color3.FromHexString(hex);
+  m.metallic = metallic;
+  m.roughness = roughness;
+  m.maxSimultaneousLights = maxLights || 8;
+  return m;
+}
+
+function makeNeon(scene, name, rgb, intensity) {
+  const m = new BABYLON.StandardMaterial(name, scene);
+  m.emissiveColor = new BABYLON.Color3(rgb[0], rgb[1], rgb[2]).scale(intensity || 1);
+  m.disableLighting = true;
+  return m;
+}
+
+function makeGlass(scene, name) {
+  const m = new BABYLON.PBRMaterial(name, scene);
+  m.albedoColor = new BABYLON.Color3(0.6, 0.8, 1.0);
+  m.alpha = 0.16;
+  m.metallic = 0;
+  m.roughness = 0.05;
+  m.backFaceCulling = false;
+  m.emissiveColor = new BABYLON.Color3(0.02, 0.05, 0.08);
+  return m;
+}
+
+// ---------- Освещение ----------
+
+class LightingRig {
+  constructor(scene) {
+    this.scene = scene;
+    this.pulsers = [];
+
+    const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0, 1, 0), scene);
+    hemi.intensity = 0.45;
+    hemi.diffuse = new BABYLON.Color3(0.55, 0.65, 0.85);
+    hemi.groundColor = new BABYLON.Color3(0.08, 0.08, 0.12);
+
+    const sun = new BABYLON.DirectionalLight("sun", new BABYLON.Vector3(-0.5, -0.7, 0.4), scene);
+    sun.intensity = 1.5;
+    sun.diffuse = new BABYLON.Color3(1.0, 0.95, 0.85);
+
+    this.coreLight = new BABYLON.PointLight("coreLight", new BABYLON.Vector3(0, 3, 0), scene);
+    this.coreLight.diffuse = new BABYLON.Color3(1.0, 0.45, 0.15);
+    this.coreLight.intensity = 12;
+
+    const hangar = new BABYLON.PointLight("hangarLight", new BABYLON.Vector3(58, 5, 0), scene);
+    hangar.diffuse = new BABYLON.Color3(0.4, 0.7, 1.0);
+    hangar.intensity = 8;
+
+    const bridge = new BABYLON.PointLight("bridgeLight", new BABYLON.Vector3(0, 8, 0), scene);
+    bridge.diffuse = new BABYLON.Color3(0.35, 0.6, 1.0);
+    bridge.intensity = 10;
+  }
+
+  addCorridorLight(x, z) {
+    const l = new BABYLON.PointLight("corr", new BABYLON.Vector3(x, 2.9, z), this.scene);
+    l.diffuse = new BABYLON.Color3(0.3, 0.8, 1.0);
+    l.intensity = 5;
+    return l;
+  }
+
+  registerPulser(material, rgb, speed, phase) {
+    this.pulsers.push({
+      mat: material,
+      base: new BABYLON.Color3(rgb[0], rgb[1], rgb[2]),
+      speed: speed || 2, phase: phase || 0,
+    });
+  }
+
+  update(t) {
+    this.coreLight.intensity = 10 + Math.sin(t * 3) * 3;
+    for (const p of this.pulsers) {
+      const k = 0.55 + 0.45 * Math.sin(t * p.speed + p.phase);
+      p.mat.emissiveColor = p.base.scale(k);
+    }
+  }
+}
+
+// ---------- Построение станции ----------
+
+class StationBuilder {
+  constructor(scene, rig) {
+    this.scene = scene;
+    this.rig = rig;
+    this.collidables = [];
+
+    this.matHull      = makePBR(scene, "hull",   "#39414d", 0.85, 0.45);
+    this.matHullDark  = makePBR(scene, "hullD",  "#20242c", 0.7, 0.6);
+    this.matFloor     = makePBR(scene, "floor",  "#2a3039", 0.55, 0.55);
+    this.matTrim      = makePBR(scene, "trim",   "#4c5563", 0.9, 0.3);
+    this.matGlass     = makeGlass(scene, "glass");
+    this.matCyan      = makeNeon(scene, "neonCyan", COLORS.neonCyan, 1.4);
+    this.matRed       = makeNeon(scene, "neonRed",  COLORS.neonRed, 1.2);
+    this.matAmber     = makeNeon(scene, "neonAmber", COLORS.neonAmber, 1.2);
+    this.matCore      = makeNeon(scene, "core", COLORS.neonAmber, 2.2);
+    this.rig.registerPulser(this.matCore, COLORS.neonAmber, 1.2);
+    this.rig.registerPulser(this.matRed, COLORS.neonRed, 2.4);
+  }
+
+  solid(mesh) { mesh.checkCollisions = true; this.collidables.push(mesh); return mesh; }
+  decor(mesh) { mesh.checkCollisions = false; return mesh; }
+
+  buildAll() {
+    this.buildHub();
+    this.buildCorridors();
+    this.buildRing();
+    this.buildModules();
+    this.buildHangar();
+    this.buildBridge();
+    this.buildExterior();
+  }
+
+  buildSegmentedWall(name, radius, yBase, height, segH, gaps, material) {
+    const N = 72;
+    const step = (Math.PI * 2) / N;
+    const arcLen = radius * step;
+    const base = BABYLON.MeshBuilder.CreateBox(name + "seg", {
+      width: 0.4, height: segH, depth: arcLen * 0.94,
+    }, this.scene);
+    base.material = material;
+    base.isVisible = false;
+
+    for (let i = 0; i < N; i++) {
+      const a = i * step;
+      const skip = gaps.some(g => {
+        let d = Math.abs(((a - g) % (Math.PI * 2) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
+        return d < step * 1.6;
+      });
+      if (skip) continue;
+      const inst = base.createInstance(name + "s" + i);
+      inst.position.set(Math.cos(a) * radius, yBase + segH / 2, Math.sin(a) * radius);
+      inst.rotation.y = -a + Math.PI / 2;
+      inst.checkCollisions = true;
+      this.collidables.push(inst);
+    }
+    return base;
+  }
+
+  buildHub() {
+    const s = this.scene;
+    this.solid(BABYLON.MeshBuilder.CreateCylinder("hubFloor", { diameter: 28, height: 0.3, tessellation: 48 }, s))
+      .position.y = -0.15;
+    this.solid(BABYLON.MeshBuilder.CreateCylinder("hubCeil", { diameter: 28, height: 0.3, tessellation: 48 }, s))
+      .position.y = 6.15;
+
+    const gaps = [];
+    for (let i = 0; i < 6; i++) gaps.push(i * Math.PI / 3);
+    this.buildSegmentedWall("hubWall", 14, 0, 6, 6, gaps, this.matHull);
+
+    const core = BABYLON.MeshBuilder.CreateCylinder("core", { diameter: 5, height: 6, tessellation: 24 }, s);
+    core.position.y = 3;
+    core.material = this.matCore;
+    this.decor(core);
+
+    const coreShell = BABYLON.MeshBuilder.CreateCylinder("coreShell", { diameter: 7, height: 6, tessellation: 24, cap: BABYLON.Mesh.NO_CAP, sideOrientation: BABYLON.Mesh.DOUBLESIDE }, s);
+    coreShell.position.y = 3;
+    coreShell.material = this.matHullDark;
+    this.decor(coreShell);
+  }
+
+  buildCorridors() {
+    const s = this.scene;
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      const dir = new BABYLON.Vector3(Math.cos(a), 0, Math.sin(a));
+      const rIn = 13.5, rOut = 45;
+      const len = rOut - rIn;
+      const mid = (rIn + rOut) / 2;
+      const cx = dir.x * mid, cz = dir.z * mid;
+      const rotY = -a + Math.PI / 2;
+
+      const mk = (w, h, d, x, y, z, mat) => {
+        const b = BABYLON.MeshBuilder.CreateBox("corr" + i, { width: w, height: h, depth: d }, s);
+        b.position.set(x, y, z);
+        b.rotation.y = rotY;
+        b.material = mat;
+        return b;
+      };
+
+      this.solid(mk(4.2, 0.3, len, cx, -0.15, cz, this.matFloor));
+      this.solid(mk(0.35, 3.2, len, cx + dir.z * 2.0, 1.6, cz - dir.x * 2.0, this.matHull));
+      this.solid(mk(0.35, 3.2, len, cx - dir.z * 2.0, 1.6, cz + dir.x * 2.0, this.matHull));
+      this.solid(mk(4.4, 0.3, len, cx, 3.35, cz, this.matHullDark));
+
+      const strip1 = mk(0.1, 0.12, len, cx + dir.z * 1.8, 0.12, cz - dir.x * 1.8, this.matCyan);
+      const strip2 = mk(0.1, 0.12, len, cx - dir.z * 1.8, 0.12, cz + dir.x * 1.8, this.matCyan);
+      this.decor(strip1); this.decor(strip2);
+
+      this.decor(mk(0.3, 0.3, len, cx + dir.z * 1.2, 2.9, cz - dir.x * 1.2, this.matTrim));
+      this.decor(mk(0.3, 0.3, len, cx - dir.z * 1.2, 2.9, cz + dir.x * 1.2, this.matTrim));
+
+      const lampBase = BABYLON.MeshBuilder.CreateBox("lampBase", { width: 1.2, height: 0.08, depth: 0.5 }, s);
+      lampBase.material = this.matCyan;
+      lampBase.isVisible = false;
+      for (let d = rIn + 4; d < rOut - 2; d += 6) {
+        const li = lampBase.createInstance("lamp" + i + d.toFixed(0));
+        li.position.set(dir.x * d, 3.18, dir.z * d);
+        li.rotation.y = rotY;
+        this.decor(li);
+      }
+      this.rig.addCorridorLight(dir.x * mid, dir.z * mid);
+    }
+  }
+
+  buildRing() {
+    const s = this.scene;
+    this.solid(BABYLON.MeshBuilder.CreateCylinder("ringFloor", { diameter: 89.4, height: 0.3, tessellation: 96 }, s)).position.y = -0.15;
+    this.solid(BABYLON.MeshBuilder.CreateCylinder("ringCeil", { diameter: 89.4, height: 0.3, tessellation: 96 }, s)).position.y = 5.45;
+
+    const gaps = [];
+    for (let i = 0; i < 6; i++) gaps.push(i * Math.PI / 3);
+    this.buildSegmentedWall("ringOuterLo", 44.6, 0,   2.5, 2.5, gaps, this.matHull);
+    this.buildSegmentedWall("ringOuterHi", 44.6, 2.5, 2.3, 2.3, gaps, this.matGlass);
+    this.buildSegmentedWall("ringOuterTop", 44.6, 4.8, 0.4, 0.4, gaps, this.matHull);
+    this.buildSegmentedWall("ringInnerLo", 41.4, 0,   2.5, 2.5, gaps, this.matHullDark);
+    this.buildSegmentedWall("ringInnerHi", 41.4, 2.5, 2.3, 2.3, gaps, this.matGlass);
+    this.buildSegmentedWall("ringInnerTop", 41.4, 4.8, 0.4, 0.4, gaps, this.matHullDark);
+
+    const t1 = BABYLON.MeshBuilder.CreateTorus("ringNeonOut", { diameter: 89, thickness: 0.12, tessellation: 96 }, s);
+    t1.position.y = 2.6; t1.material = this.matCyan; this.decor(t1);
+    const t2 = BABYLON.MeshBuilder.CreateTorus("ringNeonIn", { diameter: 82.6, thickness: 0.12, tessellation: 96 }, s);
+    t2.position.y = 2.6; t2.material = this.matRed; this.decor(t2);
+
+    const greeble = BABYLON.MeshBuilder.CreateBox("greeble", { width: 2.5, height: 1.0, depth: 0.6 }, s);
+    greeble.material = this.matHullDark;
+    greeble.isVisible = false;
+    for (let i = 0; i < 48; i++) {
+      const a = i * Math.PI / 24 + Math.random() * 0.1;
+      const g = greeble.createInstance("gr" + i);
+      g.position.set(Math.cos(a) * 45.4, 2.5 + Math.random() * 2, Math.sin(a) * 45.4);
+      g.rotation.y = -a + Math.PI / 2;
+      this.decor(g);
+    }
+  }
+
+  buildModules() {
+    const s = this.scene;
+    const angles = [Math.PI / 2, Math.PI * 7 / 6];
+    angles.forEach((a, k) => {
+      const cx = Math.cos(a) * 58, cz = Math.sin(a) * 58;
+      const mod = BABYLON.MeshBuilder.CreateCylinder("module" + k, { diameter: 14, height: 22, tessellation: 32 }, s);
+      mod.rotation.z = Math.PI / 2;
+      mod.rotation.y = -a;
+      mod.position.set(cx, 3, cz);
+      mod.material = this.matHull;
+      this.solid(mod);
+      mod.occlusionType = BABYLON.AbstractMesh.OCCLUSION_TYPE_STRICT;
+
+      const port = BABYLON.MeshBuilder.CreateTorus("port" + k, { diameter: 14.4, thickness: 0.5, tessellation: 48 }, s);
+      port.position.set(cx, 3, cz);
+      port.rotation.y = Math.PI / 2;
+      port.rotation.x = a;
+      port.material = this.matAmber;
+      this.decor(port);
+
+      const gang = BABYLON.MeshBuilder.CreateBox("gang" + k, { width: 3, height: 3.4, depth: 16 }, s);
+      gang.position.set(Math.cos(a) * 50, 1.7, Math.sin(a) * 50);
+      gang.rotation.y = -a + Math.PI / 2;
+      gang.material = this.matHullDark;
+      this.solid(gang);
+    });
+  }
+
+  buildHangar() {
+    const s = this.scene;
+    const mk = (w, h, d, x, y, z) => {
+      const b = BABYLON.MeshBuilder.CreateBox("hg", { width: w, height: h, depth: d }, s);
+      b.position.set(x, y, z);
+      b.material = this.matHull;
+      return b;
+    };
+    this.solid(mk(30, 0.3, 22, 61, -0.15, 0));
+    this.solid(mk(30, 0.3, 22, 61, 8.15, 0));
+    this.solid(mk(0.4, 8, 22, 61, 4, -11));
+    this.solid(mk(0.4, 8, 22, 61, 4, 11));
+    this.solid(mk(0.6, 8, 22.6, 76.2, 4, 0));
+
+    const frame1 = mk(0.8, 8, 1.2, 45.8, 4, -11);
+    const frame2 = mk(0.8, 8, 1.2, 45.8, 4, 11);
+    this.decor(frame1); this.decor(frame2);
+    const gateNeon = BABYLON.MeshBuilder.CreateBox("gateNeon", { width: 0.5, height: 7.8, depth: 0.6 }, s);
+    gateNeon.position.set(76.0, 4, 0);
+    gateNeon.material = this.matRed;
+    this.decor(gateNeon);
+    const barrier = BABYLON.MeshBuilder.CreateBox("barrier", { width: 0.5, height: 8, depth: 23 }, s);
+    barrier.position.set(75.6, 4, 0);
+    barrier.isVisible = false;
+    barrier.checkCollisions = true;
+    this.collidables.push(barrier);
+
+    const hull = BABYLON.MeshBuilder.CreateCapsule("shuttleHull", { radius: 1.2, height: 6, tessellation: 16 }, s);
+    hull.rotation.z = Math.PI / 2;
+    hull.position.set(66, 1.6, -3);
+    hull.material = this.matHull;
+    this.decor(hull);
+    const engine = BABYLON.MeshBuilder.CreateCylinder("shuttleEng", { diameterTop: 0.4, diameterBottom: 1.4, height: 1.2, tessellation: 16 }, s);
+    engine.rotation.z = Math.PI / 2;
+    engine.position.set(68.8, 1.6, -3);
+    engine.material = this.matCyan;
+    this.decor(engine);
+  }
+
+  buildBridge() {
+    const s = this.scene;
+    const dome = BABYLON.MeshBuilder.CreateSphere("bridgeDome", { diameter: 20, segments: 24, sideOrientation: BABYLON.Mesh.DOUBLESIDE, slice: 0.5 }, s);
+    dome.position.y = 6.2;
+    dome.material = this.matGlass;
+    this.decor(dome);
+
+    const ring = BABYLON.MeshBuilder.CreateTorus("bridgeRing", { diameter: 20.4, thickness: 0.5, tessellation: 64 }, s);
+    ring.position.y = 6.2;
+    ring.material = this.matCyan;
+    this.decor(ring);
+
+    const console_ = BABYLON.MeshBuilder.CreateCylinder("console", { diameterTop: 4, diameterBottom: 2, height: 1.2, tessellation: 24 }, s);
+    console_.position.y = 6.8;
+    console_.material = this.matHullDark;
+    this.decor(console_);
+  }
+
+  buildExterior() {
+    const s = this.scene;
+    this.outerRing = new BABYLON.TransformNode("outerRingGroup", s);
+    const torus = BABYLON.MeshBuilder.CreateTorus("outerTorus", { diameter: 132, thickness: 2.2, tessellation: 128 }, s);
+    torus.position.y = 3;
+    torus.parent = this.outerRing;
+    torus.material = this.matHullDark;
+
+    const neon = BABYLON.MeshBuilder.CreateTorus("outerNeon", { diameter: 132.5, thickness: 0.35, tessellation: 128 }, s);
+    neon.position.y = 3;
+    neon.parent = this.outerRing;
+    neon.material = this.matCyan;
+    this.rig.registerPulser(neon.material, COLORS.neonCyan, 0.8);
+
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI / 2 + Math.PI / 4;
+      const pylon = BABYLON.MeshBuilder.CreateBox("pylon" + i, { width: 0.8, height: 26, depth: 0.8 }, s);
+      pylon.position.set(Math.cos(a) * 68, 16, Math.sin(a) * 68);
+      pylon.material = this.matTrim;
+      this.decor(pylon);
+      const tip = BABYLON.MeshBuilder.CreateSphere("tip" + i, { diameter: 1.2, segments: 12 }, s);
+      tip.position.set(Math.cos(a) * 68, 29.5, Math.sin(a) * 68);
+      tip.material = this.matRed;
+      this.decor(tip);
+      this.rig.registerPulser(tip.material, COLORS.neonRed, 1.5 + i * 0.3, i);
+    }
+  }
+}
+
+// ---------- Голограммы ----------
+
+class HoloPanels {
+  constructor(scene, rig) {
+    this.panels = [];
+    this.frame = 0;
+    for (let i = 0; i < 3; i++) {
+      const a = i * Math.PI * 2 / 3 + 0.4;
+      const dt = new BABYLON.DynamicTexture("holoTex" + i, { width: 512, height: 256 }, scene, false);
+      const mat = new BABYLON.StandardMaterial("holo" + i, scene);
+      mat.emissiveTexture = dt;
+      mat.opacityTexture = dt;
+      mat.disableLighting = true;
+      mat.alpha = 0.75;
+      mat.emissiveColor = new BABYLON.Color3(0.3, 1.0, 1.2);
+
+      const plane = BABYLON.MeshBuilder.CreatePlane("holoPlane" + i, { width: 6, height: 3 }, scene);
+      plane.position.set(Math.cos(a) * 8, 2.8 + i * 0.4, Math.sin(a) * 8);
+      plane.rotation.y = -a + Math.PI / 2;
+      plane.material = mat;
+      this.panels.push({ plane, dt, ctx: dt.getContext(), phase: i * 2 });
+      rig.pulsers.push({
+        mat, base: new BABYLON.Color3(0.3, 1.0, 1.2),
+        speed: 0.7 + i * 0.2, phase: i,
+      });
+    }
+  }
+
+  update(frame) {
+    this.frame = frame;
+    for (const p of this.panels) {
+      if (frame % 6 !== p.phase % 6) continue;
+      const ctx = p.ctx;
+      ctx.clearRect(0, 0, 512, 256);
+      ctx.fillStyle = "rgba(80,240,255,0.06)";
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.strokeStyle = "rgba(120,245,255,0.9)";
+      ctx.strokeRect(4, 4, 504, 248);
+      ctx.fillStyle = "#8ff6ff";
+      ctx.font = "24px monospace";
+      ctx.fillText("СИСТЕМА: НОМИНАЛ", 24, 44);
+      ctx.fillText("РЕАКТОР: " + (86 + Math.round(Math.sin(this.frame * 0.05 + p.phase) * 8)) + "%", 24, 80);
+      ctx.fillText("ЭКИПАЖ: 147 · ОРБИТА СТАБ.", 24, 116);
+      ctx.beginPath();
+      for (let x = 0; x < 460; x += 8) {
+        const y = 190 + Math.sin(x * 0.08 + this.frame * 0.3 + p.phase) * 22 * Math.sin(x * 0.013);
+        x === 0 ? ctx.moveTo(x + 24, y) : ctx.lineTo(x + 24, y);
+      }
+      ctx.strokeStyle = "rgba(140,250,255,0.95)";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      p.dt.update();
+      p.plane.rotation.z = Math.sin(this.frame * 0.01 + p.phase) * 0.03;
+    }
+  }
+}
+
+// ---------- Корабли на фоне ----------
+
+class ShipFleet {
+  constructor(scene) {
+    this.ships = [];
+    const hullMat = makePBR(scene, "shipHull", "#585f6b", 0.9, 0.35);
+    const engMat = makeNeon(scene, "shipEng", COLORS.neonCyan, 3);
+    for (let i = 0; i < 3; i++) {
+      const body = BABYLON.MeshBuilder.CreateCapsule("ship" + i, { radius: 1.0, height: 7, tessellation: 12 }, scene);
+      body.rotation.z = Math.PI / 2;
+      body.material = hullMat;
+      const wing = BABYLON.MeshBuilder.CreateBox("wing" + i, { width: 6, height: 0.2, depth: 2 }, scene);
+      wing.material = hullMat;
+      const engine = BABYLON.MeshBuilder.CreateCylinder("eng" + i, { diameterTop: 0.5, diameterBottom: 1.2, height: 1.5, tessellation: 12 }, scene);
+      engine.rotation.z = Math.PI / 2;
+      engine.position.x = 4;
+      engine.material = engMat;
+      const merged = BABYLON.Mesh.MergeMeshes([body, wing, engine], true, true, undefined, false, false);
+      merged.name = "shipMerged" + i;
+      this.ships.push({
+        mesh: merged,
+        radius: 160 + i * 45,
+        y: 25 + i * 30,
+        speed: 0.05 + i * 0.02,
+        phase: i * 2.1,
+      });
+    }
+  }
+
+  update(t) {
+    for (const s of this.ships) {
+      const a = t * s.speed + s.phase;
+      s.mesh.position.set(Math.cos(a) * s.radius, s.y + Math.sin(a * 2) * 6, Math.sin(a) * s.radius);
+      s.mesh.rotation.y = -a;
+    }
+  }
+}
+
+// ---------- Игрок ----------
+
+class PlayerController {
+  constructor(scene, canvas) {
+    this.scene = scene;
+    this.canvas = canvas;
+    this.cam = new BABYLON.UniversalCamera("player", new BABYLON.Vector3(0, 3, 6), scene);
+    this.cam.minZ = 0.15;
+    this.cam.maxZ = 3000;
+    this.cam.speed = 0.13;
+    this.cam.inertia = 0.75;
+    this.cam.angularSensibility = 900;
+    this.cam.ellipsoid = new BABYLON.Vector3(0.5, 0.9, 0.5);
+    this.cam.checkCollisions = true;
+    this.cam.applyGravity = true;
+    this.cam.gravity = new BABYLON.Vector3(0, -0.28, 0);
+    this.cam.keysUp = [87];
+    this.cam.keysDown = [83];
+    this.cam.keysLeft = [65];
+    this.cam.keysRight = [68];
+
+    this.cam.inputs.removeByType("FreeCameraMouseInput");
+    this.yaw = 0; this.pitch = 0;
+    document.addEventListener("mousemove", (e) => {
+      if (document.pointerLockElement !== canvas) return;
+      this.yaw -= e.movementX * 0.0022;
+      this.pitch -= e.movementY * 0.0022;
+      this.pitch = Math.max(-1.45, Math.min(1.45, this.pitch));
+      this.cam.rotation.set(this.pitch, this.yaw, 0);
+    });
+
+    this.jumping = false;
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" && !this.jumping && this.isGrounded()) {
+        this.jumping = true;
+        this.cam.cameraDirection.y = 0.7;
+      }
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.cam.speed = 0.32;
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space") this.jumping = false;
+      if (e.code === "ShiftLeft" || e.code === "ShiftRight") this.cam.speed = 0.13;
+    });
+  }
+
+  isGrounded() {
+    const ray = new BABYLON.Ray(this.cam.position, new BABYLON.Vector3(0, -1, 0), 1.15);
+    const hit = this.scene.pickWithRay(ray, m => m.checkCollisions === true);
+    return !!hit && !!hit.hit;
+  }
+
+  activate() {
+    this.scene.activeCamera = this.cam;
+    this.cam.rotation.set(this.pitch, this.yaw, 0);
+    this.canvas.requestPointerLock();
+  }
+}
+
+// ---------- Кинематографичный вступительный облёт ----------
+
+class CinematicIntro {
+  constructor(scene, done) {
+    this.scene = scene;
+    this.done = done;
+    const cam = new BABYLON.ArcRotateCamera("intro", -2.4, 1.45, 340, new BABYLON.Vector3(0, 3, 0), scene);
+    cam.maxZ = 3000;
+    this.cam = cam;
+    scene.activeCamera = cam;
+
+    const ease = new BABYLON.QuadraticEase();
+    ease.setEasingMode(BABYLON.EasingFunction.EASINGMODE_EASEINOUT);
+
+    const animAlpha = new BABYLON.Animation("ia", "alpha", 60, BABYLON.Animation.ANIMATIONTYPE_FLOAT, BABYLON.Animation.ANIMATIONLOOPMODE_CONSTANT);
+    animAlpha.setKeys([{ frame: 0, value: -2.4 }, { frame: 900, value: 0.7 }]);
+    animAlpha.setEasingFunction(ease);
+
+    const animRadius = new BABYLON.Animation("ir", "radius", 60, BABYLON.Animation.ANIMATIONTYPE_FLOAT, BABYLON.Animation.ANIMATIONLOOPMODE_CONSTANT);
+    animRadius.setKeys([{ frame: 0, value: 340 }, { frame: 900, value: 95 }]);
+    animRadius.setEasingFunction(ease);
+
+    const animBeta = new BABYLON.Animation("ib", "beta", 60, BABYLON.Animation.ANIMATIONTYPE_FLOAT, BABYLON.Animation.ANIMATIONLOOPMODE_CONSTANT);
+    animBeta.setKeys([{ frame: 0, value: 1.45 }, { frame: 450, value: 1.05 }, { frame: 900, value: 1.25 }]);
+    animBeta.setEasingFunction(ease);
+
+    cam.animations = [animAlpha, animRadius, animBeta];
+    scene.beginAnimation(cam, 0, 900, false);
+    this.timer = setTimeout(() => this.finish(), 15000);
+    this.onSkip = () => this.finish();
+    window.addEventListener("keydown", this.onSkip);
+    window.addEventListener("pointerdown", this.onSkip);
+  }
+
+  finish() {
+    if (!this.timer) return;
+    clearTimeout(this.timer);
+    this.timer = null;
+    window.removeEventListener("keydown", this.onSkip);
+    window.removeEventListener("pointerdown", this.onSkip);
+    this.done(this.cam);
+  }
+}
+
+// ---------- Сборка ----------
+
+async function main() {
+  const canvas = document.getElementById("renderCanvas");
+  const engine = new BABYLON.Engine(canvas, true);
   const scene = new BABYLON.Scene(engine);
-  scene.clearColor = new BABYLON.Color4(0.0, 0.01, 0.03, 1);
+
+  scene.clearColor = new BABYLON.Color4(0.004, 0.006, 0.015, 1);
   scene.fogMode = BABYLON.Scene.FOGMODE_EXP2;
-  scene.fogDensity = 0.0025;
-  scene.fogColor = new BABYLON.Color3(0.02, 0.05, 0.09);
+  scene.fogColor = new BABYLON.Color3(0.01, 0.02, 0.04);
+  scene.fogDensity = 0.0035;
+  scene.collisionsEnabled = true;
 
-  /* ---------- HAVOK PHYSICS ---------- */
-  setProgress(0.05, "Загрузка физики Havok...");
-  const havok = await HavokPhysics();
-  const hk = new BABYLON.HavokPlugin(true, havok);
-  scene.enablePhysics(new BABYLON.Vector3(0, -9.81, 0), hk);
+  const rig = new LightingRig(scene);
+  scene.environmentTexture = makeEnvTexture(scene);
+  scene.environmentIntensity = 0.65;
 
-  /* ---------- LIGHTS ---------- */
-  const hemi = new BABYLON.HemisphericLight("hemi",
-    new BABYLON.Vector3(0, 1, 0), scene);
-  hemi.intensity = 0.35;
-  hemi.diffuse  = new BABYLON.Color3(0.5, 0.7, 1.0);
-  hemi.groundColor = new BABYLON.Color3(0.05, 0.08, 0.12);
+  const builder = new StationBuilder(scene, rig);
 
-  const sun = new BABYLON.DirectionalLight("sun",
-    new BABYLON.Vector3(-0.4, -0.8, -0.6), scene);
-  sun.intensity = 1.1;
-  sun.diffuse = new BABYLON.Color3(1.0, 0.95, 0.85);
-
-  /* ---------- ENVIRONMENT (space skybox) ---------- */
-  setProgress(0.12, "Генерация звёздного неба...");
-  buildStarfield(scene);
-
-  /* ---------- STATION ---------- */
-  setProgress(0.25, "Строительство станции...");
-  const station = buildStation(scene);
-
-  /* ---------- POST-PROCESSING ---------- */
-  setProgress(0.7, "Настройка пост-обработки...");
-  const pipeline = new BABYLON.DefaultRenderingPipeline(
-    "defaultPipeline", true, scene, [scene.activeCamera].filter(Boolean)
-  );
-  pipeline.samples = 4;
-  pipeline.fxaaEnabled = true;
-  pipeline.bloomEnabled = true;
-  pipeline.bloomThreshold = 0.7;
-  pipeline.bloomWeight = 0.55;
-  pipeline.bloomKernel = 64;
-  pipeline.bloomScale = 0.5;
-  pipeline.imageProcessingEnabled = true;
-  pipeline.imageProcessing.toneMappingEnabled = true;
-  pipeline.imageProcessing.toneMappingType =
-    BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;
-  pipeline.imageProcessing.contrast = 1.3;
-  pipeline.imageProcessing.exposure = 1.15;
-
-  /* ---------- PLAYER ---------- */
-  setProgress(0.85, "Создание игрока...");
-  const player = createPlayer(scene);
-
-  // привязываем pipeline к камере игрока
-  pipeline._cameras = [player.camera];
-
-  /* ---------- INTRO CAMERA CINEMATIC ---------- */
-  await introCinematic(scene, player);
-
-  setProgress(1, "Готово");
-  setTimeout(() => loadingEl.classList.add("hidden"), 400);
-
-  return { scene, player };
-}
-
-/* =========================================================
-   STARFIELD (skybox with procedural stars)
-   ========================================================= */
-function buildStarfield(scene) {
-  // Procedural cubemap via DynamicTexture — быстро и без внешних ассетов.
-  const res = 1024;
-  const faces = ["_px", "_nx", "_py", "_ny", "_pz", "_nz"];
-  const tex = new BABYLON.CubeTexture("", scene); // пустой — заполним ниже
-
-  // Проще: используем большой skybox sphere c emissive-текстурой
-  const skyTex = new BABYLON.DynamicTexture("skyTex",
-    { width: res, height: res / 2 }, scene, false);
-  const ctx = skyTex.getContext();
-
-  // глубокий градиент
-  const grad = ctx.createLinearGradient(0, 0, 0, res / 2);
-  grad.addColorStop(0, "#000308");
-  grad.addColorStop(0.5, "#01080f");
-  grad.addColorStop(1, "#000205");
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, res, res / 2);
-
-  // туманность
-  for (let i = 0; i < 40; i++) {
-    const x = Math.random() * res;
-    const y = Math.random() * (res / 2);
-    const r = 40 + Math.random() * 180;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const hue = 180 + Math.random() * 120;
-    g.addColorStop(0, `hsla(${hue}, 90%, 60%, 0.06)`);
-    g.addColorStop(1, "hsla(0,0%,0%,0)");
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  // Если env-текстура не создалась — приглушаем металл, иначе PBR темнеет
+  if (!scene.environmentTexture) {
+    [builder.matHull, builder.matHullDark, builder.matTrim].forEach(m => m.metallic = 0.35);
   }
 
-  // звёзды
-  for (let i = 0; i < 4000; i++) {
-    const x = Math.random() * res;
-    const y = Math.random() * (res / 2);
-    const s = Math.random() < 0.95 ? 1 : 2;
-    const a = 0.4 + Math.random() * 0.6;
-    ctx.fillStyle = `rgba(255,255,255,${a})`;
-    ctx.fillRect(x, y, s, s);
-  }
+  const holos = new HoloPanels(scene, rig);
+  const fleet = new ShipFleet(scene);
+  builder.buildAll();
 
-  skyTex.update();
+  const player = new PlayerController(scene, canvas);
 
-  const skybox = BABYLON.MeshBuilder.CreateSphere(
-    "skybox", { diameter: 4000, segments: 32 }, scene
-  );
-  const skyMat = new BABYLON.StandardMaterial("skyMat", scene);
-  skyMat.backFaceCulling = false;
-  skyMat.disableLighting = true;
-  skyMat.emissiveTexture = skyTex;
-  skyMat.diffuseColor = BABYLON.Color3.Black();
-  skyMat.specularColor = BABYLON.Color3.Black();
-  skybox.material = skyMat;
-  skybox.infiniteDistance = true;
-  skybox.isPickable = false;
-
-  // «Планета» на горизонте
-  const planet = BABYLON.MeshBuilder.CreateSphere(
-    "planet", { diameter: 900, segments: 64 }, scene
-  );
-  planet.position = new BABYLON.Vector3(1200, -400, 1400);
-  const planetMat = new BABYLON.StandardMaterial("planetMat", scene);
-  const planetTex = new BABYLON.DynamicTexture("planetTex",
-    { width: 1024, height: 512 }, scene, false);
-  const pctx = planetTex.getContext();
-  const pg = pctx.createLinearGradient(0, 0, 0, 512);
-  pg.addColorStop(0, "#1a4a6e");
-  pg.addColorStop(0.5, "#2e7fa8");
-  pg.addColorStop(1, "#0d2233");
-  pctx.fillStyle = pg;
-  pctx.fillRect(0, 0, 1024, 512);
-  for (let i = 0; i < 30; i++) {
-    pctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.15})`;
+  // Планета за стеклом
+  const planet = BABYLON.MeshBuilder.CreateSphere("planet", { diameter: 260, segments: 48 }, scene);
+  planet.position.set(320, 60, -480);
+  const pMat = new BABYLON.StandardMaterial("planetMat", scene);
+  const pt = new BABYLON.DynamicTexture("planetTex", { width: 256, height: 128 }, scene, false);
+  const pctx = pt.getContext();
+  const grad = pctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, "#1a3a5c");
+  grad.addColorStop(0.5, "#3a7ea8");
+  grad.addColorStop(1, "#0d2438");
+  pctx.fillStyle = grad;
+  pctx.fillRect(0, 0, 256, 128);
+  for (let i = 0; i < 60; i++) {
+    pctx.fillStyle = "rgba(255,255,255," + (0.03 + Math.random() * 0.08) + ")";
     pctx.beginPath();
-    pctx.ellipse(
-      Math.random() * 1024, Math.random() * 512,
-      40 + Math.random() * 120, 10 + Math.random() * 40,
-      0, 0, Math.PI * 2
-    );
+    pctx.ellipse(Math.random() * 256, Math.random() * 128, 10 + Math.random() * 30, 3 + Math.random() * 7, Math.random() * 3, 0, 7);
     pctx.fill();
   }
-  planetTex.update();
-  planetMat.emissiveTexture = planetTex;
-  planetMat.diffuseColor = BABYLON.Color3.Black();
-  planetMat.specularColor = BABYLON.Color3.Black();
-  planet.material = planetMat;
-  planet.isPickable = false;
+  pt.update();
+  pMat.diffuseTexture = pt;
+  pMat.emissiveColor = new BABYLON.Color3(0.04, 0.1, 0.16);
+  pMat.specularColor = new BABYLON.Color3(0, 0, 0);
+  planet.material = pMat;
+  planet.fogEnabled = false;
 
-  // Атмосферное свечение планеты (bloom-friendly emissive sphere)
-  const glow = BABYLON.MeshBuilder.CreateSphere(
-    "planetGlow", { diameter: 960, segments: 32 }, scene
-  );
-  glow.position = planet.position;
-  const glowMat = new BABYLON.StandardMaterial("glowMat", scene);
-  glowMat.emissiveColor = new BABYLON.Color3(0.15, 0.5, 0.9);
-  glowMat.alpha = 0.12;
-  glowMat.disableLighting = true;
-  glowMat.backFaceCulling = false;
-  glow.material = glowMat;
-  glow.isPickable = false;
+  // Звёздное небо
+  const stars = new BABYLON.ParticleSystem("stars", 4000, scene);
+  stars.particleTexture = makeGlowTexture(scene);
+  stars.emitter = new BABYLON.Vector3(0, 0, 0);
+  stars.emitterType = new BABYLON.SphereParticleEmitter(900, 300);
+  stars.minSize = 0.5; stars.maxSize = 2.2;
+  stars.color1 = new BABYLON.Color4(1, 1, 1, 1);
+  stars.color2 = new BABYLON.Color4(0.7, 0.8, 1, 0.9);
+  stars.emitRate = 0;
+  stars.manualEmitCount = 4000;
+  stars.minLifetime = 1e9; stars.maxLifetime = 1e9;
+  stars.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+  stars.start();
+  stars.fogEnabled = false;
 
-  return skybox;
-}
+  // Пыль в коридорах
+  const dust = new BABYLON.ParticleSystem("dust", 600, scene);
+  dust.particleTexture = makeGlowTexture(scene);
+  dust.emitter = new BABYLON.Vector3(0, 2, 30);
+  dust.minEmitBox = new BABYLON.Vector3(-70, 0, -70);
+  dust.maxEmitBox = new BABYLON.Vector3(70, 4, 70);
+  dust.minSize = 0.02; dust.maxSize = 0.1;
+  dust.color1 = new BABYLON.Color4(0.7, 0.85, 1, 0.15);
+  dust.color2 = new BABYLON.Color4(0.5, 0.7, 0.9, 0.08);
+  dust.emitRate = 80;
+  dust.minLifetime = 6; dust.maxLifetime = 14;
+  dust.gravity = new BABYLON.Vector3(0, -0.004, 0);
+  dust.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+  dust.start();
 
-/* =========================================================
-   MATERIALS
-   ========================================================= */
-function makeMaterials(scene) {
-  const metal = new BABYLON.PBRMaterial("metal", scene);
-  metal.albedoColor = new BABYLON.Color3(0.22, 0.24, 0.28);
-  metal.metallic = 0.95;
-  metal.roughness = 0.35;
+  // Искры у реактора
+  const sparks = new BABYLON.ParticleSystem("sparks", 300, scene);
+  sparks.particleTexture = makeGlowTexture(scene);
+  sparks.emitter = new BABYLON.Vector3(0, 2.5, 0);
+  sparks.minEmitBox = new BABYLON.Vector3(-3.6, -2, -3.6);
+  sparks.maxEmitBox = new BABYLON.Vector3(3.6, 2, 3.6);
+  sparks.minSize = 0.05; sparks.maxSize = 0.2;
+  sparks.color1 = new BABYLON.Color4(1, 0.7, 0.2, 1);
+  sparks.color2 = new BABYLON.Color4(1, 0.4, 0.1, 0.8);
+  sparks.emitRate = 120;
+  sparks.minLifetime = 0.4; sparks.maxLifetime = 1.2;
+  sparks.direction1 = new BABYLON.Vector3(-0.2, 1, -0.2);
+  sparks.direction2 = new BABYLON.Vector3(0.2, 2.5, 0.2);
+  sparks.minEmitPower = 0.5; sparks.maxEmitPower = 1.5;
+  sparks.blendMode = BABYLON.ParticleSystem.BLENDMODE_ADD;
+  sparks.start();
 
-  const metalDark = new BABYLON.PBRMaterial("metalDark", scene);
-  metalDark.albedoColor = new BABYLON.Color3(0.08, 0.09, 0.11);
-  metalDark.metallic = 0.9;
-  metalDark.roughness = 0.5;
-
-  const floor = new BABYLON.PBRMaterial("floor", scene);
-  floor.albedoColor = new BABYLON.Color3(0.12, 0.13, 0.16);
-  floor.metallic = 0.85;
-  floor.roughness = 0.45;
-
-  const neon = new BABYLON.PBRMaterial("neon", scene);
-  neon.albedoColor = BABYLON.Color3.Black();
-  neon.emissiveColor = new BABYLON.Color3(0.1, 1.0, 0.85);
-  neon.metallic = 0;
-  neon.roughness = 1;
-
-  const neonOrange = new BABYLON.PBRMaterial("neonOrange", scene);
-  neonOrange.albedoColor = BABYLON.Color3.Black();
-  neonOrange.emissiveColor = new BABYLON.Color3(1.0, 0.55, 0.15);
-  neonOrange.metallic = 0;
-  neonOrange.roughness = 1;
-
-  const glass = new BABYLON.PBRMaterial("glass", scene);
-  glass.albedoColor = new BABYLON.Color3(0.1, 0.2, 0.25);
-  glass.metallic = 0.2;
-  glass.roughness = 0.05;
-  glass.alpha = 0.18;
-  glass.emissiveColor = new BABYLON.Color3(0.05, 0.25, 0.35);
-  glass.backFaceCulling = false;
-
-  return { metal, metalDark, floor, neon, neonOrange, glass };
-}
-
-/* =========================================================
-   STATION BUILDER
-   ========================================================= */
-function buildStation(scene) {
-  const M = makeMaterials(scene);
-  const root = new BABYLON.TransformNode("stationRoot", scene);
-
-  // размеры (в метрах, 1 unit = 1 m)
-  const HUB_RADIUS    = 26;
-  const HUB_HEIGHT    = 14;
-  const FLOOR_Y       = 0;
-  const CORRIDOR_LEN  = 60;
-  const CORRIDOR_W    = 10;
-  const CORRIDOR_H    = 10;
-  const RING_RADIUS   = HUB_RADIUS + CORRIDOR_LEN + 10;
-
-  /* ---------- HUB (центральный зал) ---------- */
-  const hub = BABYLON.MeshBuilder.CreateCylinder("hub", {
-    diameter: HUB_RADIUS * 2,
-    height: HUB_HEIGHT,
-    tessellation: 64,
-  }, scene);
-  hub.position.y = HUB_HEIGHT / 2 + FLOOR_Y;
-  hub.material = M.metal;
-  hub.parent = root;
-  addPhysicsBox(scene, hub, 0);
-
-  // Пол хаба
-  const hubFloor = BABYLON.MeshBuilder.CreateDisc("hubFloor",
-    { radius: HUB_RADIUS, tessellation: 64 }, scene);
-  hubFloor.rotation.x = Math.PI / 2;
-  hubFloor.position.y = FLOOR_Y + 0.01;
-  hubFloor.material = M.floor;
-  hubFloor.parent = root;
-  hubFloor.receiveShadows = true;
-
-  // Потолок хаба
-  const hubCeil = BABYLON.MeshBuilder.CreateDisc("hubCeil",
-    { radius: HUB_RADIUS, tessellation: 64 }, scene);
-  hubCeil.rotation.x = -Math.PI / 2;
-  hubCeil.position.y = HUB_HEIGHT + FLOOR_Y;
-  hubCeil.material = M.metalDark;
-  hubCeil.parent = root;
-
-  // Световое кольцо хаба на потолке
-  const ringCeil = BABYLON.MeshBuilder.CreateTorus("ringCeil", {
-    diameter: HUB_RADIUS * 1.6, thickness: 0.5, tessellation: 64,
-  }, scene);
-  ringCeil.position.y = HUB_HEIGHT + FLOOR_Y - 0.5;
-  ringCeil.material = M.neon;
-  ringCeil.parent = root;
-
-  // Световое кольцо хаба на полу
-  const ringFloor = BABYLON.MeshBuilder.CreateTorus("ringFloor", {
-    diameter: HUB_RADIUS * 1.6, thickness: 0.3, tessellation: 64,
-  }, scene);
-  ringFloor.position.y = FLOOR_Y + 0.2;
-  ringFloor.material = M.neon;
-  ringFloor.parent = root;
-
-  // Центральный «реактор» в хабе
-  const reactor = BABYLON.MeshBuilder.CreateCylinder("reactor", {
-    diameter: 6, height: 8, tessellation: 32,
-  }, scene);
-  reactor.position.y = FLOOR_Y + 4;
-  reactor.material = M.metalDark;
-  reactor.parent = root;
-  addPhysicsBox(scene, reactor, 0);
-
-  const reactorCore = BABYLON.MeshBuilder.CreateSphere("reactorCore",
-    { diameter: 4, segments: 32 }, scene);
-  reactorCore.position.y = FLOOR_Y + 5;
-  reactorCore.material = M.neonOrange;
-  reactorCore.parent = root;
-
-  // Анимация пульсации ядра
-  let t = 0;
-  scene.onBeforeRenderObservable.add(() => {
-    t += engine.getDeltaTime() * 0.001;
-    const s = 1 + Math.sin(t * 2.2) * 0.12;
-    reactorCore.scaling.setAll(s);
-  });
-
-  /* ---------- 6 РАДИАЛЬНЫХ КОРИДОРОВ ---------- */
-  for (let i = 0; i < 6; i++) {
-    const angle = (i / 6) * Math.PI * 2;
-    buildCorridor(scene, root, M, angle,
-      HUB_RADIUS, CORRIDOR_LEN, CORRIDOR_W, CORRIDOR_H);
-  }
-
-  /* ---------- ВНЕШНЕЕ КОЛЬЦО ---------- */
-  buildOuterRing(scene, root, M, RING_RADIUS, HUB_HEIGHT);
-
-  /* ---------- ФОНОВЫЕ ДЕТАЛИ: башни на корпусе ---------- */
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const tower = BABYLON.MeshBuilder.CreateBox("tower" + i, {
-      width: 2, height: 6 + Math.random() * 8, depth: 2,
-    }, scene);
-    tower.position.set(
-      Math.cos(a) * (HUB_RADIUS + 6),
-      2 + tower.getBoundingInfo().boundingBox.extendSize.y,
-      Math.sin(a) * (HUB_RADIUS + 6)
-    );
-    tower.material = M.metalDark;
-    tower.parent = root;
-
-    const tip = BABYLON.MeshBuilder.CreateSphere("tip" + i,
-      { diameter: 0.6 }, scene);
-    tip.position.set(
-      tower.position.x,
-      tower.position.y + tower.getBoundingInfo().boundingBox.extendSize.y + 0.4,
-      tower.position.z
-    );
-    tip.material = i % 2 ? M.neon : M.neonOrange;
-    tip.parent = root;
-  }
-
-  return root;
-}
-
-function buildCorridor(scene, root, M, angle, startRadius, len, w, h) {
-  const cx = Math.cos(angle);
-  const cz = Math.sin(angle);
-  const midR = startRadius + len / 2;
-
-  // пол
-  const floor = BABYLON.MeshBuilder.CreateBox("corrFloor",
-    { width: w, height: 0.4, depth: len }, scene);
-  floor.position.set(cx * midR, 0.2, cz * midR);
-  floor.rotation.y = -angle;
-  floor.material = M.floor;
-  floor.parent = root;
-  addPhysicsBox(scene, floor, 0);
-
-  // потолок
-  const ceil = BABYLON.MeshBuilder.CreateBox("corrCeil",
-    { width: w, height: 0.4, depth: len }, scene);
-  ceil.position.set(cx * midR, h, cz * midR);
-  ceil.rotation.y = -angle;
-  ceil.material = M.metalDark;
-  ceil.parent = root;
-  addPhysicsBox(scene, ceil, 0);
-
-  // стены
-  for (const side of [-1, 1]) {
-    const wall = BABYLON.MeshBuilder.CreateBox("corrWall",
-      { width: 0.4, height: h, depth: len }, scene);
-    const offX = Math.cos(angle + Math.PI / 2) * (w / 2) * side;
-    const offZ = Math.sin(angle + Math.PI / 2) * (w / 2) * side;
-    wall.position.set(cx * midR + offX, h / 2, cz * midR + offZ);
-    wall.rotation.y = -angle;
-    wall.material = M.metal;
-    wall.parent = root;
-    addPhysicsBox(scene, wall, 0);
-
-    // неоновая полоса по стене
-    const strip = BABYLON.MeshBuilder.CreateBox("strip",
-      { width: 0.15, height: 0.15, depth: len - 1 }, scene);
-    strip.position.set(
-      cx * midR + offX * 0.94,
-      h * 0.75,
-      cz * midR + offZ * 0.94
-    );
-    strip.rotation.y = -angle;
-    strip.material = M.neon;
-    strip.parent = root;
-  }
-
-  // панорамное окно в конце коридора (в сторону космоса)
-  const windowR = startRadius + len + 0.1;
-  const win = BABYLON.MeshBuilder.CreatePlane("corrWin",
-    { width: w * 0.7, height: h * 0.6 }, scene);
-  win.position.set(cx * windowR, h * 0.5, cz * windowR);
-  win.rotation.y = -angle + Math.PI / 2;
-  win.material = M.glass;
-  win.parent = root;
-}
-
-function buildOuterRing(scene, root, M, radius, hubHeight) {
-  // внешнее кольцо — медленно вращается
-  const ring = new BABYLON.TransformNode("outerRing", scene);
-  ring.parent = root;
-
-  const segs = 48;
-  for (let i = 0; i < segs; i++) {
-    const a = (i / segs) * Math.PI * 2;
-    const seg = BABYLON.MeshBuilder.CreateBox("ringSeg",
-      { width: 3, height: 2, depth: radius * 0.14 }, scene);
-    seg.position.set(
-      Math.cos(a) * radius,
-      hubHeight * 0.5,
-      Math.sin(a) * radius
-    );
-    seg.rotation.y = -a + Math.PI / 2;
-    seg.rotation.z = 0.15 * Math.sin(a * 3);
-    seg.material = (i % 4 === 0) ? M.neon : M.metal;
-    seg.parent = ring;
-  }
-
-  // анимация вращения кольца
-  scene.onBeforeRenderObservable.add(() => {
-    ring.rotation.y += 0.0015;
-  });
-}
-
-/* =========================================================
-   PHYSICS HELPERS
-   ========================================================= */
-function addPhysicsBox(scene, mesh, mass) {
-  mesh.physicsImpostor = new BABYLON.PhysicsImpostor(
-    mesh,
-    BABYLON.PhysicsImpostor.BoxImpostor,
-    { mass, restitution: 0, friction: 0.2 },
-    scene
-  );
-}
-
-/* =========================================================
-   PLAYER (FPS controller)
-   ========================================================= */
-function createPlayer(scene) {
-  // Камера
-  const camera = new BABYLON.UniversalCamera(
-    "playerCam", new BABYLON.Vector3(0, 8, 40), scene
-  );
-  camera.minZ = 0.1;
-  camera.speed = 0.35;
-  camera.inertia = 0.85;
-  camera.fov = 1.0;
-  camera.attachControl(canvas, true);
-  scene.activeCamera = camera;
-
-  // Прозрачная «капсула» физики (не видна)
-  const collider = BABYLON.MeshBuilder.CreateCapsule("playerCollider",
-    { radius: 0.5, height: 1.8 }, scene);
-  collider.isVisible = false;
-  collider.position = new BABYLON.Vector3(0, 8, 40);
-
-  const impostor = new BABYLON.PhysicsImpostor(
-    collider,
-    BABYLON.PhysicsImpostor.CapsuleImpostor,
-    {
-      mass: 70,
-      friction: 0.0,
-      restitution: 0.0,
-      fixedRotation: true,
-    },
-    scene
-  );
-
-  // синхронизация камеры с капсулой (камера = глаз игрока)
-  const EYE_HEIGHT = 0.85;
-  const camOffsetFromBody = 0.0;
-
-  // управление
-  const keys = {};
-  window.addEventListener("keydown", (e) => keys[e.code] = true);
-  window.addEventListener("keyup",   (e) => keys[e.code] = false);
-
-  const forward = new BABYLON.Vector3();
-  const right   = new BABYLON.Vector3();
-  const move    = new BABYLON.Vector3();
-
-  let onGround = true;
-  let jumpImpulse = 0;
-
-  // простая проверка «на земле» через raycast вниз
-  const groundRay = new BABYLON.Ray(
-    BABYLON.Vector3.Zero(), new BABYLON.Vector3(0, -1, 0), 1.2
-  );
-
-  scene.onBeforeRenderObservable.add(() => {
-    const dt = engine.getDeltaTime() / 1000;
-
-    // скорость
-    const speed = keys["ShiftLeft"] || keys["ShiftRight"] ? 12 : 6;
-
-    // направления относительно камеры (только по Y-плоскости)
-    camera.getDirectionToRef(BABYLON.Axis.Z, forward);
-    forward.y = 0; forward.normalize();
-    BABYLON.Vector3.CrossToRef(BABYLON.Vector3.Up(), forward, right);
-    right.normalize();
-
-    move.set(0, 0, 0);
-    if (keys["KeyW"]) move.addInPlace(forward);
-    if (keys["KeyS"]) move.subtractInPlace(forward);
-    if (keys["KeyD"]) move.addInPlace(right);
-    if (keys["KeyA"]) move.subtractInPlace(right);
-
-    if (move.lengthSquared() > 0) move.normalize().scaleInPlace(speed);
-
-    // применяем скорость к физическому телу
-    const current = impostor.getLinearVelocity();
-    impostor.setLinearVelocity(new BABYLON.Vector3(
-      move.x,
-      current ? current.y : 0,
-      move.z
-    ));
-
-    // проверка на землю через raycast вниз из коллидера
-    groundRay.origin.copyFrom(collider.position);
-    const hit = scene.pickWithRay(groundRay, (m) =>
-      m.isPickable && m !== collider
-    );
-    onGround = !!(hit && hit.hit && hit.distance <= 1.15);
-
-    // прыжок
-    if (keys["Space"] && onGround) {
-      const v = impostor.getLinearVelocity();
-      v.y = 6.5;
-      impostor.setLinearVelocity(v);
-      onGround = false;
-    }
-
-    // синхронизация камеры с телом
-    camera.position.x = collider.position.x;
-    camera.position.z = collider.position.z;
-    camera.position.y = collider.position.y + EYE_HEIGHT + camOffsetFromBody;
-
-    // если игрок как-то вылетел за пределы — возврат в хаб
-    if (collider.position.y < -30 ||
-        Math.abs(collider.position.x) > 400 ||
-        Math.abs(collider.position.z) > 400) {
-      collider.position.set(0, 8, 40);
-      impostor.setLinearVelocity(BABYLON.Vector3.Zero());
-    }
-  });
-
-  return { camera, collider, impostor };
-}
-
-/* =========================================================
-   INTRO CINEMATIC (облёт станции -> FPS)
-   ========================================================= */
-async function introCinematic(scene, player) {
-  const introCam = new BABYLON.ArcRotateCamera(
-    "introCam",
-    -Math.PI / 2, Math.PI / 2.5, 180,
-    new BABYLON.Vector3(0, 10, 0), scene
-  );
-  scene.activeCamera = introCam;
-
-  // PointerLock отключаем на время пролёта
-  player.camera.detachControl();
-  canvas.style.cursor = "wait";
-
-  // Анимация дуги
-  const frames = 180;
-  const ease = new BABYLON.QuadraticEase();
-  ease.setEasingMode(BABYLON.EasingFunction.EASINGMODE_EASEINOUT);
-
-  BABYLON.Animation.CreateAndStartAnimation(
-    "introAlpha", introCam, "alpha",
-    60, frames, -Math.PI / 2, Math.PI / 2, 0, ease
-  );
-  BABYLON.Animation.CreateAndStartAnimation(
-    "introRadius", introCam, "radius",
-    60, frames, 220, 90, 0, ease
-  );
-  BABYLON.Animation.CreateAndStartAnimation(
-    "introBeta", introCam, "beta",
-    60, frames, Math.PI / 2.3, Math.PI / 2.1, 0, ease
-  );
-
-  await new Promise((r) => setTimeout(r, (frames / 60) * 1000 + 200));
-
-  // Переход на игрока
-  scene.activeCamera = player.camera;
-  player.camera.attachControl(canvas, true);
-  canvas.style.cursor = "none";
-  startHint.style.opacity = "0";
-
-  // клик по канвасу — запрос Pointer Lock (стандарт Babylon)
-  canvas.addEventListener("click", () => {
-    if (document.pointerLockElement !== canvas) {
-      canvas.requestPointerLock();
-    }
-  });
-}
-
-/* =========================================================
-   BOOTSTRAP
-   ========================================================= */
-(async () => {
+  // Пост-обработка и свечение — под страховкой
+  let pipeline = null, glow = null;
   try {
-    const { scene, player } = await createScene();
-
-    engine.runRenderLoop(() => scene.render());
-
-    window.addEventListener("resize", () => engine.resize());
-
-    // ESC — пауза (Pointer Lock сам отпустит)
-    document.addEventListener("pointerlockchange", () => {
-      if (document.pointerLockElement !== canvas) {
-        startHint.style.opacity = "1";
-      } else {
-        startHint.style.opacity = "0";
-      }
-    });
-  } catch (err) {
-    console.error(err);
-    loadText.textContent = "Ошибка: " + err.message;
-    loadText.style.color = "#ff5577";
+    pipeline = new BABYLON.DefaultRenderingPipeline("pipe", true, scene, [scene.activeCamera]);
+    pipeline.bloomEnabled = true;
+    pipeline.bloomThreshold = 0.75;
+    pipeline.bloomWeight = 0.55;
+    pipeline.bloomKernel = 64;
+    pipeline.bloomScale = 0.5;
+    pipeline.fxaaEnabled = true;
+    pipeline.imageProcessing.toneMappingEnabled = true;
+    pipeline.imageProcessing.toneMappingType = BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;
+    pipeline.imageProcessing.exposure = 1.1;
+  } catch (e) {
+    console.warn("pipeline skipped:", e && e.message);
   }
-})();
+  try {
+    glow = new BABYLON.GlowLayer("glow", scene);
+    glow.intensity = 0.9;
+  } catch (e) {
+    console.warn("glow skipped:", e && e.message);
+  }
+
+  // Игровой цикл
+  let t = 0, frame = 0;
+  const coords = document.getElementById("coords");
+  scene.registerBeforeRender(() => {
+    const dt = scene.getAnimationRatio();
+    t += dt * 0.016;
+    frame++;
+    builder.outerRing.rotation.y += 0.0008 * dt;
+    rig.update(t);
+    holos.update(frame);
+    fleet.update(t);
+    coords.textContent =
+      "X " + player.cam.position.x.toFixed(1) +
+      "  Y " + player.cam.position.y.toFixed(1) +
+      "  Z " + player.cam.position.z.toFixed(1);
+  });
+
+  engine.runRenderLoop(() => scene.render());
+  window.addEventListener("resize", () => engine.resize());
+
+  // Загрузка → кинематика → игра
+  const loadfill = document.getElementById("loadfill");
+  loadfill.style.width = "100%";
+  const loadingEl = document.getElementById("loading");
+  const clickEl = document.getElementById("clickToPlay");
+  const hudEl = document.getElementById("hud");
+
+  setTimeout(() => {
+    loadingEl.style.display = "none";
+    new CinematicIntro(scene, (introCam) => {
+      clickEl.style.display = "flex";
+      clickEl.onclick = () => {
+        clickEl.style.display = "none";
+        player.activate();
+        hudEl.classList.add("visible");
+      };
+    });
+  }, 900);
+
+  // Пауза при потере pointer lock
+  document.addEventListener("pointerlockchange", () => {
+    const locked = document.pointerLockElement === canvas;
+    if (!locked && clickEl.style.display === "none") {
+      clickEl.style.display = "flex";
+    } else if (locked) {
+      clickEl.style.display = "none";
+      hudEl.classList.add("visible");
+    }
+  });
+}
+
+main().catch(err => {
+  console.error(err);
+  const box = document.getElementById("errorBox");
+  box.style.display = "block";
+  const stack = err && err.stack ? String(err.stack).split("\n").slice(0, 5).join("\n") : "";
+  box.textContent = "Ошибка инициализации: " + (err && err.message ? err.message : err) + "\n" + stack;
+});

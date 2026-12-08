@@ -12,10 +12,20 @@ const setBoot = (p, s) => window.__setLoad && window.__setLoad(p, s);
 /* ---------- загрузка ядра Babylon с резервными CDN ---------- */
 async function loadBabylon() {
   const urls = [
-    'https://cdn.jsdelivr.net/npm/@babylonjs/core@8/+esm',
-    'https://esm.sh/@babylonjs/core@8',
-    'https://cdn.jsdelivr.net/npm/@babylonjs/core@7/+esm'
+    //'https://cdn.jsdelivr.net/npm/@babylonjs/core@8/+esm',
+    //'https://esm.sh/@babylonjs/core@8',
+    //'https://cdn.jsdelivr.net/npm/@babylonjs/core@7/+esm',
+    
+    //'https://gcore.jsdelivr.net/npm/cannon@0.6.2/build/cannon.min.js',
+    //'https://gcore.jsdelivr.net/npm/babylonjs@9.25.0/babylon.js',
+    //'https://gcore.jsdelivr.net/npm/babylonjs-loaders@9.25.0/babylonjs.loaders.min.js',
+    //'https://gcore.jsdelivr.net/npm/@babylonjs/havok@1.3.14/lib/umd/HavokPhysics_umd.js',
+    
+    'https://gcore.jsdelivr.net/npm/@babylonjs/core@8/+esm',
+    'https://gcore.jsdelivr.net/npm/@babylonjs/core@8',
+    'https://gcore.jsdelivr.net/npm/@babylonjs/core@7/+esm',
   ];
+  
   let lastErr;
   for (let i = 0; i < urls.length; i++) {
     setBoot(2 + i * 4, 'ЗАГРУЗКА ЯДРА BABYLON.JS');
@@ -883,6 +893,7 @@ class StationBuilder {
     if (this._holoMats[name]) return this._holoMats[name];
     const t = new DynamicTexture('holo' + name, { width: 256, height: 256 }, this.scene, false);
     t.hasAlpha = true;
+    t.update();
     const m = new StandardMaterial('holoM' + name, this.scene);
     m.emissiveTexture = t; m.opacityTexture = t; m.disableLighting = true;
     m.alphaMode = Constants.ALPHA_ADD; m.backFaceCulling = false; m.alphaIndex = 20;
@@ -1639,7 +1650,9 @@ class PhysicsWorld {
       await Promise.race([
         new Promise((res, rej) => {
           const s = document.createElement('script');
-          s.src = 'https://cdn.babylonjs.com/havok/HavokPhysics_umd.js';
+        //s.src = 'https://cdn.babylonjs.com/havok/HavokPhysics_umd.js';
+          s.src = 'https://gcore.jsdelivr.net/npm/@babylonjs/havok@1.3.14/lib/umd/HavokPhysics_umd.js';
+
           s.onload = res; s.onerror = () => rej(new Error('havok cdn'));
           document.head.appendChild(s);
         }),
