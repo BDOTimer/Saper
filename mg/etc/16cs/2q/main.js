@@ -247,13 +247,24 @@ class HUDManager {
   }
   caption(i) {
     if (i === this._capIdx) return;
+    if (i < 0 && this._capSticky) return;
     this._capIdx = i;
+    clearTimeout(this._capShowT);
+    clearTimeout(this._capHideT);
+    this._capSticky = false;
     if (i < 0) { this.el.cap.classList.remove('show'); return; }
     const c = this.captions[i];
     this.el.cap.classList.remove('show');
-    setTimeout(() => {
+    this._capShowT = setTimeout(() => {
       this.el.capOver.textContent = c[0]; this.el.capTitle.textContent = c[1];
       this.el.capSub.textContent = c[2]; this.el.cap.classList.add('show');
+      if (i === this.captions.length - 1) {
+        this._capSticky = true;
+        this._capHideT = setTimeout(() => {
+          this._capSticky = false; this._capHideT = 0;
+          this.caption(-1);
+        }, 5000);
+      }
     }, 240);
   }
   cineProgress(t) { this.el.cineBar.style.width = (t * 100) + '%'; }
@@ -1768,8 +1779,12 @@ class PlayerController {
     window.addEventListener('blur', () => this.keys.clear());
     document.addEventListener('mousemove', e => {
       if (!this.active) return;
-      if (document.pointerLockElement) this.look(e.movementX, e.movementY);
-      else if (this.dragLook && this._drag) this.look(e.movementX || (e.clientX - this._drag.x), e.movementY || (e.clientY - this._drag.y), true);
+      if (document.pointerLockElement) { this.look(e.movementX, e.movementY); return; }
+      if (this.dragLook && (e.target === cv || this._drag)) {
+        const dx = e.movementX !== undefined ? e.movementX : (this._drag ? e.clientX - this._drag.x : 0);
+        const dy = e.movementY !== undefined ? e.movementY : (this._drag ? e.clientY - this._drag.y : 0);
+        if (dx || dy) this.look(dx, dy);
+      }
       if (this._drag) this._drag = { x: e.clientX, y: e.clientY };
     });
     const cv = this.scene.getEngine().getRenderingCanvas();
@@ -2436,21 +2451,17 @@ class App {
   }
   _bindGlobal() {
     const cv = this.canvas;
-    cv.addEventListener('click', () => {
-      if (this.state === 'ready' || this.state === 'pause') {
-        if (this.isTouch) { this.enterPlay(); return; }
-        try {
-          const p = cv.requestPointerLock({ unadjustedMovement: true });
-          if (p && p.catch) p.catch(() => { try { cv.requestPointerLock(); } catch (e) { this._lockFallback(); } });
-        } catch (e) {
-          try { cv.requestPointerLock(); } catch (e2) { this._lockFallback(); }
-        }
-        setTimeout(() => { if (!document.pointerLockElement && (this.state === 'ready' || this.state === 'pause')) this._lockFallback(); }, 600);
-      }
+    const uiClick = e => !!(e.target.closest && e.target.closest('#panel, #topBtns, #skipBtn, #startBtn, button, input, select, label, a'));
+    document.addEventListener('click', e => {
+      if (uiClick(e)) return;
+      if (this.state === 'ready' || this.state === 'pause' || (this.state === 'play' && !document.pointerLockElement))
+        this._requestPointerLock();
     });
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === cv) this.enterPlay();
-      else if (this.state === 'play' && !this.player.dragLook) this.enterPause();
+      if (document.pointerLockElement === cv) {
+        this.player.dragLook = false;
+        this.enterPlay();
+      } else if (this.state === 'play' && !this.player.dragLook) this.enterPause();
     });
     document.addEventListener('pointerlockerror', () => this._lockFallback());
     window.addEventListener('keydown', e => {
@@ -2475,11 +2486,36 @@ class App {
       else if (this.state !== 'loading') this.audio.ctx.resume();
     });
   }
+  _requestPointerLock() {
+    const cv = this.canvas;
+    if (this.isTouch) {
+      if (this.state === 'ready' || this.state === 'pause') this.enterPlay();
+      return;
+    }
+    if (document.pointerLockElement === cv) return;
+    try {
+      const p = cv.requestPointerLock({ unadjustedMovement: true });
+      if (p && p.catch) p.catch(() => {
+        try {
+          const q = cv.requestPointerLock();
+          if (q && q.catch) q.catch(() => this._lockFallback());
+        } catch (e) { this._lockFallback(); }
+      });
+    } catch (e) {
+      try { cv.requestPointerLock(); } catch (e2) { this._lockFallback(); }
+    }
+    clearTimeout(this._lockTimer);
+    this._lockTimer = setTimeout(() => {
+      if (!document.pointerLockElement && this.state !== 'loading' && this.state !== 'intro') this._lockFallback();
+    }, 900);
+  }
   _lockFallback() {
-    if (this.state !== 'ready' && this.state !== 'pause') return;
+    if (this.state !== 'ready' && this.state !== 'pause' && this.state !== 'play') return;
+    clearTimeout(this._lockTimer);
+    const first = !this.player.dragLook;
     this.player.dragLook = true;
-    this.enterPlay();
-    this.hud.toast('Захват мыши недоступен', 'warn', 'Обзор: зажмите ЛКМ и ведите мышью');
+    if (this.state !== 'play') this.enterPlay();
+    if (first) this.hud.toast('Захват мыши недоступен', 'warn', 'Обзор: просто ведите мышью по экрану');
   }
   _bindTouch() {
     if (!this.isTouch) return;
