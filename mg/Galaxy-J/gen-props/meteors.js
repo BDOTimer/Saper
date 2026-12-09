@@ -110,7 +110,39 @@ function doubleLobe(size) {
 
 const SHAPE_BUILDERS = [boulder, shard, chunk, potato, doubleLobe];
 
-const TINTS = [0x776655, 0x7d6a58, 0x6b5d4e, 0x82715f, 0x736253];
+const TEX_DIR = new URL("t-meteor/", import.meta.url);
+
+// Spherical UVs with per-triangle wrap-seam correction. Positions are copied
+// untouched, so the mesh stays crack-free; only UV copies differ at the seam.
+function withSphericalUV(geo) {
+  const src = geo.index ? geo.toNonIndexed() : geo;
+  const pos = src.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const v = new THREE.Vector3();
+
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const len = v.length() || 1;
+    uv[i * 2] = 0.5 + Math.atan2(v.z, v.x) / (Math.PI * 2);
+    uv[i * 2 + 1] =
+      0.5 - Math.asin(THREE.MathUtils.clamp(v.y / len, -1, 1)) / Math.PI;
+  }
+
+  for (let t = 0; t < pos.count; t += 3) {
+    const u0 = uv[t * 2];
+    const u1 = uv[(t + 1) * 2];
+    const u2 = uv[(t + 2) * 2];
+    if (Math.max(u0, u1, u2) - Math.min(u0, u1, u2) > 0.5) {
+      if (u0 < 0.5) uv[t * 2] += 1;
+      if (u1 < 0.5) uv[(t + 1) * 2] += 1;
+      if (u2 < 0.5) uv[(t + 2) * 2] += 1;
+    }
+  }
+
+  src.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  src.computeBoundingSphere();
+  return src;
+}
 
 export class Meteors {
   constructor({ scene, camera, count = 60, radius = 500 } = {}) {
@@ -119,23 +151,30 @@ export class Meteors {
     this.count = count;
     this.radius = radius;
     this.items = [];
-    this.materials = TINTS.map(
-      (color) =>
-        new THREE.MeshStandardMaterial({
-          color,
-          roughness: 0.9,
-          metalness: 0.1,
-          flatShading: true,
-          emissive: 0x221100,
-          emissiveIntensity: 0.3,
-        }),
-    );
+
+    const loader = new THREE.TextureLoader();
+    this.materials = SHAPE_BUILDERS.map((_, i) => {
+      const map = loader.load(
+        new URL(`meteor-${i + 1}.jpg`, TEX_DIR).href,
+      );
+      map.colorSpace = THREE.SRGBColorSpace;
+      map.wrapS = map.wrapT = THREE.RepeatWrapping;
+      map.anisotropy = 8;
+      return new THREE.MeshStandardMaterial({
+        map,
+        roughness: 0.9,
+        metalness: 0.1,
+        flatShading: true,
+        emissive: 0x221100,
+        emissiveIntensity: 0.3,
+      });
+    });
   }
 
   createOne(shapeIndex = this.items.length % SHAPE_COUNT) {
     const size = 3 + Math.random() * 12;
-    const geo = SHAPE_BUILDERS[shapeIndex](size);
-    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const geo = withSphericalUV(SHAPE_BUILDERS[shapeIndex](size));
+    geo.computeBoundingSphere();
     const radius = geo.boundingSphere.radius;
 
     const mesh = new THREE.Mesh(geo, this.materials[shapeIndex]);
