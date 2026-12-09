@@ -2,6 +2,9 @@
 // Asteroid/meteor swarm field.
 
 import * as THREE from "three";
+import { mergeVertices, mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+
+const SHAPE_COUNT = 5;
 
 function wrapAround(pos, center, half) {
   if (pos.x - center.x >  half) pos.x -= half * 2;
@@ -12,6 +15,103 @@ function wrapAround(pos, center, half) {
   if (pos.z - center.z < -half) pos.z += half * 2;
 }
 
+// Weld duplicated vertices so every seam shares one physical vertex.
+function weld(geo) {
+  geo.deleteAttribute("normal");
+  geo.deleteAttribute("uv");
+  const welded = mergeVertices(geo, 1e-4);
+  welded.computeVertexNormals();
+  return welded;
+}
+
+// Move each (welded) vertex along its radius: seams stay closed.
+function distort(geo, amount) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    v.multiplyScalar(1 + (Math.random() * 2 - 1) * amount);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+function scaleShape(geo, x, y, z) {
+  geo.scale(x, y, z);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// 1. Lumpy boulder: many small facets.
+function boulder(size) {
+  return distort(weld(new THREE.IcosahedronGeometry(size, 1)), 0.22);
+}
+
+// 2. Crystal shard: sharp octahedron stretched along Y.
+function shard(size) {
+  const geo = weld(new THREE.OctahedronGeometry(size, 1));
+  scaleShape(geo, 0.6, 1.7, 0.8);
+  return distort(geo, 0.14);
+}
+
+// 3. Chunky rock: few large pentagon-ish facets.
+function chunk(size) {
+  return distort(weld(new THREE.DodecahedronGeometry(size, 0)), 0.3);
+}
+
+// 4. Potato: rounded blob with low-frequency lumps.
+function potato(size) {
+  const geo = weld(new THREE.SphereGeometry(size, 12, 9));
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const waves = [];
+  for (let i = 0; i < 3; i++) {
+    waves.push({
+      dir: new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() - 0.5,
+        Math.random() - 0.5,
+      ).normalize(),
+      freq: 1.2 + Math.random() * 2.2,
+      phase: Math.random() * Math.PI * 2,
+      amp: 0.08 + Math.random() * 0.1,
+    });
+  }
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    n.copy(v).normalize();
+    let d = 0;
+    for (const w of waves) d += w.amp * Math.sin(n.dot(w.dir) * w.freq + w.phase);
+    v.multiplyScalar(1 + d);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// 5. Contact binary: two lumpy lobes merged into a dumbbell.
+function doubleLobe(size) {
+  const a = distort(weld(new THREE.IcosahedronGeometry(size * 0.62, 0)), 0.16);
+  const b = distort(weld(new THREE.IcosahedronGeometry(size * 0.56, 0)), 0.18);
+  a.translate(-size * 0.5, 0, 0);
+  b.translate(size * 0.52, 0, 0);
+  const geo = mergeGeometries([a, b], false);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+const SHAPE_BUILDERS = [boulder, shard, chunk, potato, doubleLobe];
+
+const TINTS = [0x776655, 0x7d6a58, 0x6b5d4e, 0x82715f, 0x736253];
+
 export class Meteors {
   constructor({ scene, camera, count = 60, radius = 500 } = {}) {
     this.scene = scene;
@@ -19,38 +119,38 @@ export class Meteors {
     this.count = count;
     this.radius = radius;
     this.items = [];
+    this.materials = TINTS.map(
+      (color) =>
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.9,
+          metalness: 0.1,
+          flatShading: true,
+          emissive: 0x221100,
+          emissiveIntensity: 0.3,
+        }),
+    );
   }
 
-  createOne() {
+  createOne(shapeIndex = this.items.length % SHAPE_COUNT) {
     const size = 3 + Math.random() * 12;
-    const geo = new THREE.IcosahedronGeometry(size, 0);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      pos.setXYZ(
-        i,
-        pos.getX(i) * (0.7 + Math.random() * 0.6),
-        pos.getY(i) * (0.7 + Math.random() * 0.6),
-        pos.getZ(i) * (0.7 + Math.random() * 0.6),
-      );
-    }
-    geo.computeVertexNormals();
+    const geo = SHAPE_BUILDERS[shapeIndex](size);
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const radius = geo.boundingSphere.radius;
 
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x776655,
-      roughness: 0.9,
-      metalness: 0.1,
-      flatShading: true,
-      emissive: 0x221100,
-      emissiveIntensity: 0.3,
-    });
-
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(geo, this.materials[shapeIndex]);
+    mesh.rotation.set(
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+      Math.random() * Math.PI * 2,
+    );
+    mesh.userData.shape = shapeIndex;
     mesh.userData.spin = new THREE.Vector3(
       (Math.random() - 0.5) * 2,
       (Math.random() - 0.5) * 2,
       (Math.random() - 0.5) * 2,
     );
-    mesh.userData.size = size;
+    mesh.userData.size = radius;
     const c = this.camera.position;
     mesh.position.set(
       c.x + (Math.random() - 0.5) * this.radius * 2,
