@@ -393,10 +393,7 @@
 
 <script> window.HEROES_OPTIONS = { maxEntries: 200 }; </script>
 
-<script src="./js/radio-overlay.js"></script>
-<script>
-  initRadioOverlay();
-</script>
+<!-- Радио и фоновая музыка управляются единым центром snd/!snd-center.js -->
 
 <!--
 <script src="../res/click-sound.js"></script>
@@ -520,27 +517,27 @@ btnFs.addEventListener("click", function () {
         window.location.href = "g-start-loop.html";
     });
 
-    // Настройки
+    // Настройки: возвращаем встроенную мелодию
     document.getElementById("btn-continue").addEventListener("click",
       function (e) {
         e.preventDefault();
+        if (window.SNDFON) SNDFON.cmd("start-music");
         if (window.TuneMenu) {
             TuneMenu.open();
-            music.setVolumeM();
         } else {
             console.warn("[menu] TuneMenu не подключён");
         }
     });
 
-    // Об игре
+    // Об игре: на время справки включаем радио
     document.getElementById("btn-about").addEventListener("click",
       function (e) {
         e.preventDefault();
         MNote.show();
-        music.setVolumeM();
+        if (window.SNDFON) SNDFON.cmd("start-radio");
     });
 
-    // Таблица Героев
+    // Таблица Героев: возвращаем встроенную мелодию
     document.getElementById("btn-scores").addEventListener("click",
       function (e) {
         e.preventDefault();
@@ -549,7 +546,7 @@ btnFs.addEventListener("click", function () {
       //HeroesList.dedupe();
 
         HeroesList.show();
-        music.setVolumeM();
+        if (window.SNDFON) SNDFON.cmd("start-music");
     });
 
     // Пример: реагировать на смену имени
@@ -562,15 +559,40 @@ btnFs.addEventListener("click", function () {
     // HeroesList.add({ name: "ВЫ", score: 15200, rank: "COMPETENT" });
 
     document.addEventListener('visibilitychange', () => {
+        const snd = window.SNDFON;
         if (document.hidden) {
           // Уходим со вкладки: ставим на паузу всё, что играет
-          music.pause();
+          if (snd && snd.mode !== 'off') snd.pause();
+          else music.pause();
         } else {
           // Возвращаемся: продолжаем с того же места
-          music.play();
+          if (snd && snd.mode !== 'off') snd.resume();
+          else music.play();
         }
     });
     
     </script>
+
+<script type="module">
+  import { SNDFON } from "./snd/!snd-center.js";
+
+  // Встроенная мелодия g-menu становится источником «ФОН» центра.
+  if (window.music) {
+    SNDFON.useLocalMusic(window.music, { label: "BASS-1", volumeScale: 0.2 });
+  }
+
+  // После закрытия окна «ОПИСАНИЕ ИГРЫ» возвращаем встроенную мелодию.
+  const note = window.MNote;
+  if (note && note.element) {
+    const overlay = note.element;
+    let wasOpen = overlay.classList.contains("is-open");
+
+    new MutationObserver(() => {
+      const open = overlay.classList.contains("is-open");
+      if (wasOpen && !open) SNDFON.cmd("start-music");
+      wasOpen = open;
+    }).observe(overlay, { attributes: true, attributeFilter: ["class"] });
+  }
+</script>
   </body>
 </html>
