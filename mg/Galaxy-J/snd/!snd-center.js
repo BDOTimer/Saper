@@ -8,7 +8,10 @@
 //    • собственный экранный пульт, оформленный по аналогии с radio-overlay.js
 //      (плашка, Play/Stop, mute, громкость, ссылка на радиостанцию);
 //    • ленивая загрузка зависимостей: если g-mus-fon.js / radio-overlay.js
-//      ещё не подключены на странице, класс сам подгрузит их из соседних папок.
+//      ещё не подключены на странице, класс сам подгрузит их из соседних папок;
+//    • плавная смена источников: старая мелодия затухает (cfg.fadeOut),
+//      затем тишина cfg.melodyGapMin..Max секунд (по умолчанию 3–7),
+//      затем новая мелодия плавно нарастает (cfg.fadeIn).
 //
 //  Быстрый старт:
 //      const { SNDFON } = await import('./snd/!snd-center.js');
@@ -52,7 +55,10 @@ const DEFAULTS = {
     ui         : true,
     volume     : 0.7,            // 0..1
     musicDefault: 'calm',
-    fadeOut    : 1.5,            // сек — гашение музыки при уходе в радио/стоп
+    fadeOut    : 1.5,            // сек — плавное затухание старой мелодии
+    fadeIn     : 2.0,            // сек — плавное нарастание новой мелодии
+    melodyGapMin: 3,             // сек — минимум тишины между мелодиями
+    melodyGapMax: 7,             // сек — максимум тишины между мелодиями
     localMusic : null,           // внешняя встроенная мелодия (AudioManager)
     localLabel : 'МЕЛОДИЯ',
     localVolumeScale: 0.2,       // доля общей громкости для встроенной мелодии
@@ -98,6 +104,14 @@ class SoundFonCenter
         this._pendingRadio = false;
         this._unlockBound  = false;
         this._parkToken    = 0;
+
+        /* ---------------- ПЛАВНЫЕ ПЕРЕХОДЫ МЕЖДУ МЕЛОДИЯМИ ------------------ */
+        this._radioGain = 1;      // текущий коэффициент громкости радио 0..1
+        this._localGain = 1;      // текущий коэффициент встроенной мелодии 0..1
+        this._radioFade = null;   // setInterval фейда радио
+        this._localFade = null;   // setInterval фейда встроенной мелодии
+        this._xToken    = 0;      // токен отмены отложенного старта
+        this._xTimer    = null;   // setTimeout тишины/фейда
 
         this.localMusic = this.cfg.localMusic || null;
 
@@ -215,43 +229,69 @@ class SoundFonCenter
     startRadio(url)
     {
         this.lastMode = 'radio';
-
-        // Музыку плавно гасим, встроенную мелодию — паузой.
-        if (window.MusFon1 && window.MusFon1.stop)
-            window.MusFon1.stop(this.cfg.fadeOut);
         this._rememberMusicType();
         this._cancelPark();
-        this._pauseLocal();
 
-        this._ensureRadio(url)
-            .then((api) =>
-            {
-                const audio = api.getAudioElement ? api.getAudioElement() : null;
+        const audio   = this._radioAudio();
+        const playing = !!(audio && !audio.paused);
 
-                if (url && audio && audio.src !== url)
+        // Уже звучит то же радио — не перезапускаем поток.
+        if (this.mode === 'radio' && !this.paused && playing &&
+            (!url || audio.src === url))
+        {
+            this._render();
+            return this;
+        }
+
+        // Старую мелодию плавно гасим; затем тишина и плавный вход радио.
+        this._beginTransition('radio', () =>
+        {
+            const token = this._xToken;
+
+            this._ensureRadio(url)
+                .then((api) =>
                 {
-                    audio.src = url;
-                    if (audio.load) audio.load();
-                }
+                    if (token !== this._xToken) return;
 
-                if (api.setVolume)
-                    api.setVolume(Math.round(this._effectiveVolume() * 100));
+                    const ra = api.getAudioElement ? api.getAudioElement() : null;
 
-                this.mode   = 'radio';
-                this.paused = false;
-                this._playRadio();
-                this._parkExternal();
-                this._render();
-            })
-            .catch((err) => this._error('радио', err));
+                    if (url && ra && ra.src !== url)
+                    {
+                        ra.src = url;
+                        if (ra.load) ra.load();
+                    }
 
+                    this._radioGain = 0;
+                    if (api.setVolume) api.setVolume(0);
+
+                    this.mode   = 'radio';
+                    this.paused = false;
+                    this._playRadio();
+                    this._parkExternal();
+                    this._fadeRadioTo(1, this.cfg.fadeIn);
+                    this._render();
+                })
+                .catch((err) => this._error('радио', err));
+        });
+
+        this._parkExternal();
         return this;
     }
 
     /** Поставить радио на паузу (поток остаётся подключённым). */
     stopRadio()
     {
-        this._pauseRadio();
+        this._cancelTransition();
+        this._pendingRadio = false;
+
+        this._fadeRadioTo(0, this.cfg.fadeOut, () =>
+        {
+            this._pauseRadio();
+            this._radioGain = 1;
+            this._applyVolume();
+            this._render();
+        });
+
         if (this.mode === 'radio')
         {
             this.mode   = 'off';
@@ -271,40 +311,77 @@ class SoundFonCenter
         const t = type || this.musicType || this.cfg.musicDefault;
 
         this.lastMode = 'music';
-        this._pauseRadio();
         this._cancelPark();
 
         if (this._hasLocalMusic())
         {
-            this.musicType = t;
-            try
-            {
-                if (this.localMusic.setVolume)
-                    this.localMusic.setVolume(this._localVolume());
-                if (this.localMusic.play)
-                    this.localMusic.play();
-            }
-            catch (err) { this._error('встроенная мелодия', err); }
+            const audio = this.localMusic.audio;
 
-            this.mode   = 'music';
-            this.paused = false;
-            this._render();
-            return this;
-        }
-
-        this._ensureMusic()
-            .then((mf) =>
+            // Эта мелодия уже звучит — не перезапускаем.
+            if (this.mode === 'music' && !this.paused && audio && !audio.paused)
             {
                 this.musicType = t;
-                mf.setVolume(this._effectiveVolume());
-                mf.start(t);
-                this.mode   = 'music';
-                this.paused = false;
-                this._parkExternal();
                 this._render();
-            })
-            .catch((err) => this._error('музыка', err));
+                return this;
+            }
 
+            // Пауза центра на встроенной мелодии — продолжаем плавно.
+            if (this.mode === 'music' && this.paused && audio)
+            {
+                this.musicType = t;
+                this.paused    = false;
+                this._cancelTransition();
+                this._startLocalMusicFade();
+                this._render();
+                return this;
+            }
+        }
+        else
+        {
+            const mf = (typeof window !== 'undefined') ? window.MusFon1 : null;
+            if (mf && mf.info && this.mode === 'music' && !this.paused)
+            {
+                const inf = mf.info();
+                if (inf.state === 'playing' && inf.type === t)
+                {
+                    this.musicType = t;
+                    this._render();
+                    return this; // этот тип уже играет
+                }
+            }
+        }
+
+        // Переключение: затухание → тишина 3–7 с → плавный вход новой мелодии.
+        this._beginTransition('music', () =>
+        {
+            const token = this._xToken;
+
+            if (this._hasLocalMusic())
+            {
+                this.musicType = t;
+                this._startLocalMusicFade();
+                this._render();
+                return;
+            }
+
+            this._ensureMusic()
+                .then((mf) =>
+                {
+                    if (token !== this._xToken) return;
+
+                    this.musicType = t;
+                    try { mf.cfg.fadeIn = this.cfg.fadeIn; } catch (err) { /* ignore */ }
+                    mf.setVolume(this._effectiveVolume());
+                    mf.start(t);
+                    this.mode   = 'music';
+                    this.paused = false;
+                    this._parkExternal();
+                    this._render();
+                })
+                .catch((err) => this._error('музыка', err));
+        });
+
+        this.musicType = t;
         return this;
     }
 
@@ -318,9 +395,8 @@ class SoundFonCenter
     stopMusic()
     {
         this._cancelPark();
-        this._pauseLocal();
-        if (window.MusFon1 && window.MusFon1.stop)
-            window.MusFon1.stop(this.cfg.fadeOut);
+        this._cancelTransition();
+        this._fadeOutMusic(this.cfg.fadeOut);
 
         if (this.mode === 'music')
         {
@@ -335,10 +411,8 @@ class SoundFonCenter
     stopAll()
     {
         this._cancelPark();
-        this._pauseRadio();
-        this._pauseLocal();
-        if (window.MusFon1 && window.MusFon1.stop)
-            window.MusFon1.stop(this.cfg.fadeOut);
+        this._cancelTransition();
+        this._fadeOutAllSources(this.cfg.fadeOut);
 
         this.mode   = 'off';
         this.paused = false;
@@ -352,22 +426,24 @@ class SoundFonCenter
 
     pause()
     {
-        if (this.mode === 'radio')
-        {
-            this._pauseRadio();
-        }
-        else if (this.mode === 'music')
-        {
-            if (this._hasLocalMusic())
-            {
-                this._pauseLocal();
-            }
-            else if (window.MusFon1 && window.MusFon1.pause)
-            {
-                window.MusFon1.pause();
-            }
-        }
+        this._cancelTransition();
+        this._pendingRadio = false;
 
+        // Гасим возможные фейды и сразу ставим полную громкость для resume().
+        this._stopLocalFade();
+        this._stopRadioFade();
+        this._localGain = 1;
+        this._radioGain = 1;
+
+        // Пауза может прийти в середине перехода, когда звучат оба источника.
+        this._pauseRadio();
+        this._pauseLocal();
+
+        const mf = (typeof window !== 'undefined') ? window.MusFon1 : null;
+        if (mf && mf._act && !mf._act.paused && mf.pause)
+            mf.pause();
+
+        this._applyVolume();
         this.paused = true;
         this._render();
         return this;
@@ -377,15 +453,24 @@ class SoundFonCenter
     {
         if (this.mode === 'off') return this.toggle();
 
+        this.paused = false;
+        this._cancelTransition();
+
         if (this.mode === 'radio')
         {
+            this._radioGain = 0;
             this._playRadio();
+            this._fadeRadioTo(1, this.cfg.fadeIn);
         }
         else if (this.mode === 'music')
         {
             if (this._hasLocalMusic())
             {
-                try { this.localMusic.play(); } catch (err) { /* ignore */ }
+                const audio = this.localMusic.audio;
+                if (audio && !audio.paused)
+                    this._applyVolume();
+                else
+                    this._startLocalMusicFade();
             }
             else if (window.MusFon1 && window.MusFon1.resume)
             {
@@ -393,7 +478,6 @@ class SoundFonCenter
             }
         }
 
-        this.paused = false;
         this._render();
         return this;
     }
@@ -477,7 +561,19 @@ class SoundFonCenter
 
     destroy()
     {
-        this.stopAll();
+        this._cancelTransition();
+        this._stopLocalFade();
+        this._stopRadioFade();
+        this._pendingRadio = false;
+        this._localGain = 1;
+        this._radioGain = 1;
+        this._pauseLocal();
+        this._pauseRadio();
+        if (typeof window !== 'undefined' && window.MusFon1 && window.MusFon1.stop)
+            window.MusFon1.stop(0);
+
+        this.mode   = 'off';
+        this.paused = false;
 
         if (this._timer)
         {
@@ -617,6 +713,13 @@ class SoundFonCenter
             const prev = mf[prop];
             mf[prop] = function ()
             {
+                if (prop === 'onGap')
+                {
+                    // Между мелодиями — случайная тишина 3–7 секунд.
+                    try { mf.cfg.pauseT = self._randomGap(); }
+                    catch (err) { /* ignore */ }
+                }
+
                 if (typeof prev === 'function')
                 {
                     try { prev.apply(mf, arguments); } catch (err) { /* ignore */ }
@@ -624,6 +727,9 @@ class SoundFonCenter
                 self._render();
             };
         });
+
+        try { mf.cfg.fadeIn = this.cfg.fadeIn; }
+        catch (err) { /* ignore */ }
     }
 
     _hookRadio()
@@ -750,21 +856,272 @@ class SoundFonCenter
 
     _applyVolume()
     {
-        const v = this._effectiveVolume();
+        const v = clamp01(this._effectiveVolume());
 
         if (window.MusFon1 && window.MusFon1.setVolume)
             window.MusFon1.setVolume(v);
 
-        const api = this._radioApi || window.RadioOverlay;
+        const api = this._radioApi ||
+            (typeof window !== 'undefined' ? window.RadioOverlay : null);
         if (api && api.setVolume)
-            api.setVolume(Math.round(v * 100));
+            api.setVolume(Math.round(v * clamp01(this._radioGain) * 100));
 
         if (this._hasLocalMusic() && this.localMusic.setVolume)
-            this.localMusic.setVolume(this._localVolume());
+            this.localMusic.setVolume(clamp01(v * this.cfg.localVolumeScale *
+                                               clamp01(this._localGain)));
 
         const audio = this._radioAudio();
         if (audio && audio.muted)
             audio.muted = false; // mute центра реализован громкостью
+    }
+
+    /* ══════════════════════════════════════════════════════════════════════
+       ПЛАВНЫЕ ПЕРЕХОДЫ: затухание → тишина 3–7 с → нарастание
+       ══════════════════════════════════════════════════════════════════════ */
+
+    /** Случайная пауза тишины между мелодиями (cfg.melodyGapMin..Max). */
+    _randomGap()
+    {
+        const a = Math.max(0, Number(this.cfg.melodyGapMin) || 0);
+        const b = Math.max(a, Number(this.cfg.melodyGapMax) || a);
+        return a + Math.random() * (b - a);
+    }
+
+    /** Что из мелодий реально звучит сейчас: 'local' | 'mus' | null. */
+    _musicSourceKind()
+    {
+        if (this._hasLocalMusic())
+        {
+            const audio = this.localMusic.audio;
+            if (audio && !audio.paused) return 'local';
+        }
+
+        // MusFon1.state до первого старта тоже 'playing', поэтому
+        // ориентируемся на реально звучащий канал, а не на info().state.
+        const mf = (typeof window !== 'undefined') ? window.MusFon1 : null;
+        if (mf && mf._act && !mf._act.paused) return 'mus';
+
+        return null;
+    }
+
+    _radioPlaying()
+    {
+        const audio = this._radioAudio();
+        return !!(audio && !audio.paused);
+    }
+
+    /** Отменить отложенный старт перехода («последний выигрывает»). */
+    _cancelTransition()
+    {
+        this._xToken++;
+        if (this._xTimer)
+        {
+            clearTimeout(this._xTimer);
+            this._xTimer = null;
+        }
+    }
+
+    /**
+     * Общий сценарий смены источника:
+     *  1) старый источник плавно затухает (cfg.fadeOut);
+     *  2) если до этого звучал источник — тишина cfg.melodyGapMin..Max;
+     *  3) новый источник плавно нарастает (cfg.fadeIn).
+     */
+    _beginTransition(mode, startFn)
+    {
+        const hadSource = this._musicSourceKind() !== null || this._radioPlaying();
+        const fadeSec   = Math.max(0, Number(this.cfg.fadeOut) || 0);
+
+        this._cancelTransition();
+        const token = this._xToken;
+
+        this.mode   = mode;
+        this.paused = false;
+        this._render();
+
+        this._fadeOutAllSources(fadeSec);
+
+        const gapSec = hadSource ? this._randomGap() : 0;
+        const waitMs = hadSource ? (fadeSec + gapSec) * 1000 + 40 : 0;
+
+        const run = () =>
+        {
+            if (token !== this._xToken) return;
+            this._xTimer = null;
+            startFn();
+            this._render();
+        };
+
+        if (waitMs > 0)
+            this._xTimer = setTimeout(run, waitMs);
+        else
+            run();
+    }
+
+    /** Плавно погасить только музыку (встроенную или MusFon1). */
+    _fadeOutMusic(sec)
+    {
+        if (typeof window !== 'undefined' && window.MusFon1 && window.MusFon1.stop)
+            window.MusFon1.stop(sec);
+
+        const audio = this._hasLocalMusic() ? this.localMusic.audio : null;
+
+        if (audio && !audio.paused)
+        {
+            this._fadeLocalTo(0, sec, () =>
+            {
+                this._pauseLocal();
+                this._localGain = 1;
+                this._applyVolume();
+                this._render();
+            });
+        }
+        else
+        {
+            this._stopLocalFade();
+            this._pauseLocal();
+            this._localGain = 1;
+            this._applyVolume();
+        }
+    }
+
+    /** Плавно погасить всё: музыку и радио. */
+    _fadeOutAllSources(sec)
+    {
+        this._fadeOutMusic(sec);
+
+        const audio = this._radioAudio();
+
+        if (audio && !audio.paused)
+        {
+            this._pendingRadio = false;
+            this._fadeRadioTo(0, sec, () =>
+            {
+                this._pauseRadio();
+                this._radioGain = 1;
+                this._applyVolume();
+                this._render();
+            });
+        }
+        else
+        {
+            this._pendingRadio = false;
+            this._stopRadioFade();
+            this._radioGain = 1;
+            this._applyVolume();
+        }
+    }
+
+    /** Запустить встроенную мелодию с нуля громкости и плавно поднять. */
+    _startLocalMusicFade()
+    {
+        if (!this._hasLocalMusic()) return;
+
+        this._stopLocalFade();
+        this._localGain = 0;
+
+        if (this.localMusic.setVolume)
+            this.localMusic.setVolume(0);
+
+        try
+        {
+            if (this.localMusic.play) this.localMusic.play();
+        }
+        catch (err) { this._error('встроенная мелодия', err); }
+
+        this._fadeLocalTo(1, this.cfg.fadeIn);
+    }
+
+    /** Плавно изменить коэффициент громкости встроенной мелодии. */
+    _fadeLocalTo(target, sec, done)
+    {
+        this._stopLocalFade();
+
+        target = clamp01(target);
+        sec    = Math.max(0, Number(sec) || 0);
+
+        const from = clamp01(this._localGain);
+
+        if (!this._hasLocalMusic() || sec === 0 || from === target)
+        {
+            this._localGain = target;
+            this._applyVolume();
+            if (done) done();
+            return;
+        }
+
+        const dt    = 50; // шаг, мс
+        const steps = Math.max(1, Math.round(sec * 1000 / dt));
+        let   n     = 0;
+
+        this._localFade = setInterval(() =>
+        {
+            n++;
+            const k = Math.min(1, n / steps);
+            this._localGain = clamp01(from + (target - from) * k);
+            this._applyVolume();
+
+            if (k >= 1)
+            {
+                this._stopLocalFade();
+                if (done) done();
+            }
+        }, dt);
+    }
+
+    /** Плавно изменить коэффициент громкости радио. */
+    _fadeRadioTo(target, sec, done)
+    {
+        this._stopRadioFade();
+
+        target = clamp01(target);
+        sec    = Math.max(0, Number(sec) || 0);
+
+        const from = clamp01(this._radioGain);
+
+        if (sec === 0 || from === target)
+        {
+            this._radioGain = target;
+            this._applyVolume();
+            if (done) done();
+            return;
+        }
+
+        const dt    = 50;
+        const steps = Math.max(1, Math.round(sec * 1000 / dt));
+        let   n     = 0;
+
+        this._radioFade = setInterval(() =>
+        {
+            n++;
+            const k = Math.min(1, n / steps);
+            this._radioGain = clamp01(from + (target - from) * k);
+            this._applyVolume();
+
+            if (k >= 1)
+            {
+                this._stopRadioFade();
+                if (done) done();
+            }
+        }, dt);
+    }
+
+    _stopLocalFade()
+    {
+        if (this._localFade)
+        {
+            clearInterval(this._localFade);
+            this._localFade = null;
+        }
+    }
+
+    _stopRadioFade()
+    {
+        if (this._radioFade)
+        {
+            clearInterval(this._radioFade);
+            this._radioFade = null;
+        }
     }
 
     /**
@@ -784,14 +1141,20 @@ class SoundFonCenter
         if (!menu || menu === window.MusFon1 || typeof menu.pause !== 'function')
             return;
 
+        // Встроенная мелодия g-menu — это window.music и одновременно
+        // localMusic центра. Если центр её сейчас плавно гасит, не обрываем.
+        const isLocal = (menu === this.localMusic);
+
         this._cancelPark();
         const token = this._parkToken;
 
         // Повторяем: первый клик по кнопке может одновременно «разбудить»
-        // встроенную мелодию её собственным обработчиком.
+        // встроенную мелодию её собственным обработчиком AudioManager.
         const off = () =>
         {
             if (token !== this._parkToken || this.mode !== 'radio') return;
+            if (isLocal && this._localFade)
+                return; // идёт управляемое центром затухание — не обрываем
             try { menu.pause(); } catch (err) { /* ignore */ }
         };
 
