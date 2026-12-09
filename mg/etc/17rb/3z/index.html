@@ -107,6 +107,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
@@ -120,9 +121,9 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 // ==================== КОНСТАНТЫ ====================
 const GRAV = 30;            // гравитация, у/с²
 const MAXFALL = 26;         // предел скорости падения
-const P_SPEED = 8;          // скорость Robocop
+const P_SPEED = 4.6;        // скорость Robocop: тяжёлая «походка» ~16 км/ч, не спринт
 const P_JUMP = 12.5;        // импульс прыжка
-const P_ACC = 60;           // ускорение разгона
+const P_ACC = 34;           // разгон с инерцией ~0.14 с — весомая поступь робота
 const DEPTH = 5;            // глубина (по Z) игровых платформ
 const CAM_Z = 15;           // дистанция камеры (Z)
 const CAM_DY = 4.0;         // подъём камеры -> наклон ~15° сверху
@@ -336,9 +337,34 @@ const ZXShader = {
     }
   `
 };
+// ==================== ПРОХОД ГЕРОЯ (PBR поверх ZX-кадра) ====================
+// Юнит рендерится ОТДЕЛЬНОЙ камерой (слой 1) поверх уже квантизованного
+// ZX-шейдером мира: современный PBR-рендер не затрагивается палитрой.
+// Глубина очищается ПОСЛЕ setRenderTarget — иначе герой отсекается
+// глубиной фулскрин-квада шейдерного прохода
+class HeroPass extends Pass {
+  constructor(scene, camera) {
+    super();
+    this.scene = scene; this.camera = camera;
+    this.needsSwap = false;              // рисуем прямо в readBuffer
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    renderer.setRenderTarget(readBuffer);            // цель: ZX-кадр
+    const oldAutoClear = renderer.autoClear;
+    const bg = this.scene.background;
+    this.scene.background = null;                    // цветной фон вызвал бы
+                                                     // force-clear ZX-кадра
+    renderer.autoClear = false;
+    renderer.clear(false, true, false);              // только глубина канала RT
+    renderer.render(this.scene, this.camera);
+    this.scene.background = bg;
+    renderer.autoClear = oldAutoClear;
+  }
+}
+
 // ==================== СЦЕНА / РЕНДЕРЕР / КАМЕРА (глобальные) ====================
-let renderer, scene, camera, composer, zxPass;
-let hemi, sun, flashLight, playerLight;
+let renderer, scene, camera, composer, zxPass, heroCam;
+let hemi, sun, flashLight, heroKey, heroRim;
 let heroEnv = null;   // PBR-карта окружения для брони Robocop (отражения ночного города)
 let camX = 8, camY = 3;   // сглаженная позиция камеры
 
@@ -1055,41 +1081,149 @@ function brushedTex(){
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+// ==================== МОДЕЛЬ ROBOCOP (современный реалистичный PBR) ====================
+// Принцип «современного реализма» на примитивах: скульптурная броня из слоёв
+// пластин поверх тёмного комбинезона, скруглённые формы (сферы/цилиндры),
+// физический материал MeshPhysicalMaterial с прозрачным лаком (clearcoat) и
+// картой окружения — металл отражает софтбоксы и неон ночного города,
+// ACES-тонмаппинг мягко гасит пересветы, roughnessMap даёт микроцарапины
+// шлифованной стали. Лицо обращено в +X (в сторону бега).
 function buildRoboModel(){
   const g = new THREE.Group();
-  // СЕРЫЙ МЕТАЛЛ (реалистичный PBR): высокая металличность + карта окружения.
-  // Цвет — стальной серый; отражения неона ночного города дают «живой» блеск,
-  // ACES-тонмаппинг мягко гасит пересветы, roughnessMap даёт микроцарапины
   const brush = brushedTex();
-  const mBody  = new THREE.MeshStandardMaterial({ color: 0x8f99a6, roughness: 0.55, metalness: 0.55,
-    envMap: heroEnv, envMapIntensity: 3.0, roughnessMap: brush });
-  const mDark  = new THREE.MeshStandardMaterial({ color: 0x767f8c, roughness: 0.62, metalness: 0.42,
-    envMap: heroEnv, envMapIntensity: 2.6, roughnessMap: brush, emissive: 0x30353e });
-  const mSteel = new THREE.MeshStandardMaterial({ color: 0xbcc5cf, roughness: 0.28, metalness: 0.65,
-    envMap: heroEnv, envMapIntensity: 2.8 });
-  const mVisor = new THREE.MeshStandardMaterial({ color: 0x001a1f, emissive: 0x00e5ff, emissiveIntensity: 1.8, roughness: 0.2 });
+
+  // --- PBR-МАТЕРИАЛЫ: серый металл, физически корректный шейдинг ---
+  // Основная броня: стальной серый, высокая металличность + лак.
+  // Отражения приходят из карты окружения heroEnv — блики «живые», не плоские
+  const mArmor = new THREE.MeshPhysicalMaterial({ color: 0xa4aeb9, metalness: 0.82, roughness: 0.38,
+    clearcoat: 0.45, clearcoatRoughness: 0.32,
+    envMap: heroEnv, envMapIntensity: 3.3, roughnessMap: brush });
+  // Второй тон брони — темнее: нижние пластины, наколенники, ранец (глубина слоёв)
+  const mArmorD = new THREE.MeshPhysicalMaterial({ color: 0x5f6873, metalness: 0.8, roughness: 0.44,
+    clearcoat: 0.3, clearcoatRoughness: 0.4,
+    envMap: heroEnv, envMapIntensity: 2.2, roughnessMap: brush });
+  // Тёмный металл: суставы, комбинезон, оружие
+  const mJoint = new THREE.MeshStandardMaterial({ color: 0x272c34, metalness: 0.55, roughness: 0.65,
+    envMap: heroEnv, envMapIntensity: 1.2 });
+  // Полированный хром: эмблема, ствол Auto-9 — зеркальные блики окружения
+  const mChrome = new THREE.MeshStandardMaterial({ color: 0xcfd7e0, metalness: 1.0, roughness: 0.14,
+    envMap: heroEnv, envMapIntensity: 1.8 });
+  // Резина: подошвы, рукоять
+  const mRubber = new THREE.MeshStandardMaterial({ color: 0x111318, metalness: 0.05, roughness: 0.9 });
+  // Визор: тёмное стекло с холодным свечением
+  const mVisor = new THREE.MeshStandardMaterial({ color: 0x02090d, metalness: 0.85, roughness: 0.18,
+    emissive: 0x28cfe0, emissiveIntensity: 1.1, envMap: heroEnv, envMapIntensity: 0.8 });
+
+  // --- НОГА: бедро (мах) + колено (сгиб) как ОТДЕЛЬНЫЕ группы — двухсуставная
+  // конструкция позволяет анимировать естественный шаг с переносом ноги ---
+  const mkLeg = () => {
+    const hip = new THREE.Group();                       // вращение в тазобедренном суставе
+    mkMesh(new THREE.SphereGeometry(0.095, 12, 10), mJoint, 0, -0.02, 0, hip);      // тазобедренный шар
+    mkBox(0.15, 0.28, 0.16, mJoint, -0.01, -0.22, 0, hip);                          // бедро (комбинезон)
+    mkBox(0.18, 0.22, 0.20, mArmor, 0.02, -0.20, 0, hip);                           // бронепластина бедра
+    mkMesh(new THREE.SphereGeometry(0.075, 10, 8), mJoint, 0.01, -0.42, 0, hip);    // коленный шар
+    mkBox(0.06, 0.13, 0.14, mArmorD, 0.075, -0.42, 0, hip);                         // наколенник
+    const knee = new THREE.Group();                      // вращение в колене (сгиб голени)
+    knee.position.set(0.01, -0.42, 0);
+    hip.add(knee);
+    mkBox(0.13, 0.30, 0.14, mJoint, -0.011, -0.18, 0, knee);                        // голень
+    mkBox(0.07, 0.34, 0.17, mArmor, 0.085, -0.18, 0, knee);                         // щиток голени
+    mkBox(0.05, 0.30, 0.06, mArmorD, 0.125, -0.17, 0, knee);                        // рёбро жёсткости щитка
+    mkBox(0.12, 0.08, 0.13, mJoint, -0.01, -0.35, 0, knee);                         // голеностоп
+    mkBox(0.20, 0.12, 0.18, mArmorD, 0.02, -0.38, 0, knee);                         // ботинок
+    mkBox(0.09, 0.09, 0.16, mArmor, 0.15, -0.38, 0, knee);                          // стальной носок
+    mkBox(0.26, 0.05, 0.20, mRubber, 0.04, -0.415, 0, knee);                        // резиновая подошва
+    return { hip, knee };
+  };
+  const legL = mkLeg(); legL.hip.position.set(0, 0.86, 0.12);  g.add(legL.hip);
+  const legR = mkLeg(); legR.hip.position.set(0, 0.86, -0.12); g.add(legR.hip);
+
+  // --- ТОРС: таз -> талия -> пояс -> нагрудник; анимация двигает upper целиком ---
   const upper = new THREE.Group(); upper.position.y = 0.86; g.add(upper);
-  mkBox(0.52, 0.5, 0.34, mBody, 0, 0.28, 0, upper);          // торс
-  mkBox(0.56, 0.26, 0.38, mSteel, 0, 0.42, 0, upper);        // нагрудник
+  mkBox(0.22, 0.15, 0.30, mJoint, 0, -0.06, 0, upper);                              // таз
+  mkBox(0.05, 0.11, 0.16, mArmorD, 0.12, -0.06, 0, upper);                          // паховая пластина
+  mkMesh(new THREE.CylinderGeometry(0.13, 0.155, 0.13, 14), mJoint, 0, 0.05, 0, upper); // подвижная талия
+  mkBox(0.20, 0.07, 0.34, mArmorD, 0.01, 0.115, 0, upper);                          // пояс
+  mkBox(0.24, 0.30, 0.30, mJoint, 0, 0.28, 0, upper);                               // корпус (комбинезон)
+  mkBox(0.14, 0.36, 0.40, mArmor, 0.08, 0.30, 0, upper);                            // нагрудная пластина
+  // округлые «бицепсы» нагрудника — сплюснутые по X сферы, мягкий блик лака
+  const pecL = mkMesh(new THREE.SphereGeometry(0.09, 12, 10), mArmor, 0.165, 0.36, 0.095, upper);
+  pecL.scale.set(0.55, 0.8, 1.05);
+  const pecR = pecL.clone(); pecR.position.z = -0.095; upper.add(pecR);
+  mkBox(0.10, 0.08, 0.30, mArmorD, 0.06, 0.50, 0, upper);                           // воротник
+  mkBox(0.14, 0.28, 0.28, mArmorD, -0.12, 0.32, 0, upper);                          // ранец
+  mkBox(0.05, 0.18, 0.05, mJoint, -0.20, 0.32, 0.08, upper);                        // вент ранца 1
+  mkBox(0.05, 0.18, 0.05, mJoint, -0.20, 0.32, -0.08, upper);                       // вент ранца 2
+  mkBox(0.06, 0.20, 0.06, mArmorD, 0.02, 0.26, 0.185, upper);                       // боковое ребро 1
+  mkBox(0.06, 0.20, 0.06, mArmorD, 0.02, 0.26, -0.185, upper);                      // боковое ребро 2
+  const badge = mkMesh(new THREE.CylinderGeometry(0.048, 0.048, 0.02, 16), mChrome, 0.165, 0.26, 0, upper); // эмблема OCP
+  badge.rotation.z = Math.PI / 2;
+  mkMesh(new THREE.SphereGeometry(0.085, 10, 8), mJoint, 0.02, 0.47, 0.20, upper);  // плечевой шар 1
+  mkMesh(new THREE.SphereGeometry(0.085, 10, 8), mJoint, 0.02, 0.47, -0.20, upper); // плечевой шар 2
+
+  // --- ШЛЕМ: купол + челюсть + лицевая пластина + визор ---
   const head = new THREE.Group(); head.position.y = 0.62; upper.add(head);
-  mkBox(0.30, 0.26, 0.30, mDark, 0, 0, 0, head);             // шлем
-  mkBox(0.05, 0.09, 0.24, mVisor, 0.16, 0.02, 0, head);      // визор (лицо +X)
-  // правая рука с Auto-9
-  const armR = new THREE.Group(); armR.position.set(0.10, 0.38, 0.22); upper.add(armR);
-  mkBox(0.16, 0.16, 0.16, mSteel, 0, 0, 0, armR);            // наплечник
-  mkBox(0.42, 0.12, 0.12, mBody, 0.21, 0, 0, armR);          // рука
-  mkBox(0.30, 0.10, 0.10, mDark, 0.50, 0.02, 0, armR);       // пистолет Auto-9
-  // левая рука
-  const armL = new THREE.Group(); armL.position.set(0.10, 0.38, -0.22); upper.add(armL);
-  mkBox(0.34, 0.11, 0.11, mBody, 0.14, -0.02, 0, armL);
-  // ноги
-  const legL = new THREE.Group(); legL.position.set(0, 0.86, 0.12); g.add(legL);
-  mkBox(0.16, 0.84, 0.20, mDark, 0, -0.44, 0, legL);
-  mkBox(0.18, 0.12, 0.24, mSteel, 0.03, -0.80, 0, legL);     // ботинок
-  const legR = new THREE.Group(); legR.position.set(0, 0.86, -0.12); g.add(legR);
-  mkBox(0.16, 0.84, 0.20, mDark, 0, -0.44, 0, legR);
-  mkBox(0.18, 0.12, 0.24, mSteel, 0.03, -0.80, 0, legR);
-  return { group: g, upper, head, armR, armL, legL, legR };
+  mkMesh(new THREE.CylinderGeometry(0.065, 0.075, 0.10, 10), mJoint, 0, -0.10, 0, head); // шея
+  const dome = mkMesh(new THREE.SphereGeometry(0.155, 14, 12), mArmor, 0, 0.055, 0, head); // купол шлема
+  dome.scale.set(0.8, 0.95, 0.9);
+  mkBox(0.16, 0.12, 0.19, mArmorD, 0.015, -0.055, 0, head);                         // челюсть
+  mkBox(0.05, 0.13, 0.17, mArmor, 0.115, 0.005, 0, head);                           // лицевая пластина
+  mkBox(0.05, 0.035, 0.19, mArmorD, 0.125, 0.10, 0, head);                          // надбровье
+  mkBox(0.025, 0.05, 0.185, mVisor, 0.14, 0.045, 0, head);                          // визор
+  mkBox(0.03, 0.05, 0.03, mJoint, 0.125, -0.045, 0.075, head);                      // щечной вент 1
+  mkBox(0.03, 0.05, 0.03, mJoint, 0.125, -0.045, -0.075, head);                     // щечной вент 2
+  const earL = mkMesh(new THREE.CylinderGeometry(0.048, 0.048, 0.035, 12), mArmorD, 0.01, 0.02, 0.145, head); // наушник
+  earL.rotation.x = Math.PI / 2;
+  const earR = earL.clone(); earR.position.z = -0.145; head.add(earR);
+
+  // --- РУКА: наплечник-купол, суставы, броня предплечья; на правой — Auto-9 ---
+  // Текстура вспышки на дуле (мягкий радиальный градиент, рисуется при выстреле)
+  const flashTex = makeTex(64, 64, g => {
+    const rg = g.createRadialGradient(32, 32, 2, 32, 32, 30);
+    rg.addColorStop(0, 'rgba(255,255,255,1)');
+    rg.addColorStop(0.25, 'rgba(190,255,255,0.9)');
+    rg.addColorStop(0.6, 'rgba(80,200,255,0.35)');
+    rg.addColorStop(1, 'rgba(0,40,80,0)');
+    g.fillStyle = rg; g.fillRect(0, 0, 64, 64);
+  });
+  flashTex.magFilter = THREE.LinearFilter; flashTex.minFilter = THREE.LinearFilter;
+  flashTex.generateMipmaps = true;
+  let gunMuzzle = null, gunFlash = null;
+  const mkArm = (withGun) => {
+    const arm = new THREE.Group();
+    const pd = mkMesh(new THREE.SphereGeometry(0.12, 12, 10), mArmor, -0.01, 0.045, 0, arm); // наплечник-купол
+    pd.scale.set(0.85, 0.7, 1.0);
+    mkBox(0.22, 0.105, 0.105, mJoint, 0.11, -0.01, 0, arm);                         // плечо
+    mkMesh(new THREE.SphereGeometry(0.058, 10, 8), mArmorD, 0.245, 0, 0, arm);      // локоть
+    mkBox(0.13, 0.115, 0.115, mArmor, 0.33, 0.005, 0, arm);                         // предплечье
+    mkBox(0.06, 0.095, 0.095, mArmorD, 0.415, 0.005, 0, arm);                       // манжета
+    mkBox(0.075, 0.08, 0.08, mJoint, 0.475, 0, 0, arm);                             // кисть
+    if (withGun){
+      mkBox(0.20, 0.085, 0.085, mJoint, 0.52, 0.02, 0, arm);                        // ствольная коробка Auto-9
+      const shroud = mkMesh(new THREE.CylinderGeometry(0.04, 0.04, 0.09, 10), mArmorD, 0.60, 0.02, 0, arm); // кожух ствола
+      shroud.rotation.z = Math.PI / 2;
+      const barrel = mkMesh(new THREE.CylinderGeometry(0.026, 0.026, 0.12, 10), mChrome, 0.66, 0.03, 0, arm); // хромированный ствол
+      barrel.rotation.z = Math.PI / 2;
+      mkBox(0.05, 0.09, 0.05, mRubber, 0.50, -0.05, 0, arm);                        // рукоять
+      // ДУЛО — пустой маркер на срезе ствола: из него вылетают пули и трассеры,
+      // позиция берётся из мира, поэтому выстрел всегда идёт ИЗ ПИСТОЛЕТА
+      gunMuzzle = new THREE.Object3D();
+      gunMuzzle.position.set(0.75, 0.03, 0);
+      arm.add(gunMuzzle);
+      // вспышка выстрела на дуле (аддитивный спрайт, гаснет за ~0.05 с)
+      gunFlash = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, color: 0xcffcff,
+        transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+      gunFlash.scale.setScalar(0.34);
+      gunFlash.position.set(0.79, 0.03, 0);
+      gunFlash.visible = false;
+      arm.add(gunFlash);
+    }
+    return arm;
+  };
+  const armR = mkArm(true);  armR.position.set(0.10, 0.38, 0.22);  upper.add(armR);
+  const armL = mkArm(false); armL.position.set(0.10, 0.38, -0.22); upper.add(armL);
+
+  return { group: g, upper, head, armR, armL, legL, legR, muzzle: gunMuzzle, flash: gunFlash };
 }
 
 // ==================== МОДЕЛЬ НАЁМНИКА ====================
@@ -1194,10 +1328,16 @@ class Player {
     this.invuln = 0; this.coyote = 0; this.jumpBuf = 0; this.ladderCD = 0;
     this.climbing = null; this.groundPlat = null;
     this.dead = false; this.deadT = 0;
-    this.walkT = 0; this.stepT = 0; this.fallV = 0;
+    this.walkT = 0; this.walkTPrev = 0; this.fallV = 0;
+    this.recoil = 0;   // отдача ствола (визуальная)
+    this.flashT = 0;   // таймер вспышки на дуле
     this.parts = buildRoboModel();
     this.model = this.parts.group;
     scene.add(this.model);
+    // герой живёт ТОЛЬКО в «слое 1»: мир-проход его не рисует (иначе
+    // пикселизованная ZX-копия выглядывает из-под чистого PBR-рендера),
+    // а тень на землю сохраняется — shadow map фильтруется по слоям света
+    this.model.traverse(o => o.layers.set(1));
   }
   heal(n){ this.hp = Math.min(this.maxHp, this.hp + n); }
   tryReload(){
@@ -1216,7 +1356,8 @@ class Player {
     this.reloadT = 0; this.climbing = null; this.groundPlat = null;
     this.model.rotation.set(0, 0, 0);
     this.model.visible = true;
-    this.facing = 1; this.walkT = 0; this.h = this.hStand;
+    this.facing = 1; this.walkT = 0; this.walkTPrev = 0;
+    this.recoil = 0; this.flashT = 0; this.h = this.hStand;
   }
   fitsAt(x, y){
     // свободно ли место для тела в точке (проверка головы при авто-шаге)
@@ -1291,24 +1432,26 @@ class Player {
   }
   shoot(){
     this.mag--;
-    let dir, mx, my;
-    if (this.aimUp){                       // огонь по диагонали вверх
+    let dir;
+    if (this.aimUp){                        // огонь по диагонали вверх — ствол под 45°
       dir = _v1.set(0.7071 * this.facing, 0.7071, 0);
-      mx = this.facing * 0.38; my = this.crouch ? 0.72 : 1.34;
     } else if (!this.grounded && keys.down){ // огонь вниз в прыжке
       dir = _v1.set(0.7071 * this.facing, -0.7071, 0);
-      mx = this.facing * 0.42; my = 0.72;
     } else {                                // горизонтальный выстрел
       dir = _v1.set(this.facing, 0, 0);
-      mx = this.facing * 0.64; my = this.crouch ? 0.56 : 1.04;
     }
-    const origin = _v2.set(this.pos.x + mx, this.pos.y + my, 0.12);
+    // ДУЛО AUTO-9: берём реальную мировую точку на срезе ствола — пуля, трассер
+    // и свет вспышки выходят ровно из пистолета при любой позе
+    // (стойка / присед / прыжок / прицел вверх), а не «из живота»
+    const origin = this.parts.muzzle.getWorldPosition(_v2);
     const res = hitscan(origin, dir, 36);
     _v3.copy(origin).addScaledVector(dir, res.dist);
     tracers.spawn(origin, _v3, 0x9affff);
     flashLight.position.copy(origin);
     flashLight.intensity = 2.2;
     sfx.shoot();
+    this.recoil = 0.16;                     // отдача — ствол подбрасывает вверх
+    this.flashT = 0.055;                    // вспышка на дуле
     if (res.target) res.target.hit(1, res.point);
     else if (res.point) sparks.burst(res.point, 0x9fb2bc, 4, 3);
   }
@@ -1355,38 +1498,80 @@ class Player {
     const M = this.parts;
     this.model.position.set(this.pos.x, this.pos.y, 0);
     this.model.rotation.y = this.facing > 0 ? -0.24 : Math.PI + 0.24;  // 3/4 к камере
+    // затухание отдачи и вспышки на дуле
+    this.recoil = Math.max(0, this.recoil - dt * 0.9);
+    if (this.flashT > 0){
+      this.flashT -= dt;
+      M.flash.material.opacity = Math.max(0, this.flashT / 0.055) * 0.95;
+      M.flash.material.rotation = (Math.random() - 0.5) * 1.2;   // дрожание формы вспышки
+      M.flash.visible = this.flashT > 0;
+    } else M.flash.visible = false;
+    const sp = Math.abs(this.vel.x);
+    const sf = clamp(sp / P_SPEED, 0, 1);      // 0..1 — доля полного шага
     if (this.climbing){
-      const ph = game.time * 6;
+      // ЛАЗАНИЕ: ноги и руки поочерёдно тянутся вверх
+      const ph = game.time * 7;
       M.armL.rotation.z = Math.sin(ph) * 0.5;
-      M.armR.rotation.z = 0.6 + Math.sin(ph) * 0.3;
-      M.legL.rotation.z = 0.5; M.legR.rotation.z = -0.5;
-      M.upper.position.y = 0.86;
+      M.armR.rotation.z = 0.6 + Math.sin(ph) * 0.3 + this.recoil;
+      M.legL.hip.rotation.z = 0.45 + Math.sin(ph) * 0.35;
+      M.legR.hip.rotation.z = 0.45 - Math.sin(ph) * 0.35;
+      M.legL.knee.rotation.z = -0.75 - Math.max(0, Math.sin(ph)) * 0.35;
+      M.legR.knee.rotation.z = -0.75 - Math.max(0, -Math.sin(ph)) * 0.35;
+      M.upper.position.y = 0.86; M.upper.rotation.z = 0; M.upper.position.z = 0;
+      M.head.rotation.z = 0; M.head.rotation.y = 0;
       return;
     }
-    const sp = Math.abs(this.vel.x);
-    this.walkT += dt * (2 + sp * 1.4);
-    const sw = Math.sin(this.walkT * 5.2) * clamp(sp / P_SPEED, 0, 1) * 0.55;
     if (!this.grounded){
-      M.legL.rotation.z = 0.5; M.legR.rotation.z = -0.35;
-      M.armL.rotation.z = -0.4;
-      M.armR.rotation.z = this.aimUp ? 0.785 : (keys.down ? -0.6 : 0.1);
+      // ПОЛЁТ: передняя нога подтянута, задняя разгибается при падении (подготовка к посадке)
+      const rise = clamp(this.vel.y / P_JUMP, -1, 1);
+      M.legL.hip.rotation.z = 0.55 - 0.18 * rise;
+      M.legL.knee.rotation.z = -0.80 + 0.30 * rise;
+      M.legR.hip.rotation.z = -0.40 + 0.22 * rise;
+      M.legR.knee.rotation.z = -0.30 - 0.25 * rise;
+      M.armL.rotation.z = -0.5 - 0.15 * rise;
+      M.armR.rotation.z = (this.aimUp ? 0.785 : (keys.down ? -0.55 : 0.1)) + this.recoil;
       M.upper.position.y = 0.86;
-      M.upper.rotation.z = 0;
+      M.upper.rotation.z = 0.06;
+      M.upper.position.z = 0;
+      M.head.rotation.z = 0; M.head.rotation.y = 0;
     } else if (this.crouch){
-      M.legL.rotation.z = 1.15; M.legR.rotation.z = -1.15;
+      // ПРИСЕД: выпад с согнутым коленом, корпус чуть откинут (упор)
+      M.legL.hip.rotation.z = 1.05; M.legL.knee.rotation.z = -0.55;
+      M.legR.hip.rotation.z = -1.05; M.legR.knee.rotation.z = -0.20;
       M.armL.rotation.z = 0.3;
-      M.armR.rotation.z = this.aimUp ? 1.1 : 0.15;
+      M.armR.rotation.z = (this.aimUp ? 0.785 : 0.15) + this.recoil;
       M.upper.position.y = 0.50;
-      M.upper.rotation.z = 0.10 * this.facing;
+      M.upper.rotation.z = 0.06;
+      M.upper.position.z = 0;
+      M.head.rotation.z = 0; M.head.rotation.y = 0;
     } else {
-      // покачивание конечностей через sin
-      M.legL.rotation.z = sw; M.legR.rotation.z = -sw;
-      M.armL.rotation.z = -sw * 0.8;
-      M.armR.rotation.z = this.aimUp ? 0.785 : 0.1;
-      M.upper.position.y = 0.86 + Math.abs(Math.sin(this.walkT * 5.2)) * 0.035;
-      M.upper.rotation.z = 0;
+      // ===== ЕСТЕСТВЕННАЯ ХОДЬБА/БЕГ =====
+      // Бёдра машут в противофазе; колено сгибается только в фазе переноса
+      // (нога летит вперёд над землёй) и выпрямляется в опоре — как у человека.
+      const p = this.walkT;
+      const A = 0.34 + 0.26 * sf;                     // амплитуда бедра растёт с темпом
+      M.legL.hip.rotation.z = Math.sin(p) * A;
+      M.legR.hip.rotation.z = Math.sin(p + Math.PI) * A;
+      // сгиб колена: max в середине маха (cos>0 — нога движется вперёд), базовый 0.12 в стойке
+      const bendL = 0.12 + 0.95 * sf * Math.pow(Math.max(0, Math.cos(p)), 1.6);
+      const bendR = 0.12 + 0.95 * sf * Math.pow(Math.max(0, -Math.cos(p)), 1.6);
+      M.legL.knee.rotation.z = -bendL;
+      M.legR.knee.rotation.z = -bendR;
+      // корпус: толчок вверх в момент прохода ног (самая высокая точка шага),
+      // проседание в двойной опоре; лёгкий наклон вперёд; перенос веса в бок;
+      // на месте — «дыхание» сервоприводов
+      M.upper.position.y = 0.86 + (Math.cos(2 * p) * 0.045 - 0.02) * sf
+        + (1 - sf) * Math.sin(game.time * 1.8) * 0.007;
+      M.upper.rotation.z = -0.075 * sf;
+      M.upper.position.z = Math.sin(p) * 0.02 * sf;
+      // руки: свободная машет в противофазу ноге; оружейная держит прицел ровно,
+      // чуть покачиваясь в такт шага; отдача подбрасывает ствол
+      M.armL.rotation.z = -Math.sin(p) * 0.42 * sf;
+      M.armR.rotation.z = (this.aimUp ? 0.785 : 0.1 - Math.cos(2 * p) * 0.03 * sf) + this.recoil;
+      // шлем плавно компенсирует качания корпуса — «стабилизированный» взгляд робота
+      M.head.rotation.z = Math.sin(p) * 0.045 * sf;
+      M.head.rotation.y = Math.sin(p + Math.PI) * 0.03 * sf;
     }
-    M.head.rotation.z = Math.sin(this.walkT * 2.6) * 0.05;
   }
   update(dt){
     // мигание при неуязвимости после респауна
@@ -1463,11 +1648,18 @@ class Player {
     const prevFeet = this.pos.y;
     this.pos.y += this.vel.y * dt;
     this.collideY(prevFeet);
-    // шаги-клацанья металла
-    if (this.grounded && Math.abs(this.vel.x) > 1){
-      this.stepT -= dt;
-      if (this.stepT <= 0){ this.stepT = 0.30; sfx.step(); }
+    // --- фаза шага: привязана к фактической скорости ---
+    // Длина шага выводится из геометрии ноги (2·L·sin(амплитуда)), частота =
+    // скорость / длина шага — стопы не «семенят» и не скользят по земле.
+    // Звук шага звучит точно в момент постановки стопы (передняя точка маха).
+    const spNow = Math.abs(this.vel.x);
+    if (this.grounded && !this.crouch && spNow > 0.2){
+      const sfNow = clamp(spNow / P_SPEED, 0, 1);
+      const stride = 2 * 0.86 * Math.sin(0.34 + 0.26 * sfNow);   // длина шага по геометрии ноги
+      this.walkT += Math.min(Math.PI * spNow / stride, 13.5) * dt;
+      if (Math.floor((this.walkT - Math.PI / 2) / Math.PI) !== Math.floor((this.walkTPrev - Math.PI / 2) / Math.PI)) sfx.step();
     }
+    this.walkTPrev = this.walkT;
     // --- перезарядка ---
     if (this.reloadT > 0){
       this.reloadT -= dt;
@@ -1476,13 +1668,15 @@ class Player {
         this.mag += take; this.reserve -= take;
       }
     }
+    // анимация ДО стрельбы: дуло уже в позе текущего кадра —
+    // getWorldPosition даст точную точку ствола без лага на кадр
+    this.animateModel(dt);
     // --- стрельба ---
     this.fireT -= dt;
     if (keys.shoot && this.fireT <= 0){
       if (this.mag <= 0){ this.tryReload(); this.fireT = 0.3; }
       else { this.shoot(); this.fireT = FIRE_RATE; }
     }
-    this.animateModel(dt);
   }
 }
 function createPlayer(){ player = new Player(); }
@@ -2138,10 +2332,17 @@ function updateCamera(dt){
 // ==================== СВЕТ, НЕОН, МЕРЦАНИЕ ====================
 function updateLights(dt){
   if (!player) return;
+  sun.shadow.needsUpdate = true;   // одно обновление теневой карты на кадр
   const lx = Math.round(camX * 2) / 2;   // привязка к сетке против мерцания теней
   sun.position.set(lx + 6, camY + 13, 9);
   sun.target.position.set(lx, camY, 0);
-  if (player) playerLight.position.set(player.pos.x + player.facing * 0.8, player.pos.y + 1.2, 3.8); // свет чуть впереди и по центру тела — серебро без синевы
+  // Постановочный свет героя (как в современном рендере персонажа):
+  // ключевой — спереди-сверху, рисует объём пластин; контровой — сзади,
+  // рисует светлый кант силуэта и отделяет героя от тёмного фона
+  if (player){
+    heroKey.position.set(player.pos.x + player.facing * 0.7, player.pos.y + 1.6, 2.2);
+    heroRim.position.set(player.pos.x - player.facing * 0.9, player.pos.y + 2.0, -2.9);
+  }
   flashLight.intensity = Math.max(0, flashLight.intensity - dt * 26);
   // пульс неактивированных чекпоинтов
   for (const c of checkpoints){
@@ -2217,6 +2418,11 @@ function animate(){
   updateLights(dt);
   updateCamera(dt);
   updateHUD();
+  // синхронизация камеры героя с основной (позиция, поворот; маска слоёв у
+  // heroCam собственная — слой 1)
+  heroCam.position.copy(camera.position);
+  heroCam.quaternion.copy(camera.quaternion);
+  // мир + ZX-шейдер + герой поверх (HeroPass) + вывод на канвас
   composer.render();
 }
 
@@ -2225,6 +2431,7 @@ function onResize(){
   const w = window.innerWidth, h = window.innerHeight;
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (heroCam){ heroCam.aspect = w / h; heroCam.updateProjectionMatrix(); }
   renderer.setSize(w, h);
   composer.setSize(w, h);
   zxPass.uniforms.uRes.value.set(renderer.domElement.width, renderer.domElement.height);
@@ -2240,7 +2447,7 @@ function init(){
   // filmic-тонмаппинг: мягкие пересветы, сочные полутона — OutputPass применит
   // его после ZX-шейдера (при рендере в промежуточные буферы он отключён)
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.15;
+  renderer.toneMappingExposure = 1.25;
   document.getElementById('game').appendChild(renderer.domElement);
 
   // PBR-окружение брони — до createPlayer (материалы модели ссылаются на heroEnv)
@@ -2249,36 +2456,65 @@ function init(){
   pmrem.dispose();
 
   scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x05060e);
+  // фон хранится в переменной: на время прохода героя фон ОТКЛЮЧАЕТСЯ,
+  // иначе three.js force-clear затирает канвас перед каждым render()
+  const bgWorld = new THREE.Color(0x05060e);
+  scene.background = bgWorld;
+  window.__BG = bgWorld;   // отладочный доступ
   scene.fog = new THREE.Fog(0x05060e, 24, 72);
 
   camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.5, 140);
   camera.position.set(8, 7, CAM_Z);
 
-  hemi = new THREE.HemisphereLight(0x46516a, 0x10121a, 1.7);
+  hemi = new THREE.HemisphereLight(0x50586a, 0x14171f, 2.3);
   scene.add(hemi);
-  sun = new THREE.DirectionalLight(0xb9c6da, 2.6);   // лунный свет менее синий — броня не уходит в синеву
+  // слой 1 у света: герой рендерится второй камерой (слой 1) и должен
+  // освещаться в этом проходе — свет влияет только на объекты общего слоя
+  hemi.layers.enable(1);
+  sun = new THREE.DirectionalLight(0xdde3ea, 3.6);   // лунный ключевой свет — почти белый, без синевы
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
   sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -12;
   sun.shadow.camera.near = 2; sun.shadow.camera.far = 45;
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.0005;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.035;   // против «полос» самозатенения на тонких пластинах брони
+  // тени обновляются ОДИН раз за кадр (первый проход), второй проход героя
+  // переиспользует готовую карту — вдвое меньше работы для слабых GPU
+  sun.shadow.autoUpdate = false;
+  sun.shadow.needsUpdate = true;
+  sun.layers.enable(1);            // солнце освещает героя и в его проходе
   scene.add(sun);
   scene.add(sun.target);
   flashLight = new THREE.PointLight(0x66ffff, 0, 7);
   scene.add(flashLight);
-  // мягкая подсветка вокруг Robocop — филлинг для читаемости героя.
-  // Физическая единица кандела с делением на π: 38 кд дают умеренную заливку
-  playerLight = new THREE.PointLight(0xcfd9ea, 38, 12);
-  scene.add(playerLight);
+  flashLight.layers.enable(1);   // вспышка выстрела подсвечивает и героя (слой 1)
+  // Двухточечная схема света героя (постановка, как в современном рендере):
+  // heroKey — холодно-белый ключевой источник спереди-сверху, heroRim —
+  // контровой сзади-сверху для светового канта силуэта. Интенсивность в
+  // канделах, квадратичное затухание (физически корректный рендер)
+  heroKey = new THREE.PointLight(0xf2f5fa, 95, 12, 2);
+  scene.add(heroKey);
+  heroRim = new THREE.PointLight(0xc4d8ec, 38, 11, 2);
+  scene.add(heroRim);
+  // постановочные источники героя видны в его проходе (слой 1)
+  heroKey.layers.enable(1);
+  heroRim.layers.enable(1);
 
-  // пост-обработка: рендер -> ZX-шейдер -> вывод
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   zxPass = new ShaderPass(ZXShader);
   composer.addPass(zxPass);
+  // Проход героя: юнит поверх ZX-кадра чистым PBR (шейдерные материалы,
+  // отражения) — ZX-квантование палитры его не трогает
+  heroCam = camera.clone();
+  // ВАЖНО: clone у Object3D делят layers ПО ССЫЛКЕ — выдаём собственную маску,
+  // иначе маска слоя 1 «протечёт» в основную камеру и мир исчезнет.
+  // Layers.set() НЕ возвращает this — присваивать цепочкой нельзя!
+  heroCam.layers = new THREE.Layers();
+  heroCam.layers.set(1);   // герой-камера видит только слой 1 (сам юнит)
+  composer.addPass(new HeroPass(scene, heroCam));
   composer.addPass(new OutputPass());
 
   buildLevel();
@@ -2301,6 +2537,8 @@ function init(){
   window.__G = () => ({ state: game.state, x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2),
     camX: +camX.toFixed(2), mag: player.mag, hp: player.hp, score: game.score,
     enemies: enemies.length, drones: drones.length, fps: Math.round(1 / Math.max(0.0001, 1 / 60)) });
+  window.__C = composer;   // отладка композера
+  window.__D = { renderer, scene, heroCam, camera };   // отладка прохода героя
 
   screenIntro();
   requestAnimationFrame(animate);
