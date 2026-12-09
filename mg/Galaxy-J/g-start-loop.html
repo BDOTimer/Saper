@@ -309,6 +309,8 @@
     window.GLTFLoader    = GLTFLoader;
     window.SkeletonUtils = SkeletonUtils;
 
+    import { Meteors } from "./gen-props/meteors.js";
+
     //await new Promise(resolve => setTimeout(resolve, 3000));
 
     console.log("KEY_EXIT: ", KEY_EXIT);
@@ -913,50 +915,10 @@ window.HUD = HUD;
     // ------------------------------------------------------------------
     //  Метеоры
     // ------------------------------------------------------------------
-    const METEOR_COUNT = 60;
-    const METEOR_RADIUS = 500;
-    const meteors = [];
-
-    function makeMeteor() {
-      const size = 3 + Math.random() * 12;
-      const geo = new THREE.IcosahedronGeometry(size, 0);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        pos.setXYZ(
-          i,
-          pos.getX(i) * (0.7 + Math.random() * 0.6),
-          pos.getY(i) * (0.7 + Math.random() * 0.6),
-          pos.getZ(i) * (0.7 + Math.random() * 0.6),
-        );
-      }
-      geo.computeVertexNormals();
-
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0x776655,
-        roughness: 0.9,
-        metalness: 0.1,
-        flatShading: true,
-        emissive: 0x221100,
-        emissiveIntensity: 0.3,
-      });
-
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.userData.spin = new THREE.Vector3(
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2,
-        (Math.random() - 0.5) * 2,
-      );
-      mesh.userData.size = size;
-      mesh.position.set(
-        camera.position.x + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-        camera.position.y + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-        camera.position.z + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-      );
-      scene.add(mesh);
-      meteors.push(mesh);
-    }
-
-    for (let i = 0; i < METEOR_COUNT; i++) makeMeteor();
+    // Meteors (gen-props/meteors.js)
+    const meteorsField = new Meteors({ scene, camera, count: 60, radius: 500 });
+    meteorsField.spawnAll();
+    const meteors = meteorsField.items;
 
     // ------------------------------------------------------------------
     //  Ввод
@@ -1303,13 +1265,7 @@ window.HUD = HUD;
         }
         posAttr.needsUpdate = true;
 
-        for (const m of meteors) {
-          m.position.set(
-            camera.position.x + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-            camera.position.y + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-            camera.position.z + (Math.random() - 0.5) * METEOR_RADIUS * 2,
-          );
-        }
+        meteorsField.reseed(camera.position);
     }
 
     let damageTimer = 0;
@@ -1700,16 +1656,8 @@ else
         }
 
         // Метеоры
+        meteorsField.update(dt, dustDrift, camera.position);
         for (const m of meteors) {
-          m.position.x += dustDrift.x;
-          m.position.y += dustDrift.y;
-          m.position.z += dustDrift.z;
-
-          m.rotation.x += m.userData.spin.x * dt;
-          m.rotation.y += m.userData.spin.y * dt;
-          m.rotation.z += m.userData.spin.z * dt;
-
-          wrapAround(m.position, camera.position, METEOR_RADIUS);
 
           /// 💀💀💀
           const d = m.position.distanceTo(playerWorldPos);
