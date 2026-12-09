@@ -1,0 +1,2312 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ROBOCOP 3D — ZX SPECTRUM REMAKE (1988)</title>
+<style>
+  /* ==================== БАЗА ==================== */
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html, body { width:100%; height:100%; overflow:hidden; background:#000; }
+  body { font-family:'Consolas','Menlo','Courier New',monospace; color:#d9dde3; user-select:none; cursor:default; }
+  #game, #game canvas { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #game canvas { image-rendering:pixelated; }
+
+  /* CRT-скан-линии поверх всего (для HUD и оверлеев; у канваса свои — в шейдере) */
+  #crt { position:fixed; inset:0; pointer-events:none; z-index:70;
+    background:repeating-linear-gradient(0deg, rgba(0,0,0,0.20) 0 1px, transparent 1px 3px);
+    mix-blend-mode:multiply; }
+
+  /* ==================== HUD ==================== */
+  #hud { position:fixed; top:10px; left:10px; right:10px; display:flex;
+    justify-content:space-between; z-index:60; pointer-events:none; gap:8px; }
+  .panel { background:rgba(4,6,14,0.72); border:2px solid #16303a;
+    box-shadow:0 0 0 2px #05060e, 0 0 14px rgba(0,229,229,0.12);
+    padding:8px 10px; font-weight:bold; letter-spacing:1px; font-size:12px; }
+  .row { display:flex; align-items:center; gap:8px; margin:3px 0; white-space:nowrap; }
+  .lbl { color:#5f7f8f; font-size:10px; letter-spacing:2px; }
+  .val { color:#e5e514; font-size:13px; }
+  #hpbar, #ambar { width:150px; height:12px; border:2px solid #2a3a44; background:#0a0f16; overflow:hidden; }
+  #hpfill { height:100%; width:100%; background:#00e5e5; box-shadow:0 0 8px #00e5e5; transition:width .15s; }
+  #hpfill.warn { background:#e5e514; box-shadow:0 0 8px #e5e514; }
+  #hpfill.crit { background:#e51414; box-shadow:0 0 8px #e51414; }
+  #amfill { height:100%; width:100%; background:#e514e5; box-shadow:0 0 8px #e514e5; transition:width .08s; }
+  #hpnum, #amnum { font-size:10px; color:#9fb2bc; min-width:56px; }
+  #lives .life { display:inline-block; width:16px; height:12px; margin-right:5px;
+    background:#8b95a1; position:relative; box-shadow:0 0 6px rgba(0,229,229,.35); }
+  #lives .life::after { content:''; position:absolute; left:2px; top:4px; width:11px; height:4px; background:#00e5e5; }
+  #fxchip { color:#00e5e5; font-size:10px; border:1px solid #16303a; padding:2px 6px; margin-left:6px; }
+
+  /* сообщение по центру */
+  #msg { position:fixed; top:62px; left:50%; transform:translateX(-50%); z-index:60;
+    font-weight:bold; font-size:16px; letter-spacing:2px; color:#00e5e5;
+    text-shadow:2px 2px 0 #000, 0 0 14px currentColor; opacity:0; transition:opacity .2s;
+    pointer-events:none; text-align:center; white-space:nowrap; }
+  #msg.show { opacity:1; }
+
+  /* красная вспышка урона */
+  #flash { position:fixed; inset:0; z-index:55; pointer-events:none;
+    background:radial-gradient(ellipse at center, rgba(229,20,20,0.30), rgba(229,0,0,0.55));
+    opacity:0; transition:opacity .35s; }
+
+  /* подсказка управления */
+  #hint { position:fixed; bottom:8px; left:50%; transform:translateX(-50%); z-index:60;
+    font-size:10px; letter-spacing:1px; color:#4f6f7f; text-shadow:1px 1px 0 #000;
+    pointer-events:none; white-space:nowrap; }
+
+  /* ==================== ОВЕРЛЕИ (титул/пауза/финал) ==================== */
+  #overlay { position:fixed; inset:0; z-index:80; display:none; align-items:center;
+    justify-content:center; background:rgba(2,3,8,0.88); text-align:center; }
+  #overlay.show { display:flex; }
+  #ov-inner { max-width:680px; padding:24px; }
+  .title { font-size:62px; font-weight:bold; letter-spacing:8px; color:#00e5e5;
+    text-shadow:0 0 26px rgba(0,229,229,.55), 4px 4px 0 #08343a; }
+  .title.red { color:#e51414; text-shadow:0 0 26px rgba(229,20,20,.5), 4px 4px 0 #3a0808; }
+  .title.yellow { color:#e5e514; text-shadow:0 0 26px rgba(229,229,20,.4), 4px 4px 0 #3a3a08; }
+  .subtitle { margin-top:10px; color:#e514e5; font-size:13px; letter-spacing:3px; }
+  .quote { margin:14px 0 6px; color:#9fb2bc; font-size:12px; font-style:italic; letter-spacing:1px; }
+  table.ctrl { margin:14px auto 4px; border-collapse:collapse; font-size:12px; }
+  table.ctrl td { padding:3px 14px; text-align:left; color:#cfd8dd; }
+  table.ctrl td:first-child { color:#e5e514; font-weight:bold; text-align:right; }
+  .blink { margin-top:18px; font-size:18px; color:#e5e514; letter-spacing:2px;
+    animation:blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity:0.15; } }
+  .tiny { margin-top:14px; font-size:10px; color:#4f6f7f; letter-spacing:1px; line-height:1.7; }
+  .score-line { margin-top:10px; font-size:15px; color:#00e5e5; letter-spacing:2px; }
+  .hidden { display:none !important; }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="game"></div>
+<div id="crt"></div>
+
+<div id="hud" class="hidden">
+  <div class="panel">
+    <div class="row"><span class="lbl">STRUCTURE</span><div id="hpbar"><div id="hpfill"></div></div><span id="hpnum">100</span></div>
+    <div class="row"><span class="lbl">AUTO-9&nbsp;&nbsp;&nbsp;</span><div id="ambar"><div id="amfill"></div></div><span id="amnum">20/60</span></div>
+  </div>
+  <div class="panel" style="text-align:right">
+    <div class="row"><span class="lbl">SCORE</span><span id="score" class="val">000000</span></div>
+    <div class="row"><span class="lbl">LIVES</span><span id="lives"></span><span id="fxchip">ZX-FX:ON [F]</span></div>
+  </div>
+</div>
+
+<div id="msg"></div>
+<div id="flash"></div>
+<div id="hint" class="hidden">A/D — ХОД &nbsp;·&nbsp; W — ПРЫЖОК/ВВЕРХ &nbsp;·&nbsp; W+J — ОГОНЬ ВВЕРХ &nbsp;·&nbsp; S — ПРИСЕСТЬ &nbsp;·&nbsp; J/Z — ОГОНЬ &nbsp;·&nbsp; K/X — ПЕРЕЗАРЯДКА &nbsp;·&nbsp; F — ZX-ЭФФЕКТ &nbsp;·&nbsp; ESC — ПАУЗА</div>
+<div id="overlay"><div id="ov-inner"></div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+/* ================================================================
+   ROBOCOP 3D — фанатский ремейк игры Ocean Software (ZX Spectrum, 1988)
+   Жанр: 2.5D платформер-шутер от третьего лица. Всё в одном файле,
+   без внешних ассетов: three.js (CDN) + процедурные текстуры + Web Audio.
+   ================================================================ */
+
+// ==================== КОНСТАНТЫ ====================
+const GRAV = 30;            // гравитация, у/с²
+const MAXFALL = 26;         // предел скорости падения
+const P_SPEED = 8;          // скорость Robocop
+const P_JUMP = 12.5;        // импульс прыжка
+const P_ACC = 60;           // ускорение разгона
+const DEPTH = 5;            // глубина (по Z) игровых платформ
+const CAM_Z = 15;           // дистанция камеры (Z)
+const CAM_DY = 4.0;         // подъём камеры -> наклон ~15° сверху
+const RELOAD_TIME = 0.9;    // перезарядка Auto-9, с
+const FIRE_RATE = 0.16;     // темп стрельбы, с
+
+// ==================== УТИЛИТЫ ====================
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const damp = THREE.MathUtils.damp;
+let _seed = 1337;
+const rnd = () => (_seed = _seed * 16807 % 2147483647) / 2147483647; // детерминированный ПСЧ для фона
+
+// ==================== ZX-АУДИО: 1-битный бипер (квадратные волны) ====================
+class SFX {
+  constructor(){ this.ctx = null; this.master = null; }
+  // запуск контекста по первому вводу (autoplay policy)
+  unlock(){
+    if (this.ctx){ if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    this.ctx = new AC();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.22;
+    const comp = this.ctx.createDynamicsCompressor();
+    this.master.connect(comp); comp.connect(this.ctx.destination);
+  }
+  // одиночный бип с опциональным скольжением частоты
+  beep(f0, f1, dur, vol = 0.2, type = 'square', delay = 0){
+    if (!this.ctx) return;
+    const t0 = this.ctx.currentTime + delay;
+    const o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = type;
+    o.frequency.setValueAtTime(Math.max(1, f0), t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+    o.connect(g); g.connect(this.master);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  shoot(){ this.beep(900, 160, 0.09, 0.13); }
+  enemyShoot(){ this.beep(320, 110, 0.12, 0.09); }
+  jump(){ this.beep(180, 620, 0.12, 0.10); }
+  land(){ this.beep(120, 55, 0.08, 0.12); }
+  step(){ this.beep(85, 70, 0.04, 0.045); }
+  pickup(){ this.beep(660, 660, 0.06, 0.12); this.beep(990, 990, 0.09, 0.12, 'square', 0.06); }
+  bonus(){ [523, 659, 784, 1047].forEach((f, i) => this.beep(f, f, 0.09, 0.12, 'square', i * 0.08)); }
+  hurt(){ this.beep(160, 55, 0.18, 0.2); }
+  die(){ this.beep(420, 35, 0.75, 0.22); }
+  reload(){ this.beep(500, 500, 0.05, 0.12); this.beep(720, 720, 0.06, 0.12, 'square', 0.45); }
+  checkpoint(){ [392, 523, 659].forEach((f, i) => this.beep(f, f, 0.10, 0.12, 'square', i * 0.09)); }
+  explode(){ this.beep(130, 28, 0.5, 0.3); this.beep(65, 20, 0.6, 0.25, 'square', 0.05); }
+  warn(){ this.beep(220, 220, 0.25, 0.2); this.beep(175, 175, 0.3, 0.2, 'square', 0.32); }
+  win(){ [523, 659, 784, 1047, 1319].forEach((f, i) => this.beep(f, f, 0.14, 0.13, 'square', i * 0.12)); }
+  ui(){ this.beep(880, 880, 0.05, 0.09); }
+}
+const sfx = new SFX();
+
+// ==================== ПРОЦЕДУРНЫЕ ТЕКСТУРЫ (CanvasTexture, пиксель 8-бит) ====================
+function makeTex(w, h, draw){
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// неоновая вывеска: низкое разрешение канваса + NearestFilter = «пиксельный шрифт»
+function signTex(text, fg, w = 128, h = 32, font = 18){
+  return makeTex(w, h, g => {
+    g.fillStyle = '#070a12'; g.fillRect(0, 0, w, h);
+    g.strokeStyle = fg; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2);
+    g.fillStyle = fg; g.font = 'bold ' + font + 'px monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2 + 1);
+  });
+}
+// фасад здания с пиксельными окнами (3 варианта)
+function facadeTex(variant){
+  const base = ['#0a0d16', '#0c0a14', '#090d12'][variant];
+  return makeTex(64, 64, g => {
+    g.fillStyle = base; g.fillRect(0, 0, 64, 64);
+    const lit = ['#00c8c8', '#e5c800', '#c8c8c8', '#101420', '#101420', '#101420'];
+    for (let ry = 0; ry < 8; ry++) for (let cx = 0; cx < 8; cx++){
+      const c = lit[Math.floor(rnd() * lit.length)];
+      g.fillStyle = c;
+      g.fillRect(cx * 8 + 2, ry * 8 + 2, 4, 4);
+    }
+  });
+}
+function crateTex(){
+  return makeTex(32, 32, g => {
+    g.fillStyle = '#6e5232'; g.fillRect(0, 0, 32, 32);
+    g.fillStyle = '#54402a'; g.fillRect(0, 0, 32, 3); g.fillRect(0, 29, 32, 3); g.fillRect(0, 0, 3, 32); g.fillRect(29, 0, 3, 32);
+    g.strokeStyle = '#54402a'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(3, 3); g.lineTo(29, 29); g.moveTo(29, 3); g.lineTo(3, 29); g.stroke();
+    g.fillStyle = '#8a6a42'; g.fillRect(4, 4, 2, 2); g.fillRect(26, 4, 2, 2); g.fillRect(4, 26, 2, 2); g.fillRect(26, 26, 2, 2);
+  });
+}
+function barrelTex(){
+  return makeTex(32, 24, g => {
+    g.fillStyle = '#3a6e4a'; g.fillRect(0, 0, 32, 24);
+    g.fillStyle = '#e5c814'; g.fillRect(0, 5, 32, 3); g.fillRect(0, 16, 32, 3);
+    g.fillStyle = '#2a4e34'; g.fillRect(0, 0, 3, 24); g.fillRect(29, 0, 3, 24);
+    g.fillStyle = '#16241a'; g.fillRect(0, 11, 32, 2);
+  });
+}
+function groundTex(){
+  return makeTex(64, 64, g => {
+    g.fillStyle = '#1e242e'; g.fillRect(0, 0, 64, 64);
+    g.strokeStyle = '#272e3a'; g.lineWidth = 1;
+    for (let i = 0; i <= 64; i += 16){ g.strokeRect(0.5, i + 0.5, 64, 0); g.strokeRect(i + 0.5, 0.5, 0, 64); }
+    for (let i = 0; i < 40; i++){
+      g.fillStyle = rnd() < 0.5 ? '#191f28' : '#242b37';
+      g.fillRect(Math.floor(rnd() * 62), Math.floor(rnd() * 62), 2, 2);
+    }
+  });
+}
+function metalTex(){
+  return makeTex(32, 32, g => {
+    g.fillStyle = '#39424f'; g.fillRect(0, 0, 32, 32);
+    g.fillStyle = '#2e3641'; g.fillRect(0, 0, 32, 2); g.fillRect(0, 30, 32, 2);
+    g.fillStyle = '#4c5765';
+    g.fillRect(3, 3, 2, 2); g.fillRect(27, 3, 2, 2); g.fillRect(3, 27, 2, 2); g.fillRect(27, 27, 2, 2);
+  });
+}
+// буква/пиксельная надпись на прозрачном фоне (бонус «N», HELP!, «!»)
+function letterTex(text, color, w = 16, h = 16, font = 12){
+  return makeTex(w, h, g => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = color; g.font = 'bold ' + font + 'px monospace';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2 + 1);
+  });
+}
+// всплывающий текст счёта (+200 и т.п.)
+const popupTexCache = new Map();
+function popupTex(text, color){
+  const key = text + '|' + color;
+  if (popupTexCache.has(key)) return popupTexCache.get(key);
+  const t = letterTex(text, color, Math.max(24, text.length * 8 + 8), 14, 10);
+  popupTexCache.set(key, t);
+  return t;
+}
+
+// ==================== ZX-ШЕЙДЕР ПОСТ-ОБРАБОТКИ ====================
+// пикселизация (квантование UV) + дизеринг Байера + палитра ZX (15 цветов)
+// + скан-линии + виньетка. Тумблер F: uEnabled 0/1.
+const ZXShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uRes: { value: new THREE.Vector2(1, 1) },   // размер drawing buffer
+    uPixel: { value: 3.0 },                     // размер «пикселя»
+    uEnabled: { value: 1 }
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uRes;
+    uniform float uPixel;
+    uniform float uEnabled;
+    varying vec2 vUv;
+    float bayer2(vec2 a){ a = floor(a); return fract(a.x * 0.5 + a.y * a.y * 0.75); }
+    float bayer4(vec2 a){ return bayer2(0.5 * a) * 0.25 + bayer2(a); }
+    vec3 lin2srgb(vec3 c){ return pow(max(c, vec3(0.0)), vec3(0.4545)); }
+    vec3 srgb2lin(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)); }
+    void main(){
+      vec3 base = texture2D(tDiffuse, vUv).rgb;
+      if (uEnabled < 0.5){ gl_FragColor = vec4(base, 1.0); return; }
+      // пикселизация: рендер в «низкое разрешение» + nearest-апскейл
+      vec2 px = max(uRes / uPixel, vec2(1.0));
+      vec2 uvP = (floor(vUv * px) + 0.5) / px;
+      vec3 c = texture2D(tDiffuse, uvP).rgb;
+      c = lin2srgb(c);
+      // приглушение насыщенности перед палитрой: действует на тёмные/средние
+      // тона (броня) — иначе палитра ZX отображает их в синий; яркий неон
+      // (визор, вывески, выстрелы) остаётся насыщенным
+      float luma = dot(c, vec3(0.299, 0.587, 0.114));
+      float dsat = 0.55 * (1.0 - smoothstep(0.45, 0.85, luma));
+      c = mix(c, vec3(luma), dsat);
+      // упорядоченный дизеринг как на 8-бит
+      float d = (bayer4(gl_FragCoord.xy) - 0.5) * 0.06;
+      vec3 p = clamp(c + d, 0.0, 1.0);
+      // палитра ZX Spectrum: 15 цветов
+      vec3 pal[15];
+      pal[0]  = vec3(0.00);
+      pal[1]  = vec3(0.00, 0.00, 0.80); pal[2]  = vec3(0.80, 0.00, 0.00); pal[3]  = vec3(0.80, 0.00, 0.80);
+      pal[4]  = vec3(0.00, 0.80, 0.00); pal[5]  = vec3(0.00, 0.80, 0.80); pal[6]  = vec3(0.80, 0.80, 0.00);
+      pal[7]  = vec3(0.80);
+      pal[8]  = vec3(0.00, 0.00, 1.00); pal[9]  = vec3(1.00, 0.00, 0.00); pal[10] = vec3(1.00, 0.00, 1.00);
+      pal[11] = vec3(0.00, 1.00, 0.00); pal[12] = vec3(0.00, 1.00, 1.00); pal[13] = vec3(1.00, 1.00, 0.00);
+      pal[14] = vec3(1.00);
+      float bd = 1e9; vec3 best = pal[0];
+      for (int i = 0; i < 15; i++){
+        float dist = dot(p - pal[i], p - pal[i]);
+        if (dist < bd){ bd = dist; best = pal[i]; }
+      }
+      c = mix(c, best, 0.52);
+      // компенсация яркости после квантования палитры
+      c = clamp(c * 1.04 + 0.008, 0.0, 1.0);
+      // скан-линии: затемнение одной строки из каждых uPixel
+      float row = mod(floor(gl_FragCoord.y), uPixel);
+      c *= 1.0 - 0.20 * step(row, 0.5);
+      // виньетка
+      vec2 q = vUv - 0.5;
+      c *= 1.0 - 0.26 * smoothstep(0.30, 0.85, dot(q, q) * 2.0);
+      gl_FragColor = vec4(srgb2lin(c), 1.0);
+    }
+  `
+};
+// ==================== СЦЕНА / РЕНДЕРЕР / КАМЕРА (глобальные) ====================
+let renderer, scene, camera, composer, zxPass;
+let hemi, sun, flashLight, playerLight;
+let heroEnv = null;   // PBR-карта окружения для брони Robocop (отражения ночного города)
+let camX = 8, camY = 3;   // сглаженная позиция камеры
+
+// ==================== СОСТОЯНИЕ ИГРЫ ====================
+const game = {
+  state: 'intro',            // intro | playing | paused | gameover | win
+  score: 0, lives: 3, hi: 0,
+  checkpoint: { x: 0.5, y: 0.15 },
+  fxOn: true, time: 0, shakeT: 0
+};
+try { game.hi = parseInt(localStorage.getItem('robocop_zx_hi') || '0') || 0; } catch (e) {}
+
+// ==================== КОЛЛЕКЦИИ ОБЪЕКТОВ ====================
+const solids = [];       // статичные AABB-препятствия (платформы, ящики, стены)
+const movers = [];       // движущиеся платформы
+const ladders = [];      // лестницы
+const checkpoints = [];  // чекпоинты
+let exitDoor = null, boss = null, player = null;
+let enemies = [], drones = [], hostages = [], pickups = [];
+
+// переиспользуемые объекты (без аллокаций в кадре)
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
+const _box = new THREE.Box3();
+const _ray = new THREE.Raycaster();
+const _m4 = new THREE.Matrix4(), _q0 = new THREE.Quaternion(), _col = new THREE.Color();
+
+function box3Of(minX, minY, maxX, maxY, halfD = DEPTH / 2){
+  return new THREE.Box3(new THREE.Vector3(minX, minY, -halfD), new THREE.Vector3(maxX, maxY, halfD));
+}
+
+// ==================== МАТЕРИАЛЫ ====================
+const MAT = {
+  ground:    new THREE.MeshStandardMaterial({ map: groundTex(), color: 0xb8c0cc, roughness: 0.95, metalness: 0.05 }),
+  metal:     new THREE.MeshStandardMaterial({ map: metalTex(), roughness: 0.55, metalness: 0.55 }),
+  metalDark: new THREE.MeshStandardMaterial({ color: 0x232a33, roughness: 0.6, metalness: 0.6 }),
+  pad:       new THREE.MeshStandardMaterial({ color: 0x2e3947, roughness: 0.5, metalness: 0.6 }),
+  crate:     new THREE.MeshStandardMaterial({ map: crateTex(), roughness: 0.9, metalness: 0.05 }),
+  barrel:    new THREE.MeshStandardMaterial({ map: barrelTex(), roughness: 0.75, metalness: 0.25 }),
+  pipe:      new THREE.MeshStandardMaterial({ color: 0x4a5560, roughness: 0.45, metalness: 0.65 }),
+  silhouette:new THREE.MeshStandardMaterial({ color: 0x0d1119, roughness: 1 }),
+  edgeGlow:  new THREE.MeshBasicMaterial({ color: 0x00b4c4 }),
+  mover:     new THREE.MeshStandardMaterial({ color: 0x44503c, roughness: 0.5, metalness: 0.5 })
+};
+
+// ==================== КЛАСС ПЛАТФОРМЫ (AABB-коллайдер + меш) ====================
+class Platform {
+  constructor(cx, top, w, h, kind = 'pad'){
+    const mat = kind === 'ground' ? MAT.ground : (kind === 'walk' ? MAT.metal : MAT.pad);
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, DEPTH), mat);
+    mesh.position.set(cx, top - h / 2, 0);
+    mesh.receiveShadow = true;
+    if (kind !== 'ground') mesh.castShadow = true;
+    scene.add(mesh);
+    // светящаяся кромка сверху — читаемость платформ в стиле неон
+    if (kind !== 'ground'){
+      const edge = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, 2.2), MAT.edgeGlow);
+      edge.position.set(cx, top + 0.035, 0);
+      scene.add(edge);
+    }
+    this.box = box3Of(cx - w / 2, top - h, cx + w / 2, top);
+    this.top = top; this.cx = cx; this.w = w;
+  }
+}
+
+// ==================== ЧЕКПОИНТ (неоновый портал-дверь) ====================
+class Checkpoint {
+  constructor(x, y){
+    this.x = x; this.y = y; this.active = false;
+    const g = new THREE.Group();
+    const pilGeo = new THREE.BoxGeometry(0.28, 2.8, 0.5);
+    const p1 = new THREE.Mesh(pilGeo, MAT.metal); p1.position.set(-0.85, 1.4, 0);
+    const p2 = new THREE.Mesh(pilGeo, MAT.metal); p2.position.set(0.85, 1.4, 0);
+    p1.castShadow = p2.castShadow = true;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.3, 0.5), MAT.metalDark);
+    beam.position.y = 2.75;
+    this.glowMat = new THREE.MeshBasicMaterial({ color: 0xe514e5, transparent: true, opacity: 0.45, side: THREE.DoubleSide });
+    const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 2.5), this.glowMat);
+    glow.position.y = 1.3;
+    g.add(p1, p2, beam, glow);
+    g.position.set(x, y, -0.8);
+    scene.add(g);
+    this.phase = Math.random() * 10;
+  }
+  activate(){
+    this.active = true;
+    this.glowMat.color.set(0x14e514);
+    this.glowMat.opacity = 0.6;
+  }
+}
+
+// ==================== ДВИЖУЩИЕСЯ ПЛАТФОРМЫ ====================
+function makeMover(x, w, yLow, yHigh, speed, vertical){
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 0.5, 3.4), MAT.mover);
+  mesh.castShadow = mesh.receiveShadow = true;
+  const edge = new THREE.Mesh(new THREE.BoxGeometry(w, 0.07, 2.0), MAT.edgeGlow);
+  edge.position.y = 0.285;
+  mesh.add(edge);
+  scene.add(mesh);
+  movers.push({
+    isMover: true, mesh, w,
+    x, yTop: yLow, yLow, yHigh, speed,
+    vertical: !!vertical, dir: 1, dx: 0, dy: 0,
+    box: box3Of(0, 0, 0, 0)
+  });
+}
+function updateMovers(dt){
+  for (const m of movers){
+    if (m.vertical){
+      // вертикальный «лифт»
+      const old = m.yTop;
+      m.yTop += m.dir * m.speed * dt;
+      if (m.yTop > m.yHigh){ m.yTop = m.yHigh; m.dir = -1; }
+      if (m.yTop < m.yLow){ m.yTop = m.yLow; m.dir = 1; }
+      m.dy = m.yTop - old; m.dx = 0;
+      m.mesh.position.set(m.x, m.yTop - 0.25, 0);
+      m.box.set(_v1.set(m.x - m.w / 2, m.yTop - 0.5, -1.7), _v2.set(m.x + m.w / 2, m.yTop, 1.7));
+    } else {
+      // горизонтальная паром-платформа
+      const old = m.x;
+      m.x += m.dir * m.speed * dt;
+      if (m.x > m.yHigh){ m.x = m.yHigh; m.dir = -1; }
+      if (m.x < m.yLow){ m.x = m.yLow; m.dir = 1; }
+      m.dx = m.x - old; m.dy = 0;
+      m.mesh.position.set(m.x, m.yTop - 0.25, 0);
+      m.box.set(_v1.set(m.x - m.w / 2, m.yTop - 0.5, -1.7), _v2.set(m.x + m.w / 2, m.yTop, 1.7));
+    }
+  }
+}
+
+// ==================== ЛЕСТНИЦЫ ====================
+function makeLadder(x, y0, y1){
+  const g = new THREE.Group();
+  const railGeo = new THREE.BoxGeometry(0.07, y1 - y0, 0.07);
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.4, metalness: 0.7 });
+  const r1 = new THREE.Mesh(railGeo, railMat); r1.position.set(x - 0.28, (y0 + y1) / 2, -1.2);
+  const r2 = new THREE.Mesh(railGeo, railMat); r2.position.set(x + 0.28, (y0 + y1) / 2, -1.2);
+  g.add(r1, r2);
+  const rungGeo = new THREE.BoxGeometry(0.6, 0.06, 0.06);
+  for (let y = y0 + 0.35; y < y1; y += 0.45){
+    const rung = new THREE.Mesh(rungGeo, railMat);
+    rung.position.set(x, y, -1.2);
+    g.add(rung);
+  }
+  scene.add(g);
+  ladders.push({ x, y0, y1 });
+}
+function findLadder(pos){
+  for (const L of ladders){
+    if (Math.abs(pos.x - L.x) < 0.55 && pos.y > L.y0 - 0.3 && pos.y < L.y1 - 0.2) return L;
+  }
+  return null;
+}
+
+// ==================== НЕОНОВЫЕ ВЫВЕСКИ (CanvasTexture + мерцание) ====================
+const signs = [];
+function makeSign(text, colorHex, x, y, z, w, h){
+  const tex = signTex(text, colorHex, Math.max(96, text.length * 16), 32, 20);
+  const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+  // дешёвое «свечение» — аддитивный дубль
+  const glowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex), transparent: true,
+    opacity: 0.10, blending: THREE.AdditiveBlending, fog: false, depthWrite: false });
+  const glow = new THREE.Mesh(new THREE.PlaneGeometry(w * 1.25, h * 1.5), glowMat);
+  glow.position.set(x, y, z - 0.05);
+  scene.add(glow);
+  signs.push({ mat, glowMat, phase: Math.random() * 10 });
+}
+
+// ==================== ДЕКОР: ТРУБЫ, БОЧКИ, ЯЩИКИ-ФОН ====================
+function makePipeH(x, y, len, r, z){
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), MAT.pipe);
+  p.rotation.z = Math.PI / 2;
+  p.position.set(x, y, z);
+  p.castShadow = true;
+  scene.add(p);
+  return p;
+}
+function makePipeV(x, y0, h, r, z){
+  const p = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 10), MAT.pipe);
+  p.position.set(x, y0 + h / 2, z);
+  p.castShadow = true;
+  scene.add(p);
+}
+
+// ==================== ФОН: ПАРАЛЛАКС-ЗДАНИЯ, ЛУНА, СИЛУЭТЫ ====================
+function buildBackground(){
+  // дальний план: 3 варианта фасада -> 3 InstancedMesh
+  const facades = [facadeTex(0), facadeTex(1), facadeTex(2)];
+  const lists = [[], [], []];
+  for (let x = -18; x < 274;){
+    const w = 6 + rnd() * 8, h = 9 + rnd() * 17, z = -(13 + rnd() * 14);
+    lists[Math.floor(rnd() * 3)].push([x + w / 2, w, h, z, 0.72 + rnd() * 0.28]);
+    x += w + 1 + rnd() * 5;
+  }
+  const geo1 = new THREE.BoxGeometry(1, 1, 1);
+  lists.forEach((arr, vi) => {
+    const im = new THREE.InstancedMesh(geo1, new THREE.MeshBasicMaterial({ map: facades[vi] }), arr.length);
+    arr.forEach(([bx, w, h, z, tint], i) => {
+      _m4.compose(_v1.set(bx, h / 2 - 0.4, z), _q0.identity(), _v2.set(w, h, 6));
+      im.setMatrixAt(i, _m4);
+      im.setColorAt(i, _col.setScalar(tint));
+    });
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    scene.add(im);
+  });
+  // средний план: тёмные силуэты завода (естественный параллакс за счёт перспективы)
+  for (let i = 0; i < 30; i++){
+    const x = -20 + rnd() * 290, z = -(6.5 + rnd() * 6);
+    if (rnd() < 0.6){
+      const w = 3 + rnd() * 6, h = 3 + rnd() * 7;
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 2.5), MAT.silhouette);
+      m.position.set(x, h / 2 - 0.2, z);
+      scene.add(m);
+    } else {
+      const h = 4 + rnd() * 5, r = 1 + rnd() * 1.4;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 12), MAT.silhouette);
+      m.position.set(x, h / 2 - 0.2, z);
+      scene.add(m);
+    }
+  }
+  // луна (большой диск, как любят 8-битные заставки)
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(3.4, 24),
+    new THREE.MeshBasicMaterial({ color: 0xcfe0ff, fog: false }));
+  moon.position.set(96, 16, -30);
+  scene.add(moon);
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(4.6, 24),
+    new THREE.MeshBasicMaterial({ color: 0x8fb0ff, transparent: true, opacity: 0.12,
+      blending: THREE.AdditiveBlending, fog: false, depthWrite: false }));
+  halo.position.set(96, 16, -30.1);
+  scene.add(halo);
+}
+
+// ==================== ВЫХОД С УРОВНЯ ====================
+function makeExit(){
+  const x = 252.2, y = 0;
+  const g = new THREE.Group();
+  const pilGeo = new THREE.BoxGeometry(0.4, 3.2, 0.6);
+  const p1 = new THREE.Mesh(pilGeo, MAT.metalDark); p1.position.set(-1.25, 1.6, 0);
+  const p2 = new THREE.Mesh(pilGeo, MAT.metalDark); p2.position.set(1.25, 1.6, 0);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(2.9, 0.4, 0.6), MAT.metalDark);
+  beam.position.y = 3.1;
+  const doorMat = new THREE.MeshBasicMaterial({ color: 0x7a1414, side: THREE.DoubleSide });
+  const door = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 2.9), doorMat);
+  door.position.y = 1.45;
+  const labelMat = new THREE.MeshBasicMaterial({ map: signTex('ВЫХОД', '#e51414', 96, 24, 16), transparent: true });
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), labelMat);
+  label.position.y = 3.45;
+  g.add(p1, p2, beam, door, label);
+  g.position.set(x, y, -0.6);
+  scene.add(g);
+  exitDoor = { x, open: false, doorMat, labelMat, openTex: signTex('ВЫХОД', '#14e514', 96, 24, 16) };
+}
+
+// ==================== ПОСТРОЙКА УРОВНЯ ====================
+const laneCrates = [   // ящики в игровой полосе (коллайдеры) [x, y-низ]
+  [13.6, 0], [14.9, 0], [14.9, 1.2],            // стопка-ступени у старта
+  [57.5, 2],                                    // на эстакаде
+  [158, 0], [159.3, 0], [159.3, 1.2],           // укрытие на улице D
+  [200.5, 0],                                   // трамплин к ledge
+  [228, 0], [233, 0], [233, 1.2]                // укрытия в арене босса
+];
+const barrelDefs = [ [34.8, 0, 1.4], [35.4, 0, 1.0], [48, 2, -1.6], [76, 2, -1.5],
+  [146, 0, -1.4], [171, 0, -1.8], [207, 0, 1.5], [236.5, 0, -1.8], [240, 0, -2.2] ];
+const decorCrates = [ [5, 0, -2.8], [90, 2, -2.6], [130, 0, -3.0], [186, 0, -2.7], [246, 0, -3.1], [26, 0, -2.5] ];
+
+function buildLevel(){
+  // --- земля и эстакады: [cx, topY, w, h] ---
+  const grounds = [
+    [13, 0, 54, 2],        // A: улица старта (-14..40)
+    [38.3, 0.5, 1.5, 0.5], [39.8, 1.0, 1.5, 1.0], [41.3, 1.5, 1.5, 1.5], // ступени вверх
+    [56, 2, 28, 2],        // B: эстакада (42..70)
+    [85, 2, 22, 2],        // B2: эстакада 2 (74..96)
+    [96.8, 1.5, 1.6, 1.5], [98.4, 0.75, 1.6, 0.75],                      // ступени вниз
+    [124.6, 0, 50.8, 2],   // C: заводская зона (99.2..150)
+    [163, 0, 26, 2],       // D1: улица (150..176)
+    [221, 0, 74, 2]        // D2+E: улица + арена босса (184..258)
+  ];
+  for (const [cx, top, w, h] of grounds){
+    solids.push(new Platform(cx, top, w, h, 'ground'));
+  }
+
+  // --- парящие платформы: [cx, topY, w, h] ---
+  const pads = [
+    [22, 2.4, 3, 0.5],     // патроны
+    [66, 4, 2.4, 0.5],     // бонус N
+    [104, 2, 3, 0.5], [109, 4, 3, 0.5], [114, 6, 3, 0.5], // заводской подъём
+    [127, 8, 20, 0.6],     // технический мост
+    [141.5, 6, 3, 0.5],    // платформа над лифтом
+    [204, 3, 4, 0.6]       // ledge с заложником
+  ];
+  for (const [cx, top, w, h] of pads) solids.push(new Platform(cx, top, w, h, 'pad'));
+  // опоры моста (декор)
+  for (const px of [119, 127, 135]){
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.5, 7.6, 0.7), MAT.metalDark);
+    leg.position.set(px, 3.8, -1.6);
+    scene.add(leg);
+  }
+
+  // --- ящики: InstancedMesh + коллайдеры ---
+  const crateGeo = new THREE.BoxGeometry(1.2, 1.2, 1.2);
+  const cratesIM = new THREE.InstancedMesh(crateGeo, MAT.crate, laneCrates.length);
+  cratesIM.castShadow = cratesIM.receiveShadow = true;
+  laneCrates.forEach(([cx, cy], i) => {
+    _m4.makeTranslation(cx, cy + 0.6, 0);
+    cratesIM.setMatrixAt(i, _m4);
+    solids.push({ box: box3Of(cx - 0.6, cy, cx + 0.6, cy + 1.2) });
+  });
+  cratesIM.instanceMatrix.needsUpdate = true;
+  scene.add(cratesIM);
+  // фоновые ящики (без коллизий)
+  const decorIM = new THREE.InstancedMesh(crateGeo, MAT.crate, decorCrates.length);
+  decorCrates.forEach(([cx, cy, cz], i) => {
+    _m4.makeTranslation(cx, cy + 0.6, cz);
+    decorIM.setMatrixAt(i, _m4);
+  });
+  decorIM.instanceMatrix.needsUpdate = true;
+  scene.add(decorIM);
+
+  // --- бочки: InstancedMesh (декор) ---
+  const barrelGeo = new THREE.CylinderGeometry(0.42, 0.42, 1.05, 12);
+  const barrelsIM = new THREE.InstancedMesh(barrelGeo, MAT.barrel, barrelDefs.length);
+  barrelsIM.castShadow = true;
+  barrelDefs.forEach(([bx, by, bz], i) => {
+    _m4.makeTranslation(bx, by + 0.53, bz);
+    barrelsIM.setMatrixAt(i, _m4);
+  });
+  barrelsIM.instanceMatrix.needsUpdate = true;
+  scene.add(barrelsIM);
+
+  // --- трубы над улицами ---
+  makePipeH(60, 5.6, 16, 0.35, -1.8);
+  makePipeH(120, 6.6, 14, 0.3, -2.2);
+  makePipeH(200, 5.2, 18, 0.4, -1.6);
+  makePipeH(36, 3.6, 10, 0.25, -2.6);
+  makePipeV(100.5, 0, 4.5, 0.3, -3.2);
+  makePipeV(151, 0, 5.0, 0.32, -3.0);
+  makePipeV(216, 0, 4.2, 0.28, -3.1);
+  makePipeV(70.6, 0, 6.5, 0.35, -3.0);
+
+  // --- движущиеся платформы ---
+  makeMover(141.5, 3, 1.2, 5.2, 1.3, true);    // вертикальный лифт (зона C)
+  makeMover(0, 3.2, 174.5, 185.5, 1.7, false); // горизонтальный паром над пропастью D
+
+  // --- лестница на мост (короткий путь наверх) ---
+  makeLadder(117.8, 0, 8.6);
+
+  // --- чекпоинты ---
+  checkpoints.push(new Checkpoint(93, 2), new Checkpoint(147, 0), new Checkpoint(212, 0));
+
+  // --- выход ---
+  makeExit();
+
+  // --- неоновые вывески ---
+  makeSign('NEW DETROIT', '#00e5e5', 2, 6.6, -4.2, 7.5, 1.8);
+  makeSign('OCP', '#e514e5', 46, 6.8, -4.2, 4, 1.6);
+  makeSign('NUKE', '#e5e514', 82, 5.6, -4.0, 4.5, 1.4);
+  makeSign('24H', '#00e5e5', 120, 10.2, -4.4, 3.4, 1.3);
+  makeSign('BOOZE', '#e514e5', 168, 5.4, -4.2, 5, 1.5);
+  makeSign('OCP SECURITY', '#e51414', 238, 7.0, -4.4, 7.5, 1.6);
+
+  // --- фон: здания, луна, силуэты ---
+  buildBackground();
+
+  // --- полосы опасности у пропастей + тёмные «шахты» под ними ---
+  const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe51414 });
+  for (const [px, py] of [[69.6, 2], [74.4, 2], [175.6, 0], [184.4, 0]]){
+    const s = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.06, 2.4), stripeMat);
+    s.position.set(px, py + 0.04, 0);
+    scene.add(s);
+  }
+  const pitMat = new THREE.MeshBasicMaterial({ color: 0x02030a });
+  for (const [px, pw] of [[72, 4], [180, 8]]){
+    const pit = new THREE.Mesh(new THREE.BoxGeometry(pw, 7.5, 4.2), pitMat);
+    pit.position.set(px, -4.3, 0);
+    scene.add(pit);
+  }
+
+  // --- стены-ограничители уровня ---
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x10151d, roughness: 0.9 });
+  const wallL = new THREE.Mesh(new THREE.BoxGeometry(3, 12, 6), wallMat);
+  wallL.position.set(-15.2, 6, 0); scene.add(wallL);
+  const wallR = new THREE.Mesh(new THREE.BoxGeometry(3, 12, 6), wallMat);
+  wallR.position.set(258.6, 6, 0); scene.add(wallR);
+  solids.push({ box: box3Of(-16.7, 0, -13.7, 12) });
+  solids.push({ box: box3Of(257.1, 0, 260.1, 12) });
+}
+
+// ==================== СПАВН ДИНАМИКИ (враги, заложники, бонусы, босс) ====================
+const enemyDefs = [
+  [6, 0, 5, 17, 'merc'], [28, 0, 25, 34, 'merc'],
+  [52, 2, 46, 60, 'merc'], [80, 2, 76, 88, 'merc'],
+  [122, 8, 119, 126, 'merc'], [133, 8, 130, 136, 'merc'],
+  [124, 0, 118, 134, 'merc'],
+  [160, 0, 155, 167, 'merc'], [192, 0, 188, 200, 'merc'],
+  [203.5, 3, 202.7, 204.6, 'heavy']
+];
+const droneDefs = [ [54, 72, 6.2], [124, 140, 10.6], [158, 178, 6.6] ];
+const hostageDefs = [ [33.5, 0], [62, 2], [131, 0], [205.2, 3] ];
+const pickupDefs = [
+  ['med', 14.9, 2.55], ['ammo', 22, 2.75], ['N', 66, 4.35],
+  ['med', 119.5, 8.45], ['ammo', 133, 8.45], ['N', 141.5, 6.35],
+  ['ammo', 172, 0.5], ['med', 188, 0.5], ['ammo', 218, 0.5], ['med', 221, 0.5]
+];
+
+// ==================== ФАБРИКИ ДИНАМИКИ (createEnemy / createDrone / createHostage) ====================
+function createEnemy(x, y, x0, x1, type = 'merc'){ const e = new Enemy(x, y, x0, x1, type); enemies.push(e); return e; }
+function createDrone(x0, x1, baseY){ const d = new Drone(x0, x1, baseY); drones.push(d); return d; }
+function createHostage(x, y){ const h = new Hostage(x, y); hostages.push(h); return h; }
+
+function spawnDynamic(){
+  for (const d of enemyDefs) createEnemy(d[0], d[1], d[2], d[3], d[4]);
+  for (const d of droneDefs) createDrone(d[0], d[1], d[2]);
+  for (const d of hostageDefs) createHostage(d[0], d[1]);
+  for (const d of pickupDefs) pickups.push(new Pickup(d[1], d[2], d[0]));
+  boss = new Boss(244);
+}
+function killDynamic(){
+  for (const e of enemies) e.destroy();
+  for (const d of drones) d.destroy();
+  for (const h of hostages) h.destroy();
+  for (const p of pickups) p.destroy();
+  if (boss){ boss.destroy(); boss = null; }
+  enemies = []; drones = []; hostages = []; pickups = [];
+  if (bullets) bullets.clearAll();
+}
+// ==================== ПУЛ ВРАЖЕСКИХ ПУЛЬ ====================
+class BulletPool {
+  constructor(n = 48){
+    this.items = [];
+    const geo = new THREE.BoxGeometry(0.36, 0.09, 0.09);
+    for (let i = 0; i < n; i++){
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffe28a }));
+      m.visible = false;
+      scene.add(m);
+      this.items.push({ mesh: m, vel: new THREE.Vector3(), life: 0, dmg: 10 });
+    }
+  }
+  spawn(pos, vel, friendly, dmg, color){
+    const b = this.items.find(it => it.life <= 0);
+    if (!b) return;
+    b.mesh.position.copy(pos);
+    b.vel.copy(vel);
+    b.dmg = dmg;
+    b.life = 2.4;
+    b.mesh.material.color.set(color);
+    b.mesh.rotation.z = Math.atan2(vel.y, vel.x);
+    b.mesh.visible = true;
+  }
+  clearHostile(){ for (const b of this.items) if (b.life > 0){ b.life = 0; b.mesh.visible = false; } }
+  clearAll(){ this.clearHostile(); }
+  update(dt){
+    for (const b of this.items){
+      if (b.life <= 0) continue;
+      b.life -= dt;
+      const p = b.mesh.position;
+      p.addScaledVector(b.vel, dt);
+      let kill = b.life <= 0;
+      // столкновение с платформами (укрытия работают)
+      if (!kill){
+        for (const s of colliders){
+          if (s.box.containsPoint(p)){ sparks.burst(p, 0x9fb2bc, 3, 2); kill = true; break; }
+        }
+      }
+      // попадание в игрока
+      if (!kill && !player.dead && player.invuln <= 0 && game.state === 'playing'){
+        const hw = player.w / 2 + 0.1;
+        if (p.x > player.pos.x - hw && p.x < player.pos.x + hw &&
+            p.y > player.pos.y && p.y < player.pos.y + player.h){
+          player.damage(b.dmg);
+          kill = true;
+        }
+      }
+      // улетела за пределы
+      if (!kill && (p.y < -9 || Math.abs(p.x - camX) > 42)) kill = true;
+      if (kill){ b.life = 0; b.mesh.visible = false; }
+    }
+  }
+}
+
+// ==================== ПУЛ ТРАССЕРОВ ====================
+class TracerPool {
+  constructor(n = 26){
+    this.items = [];
+    const geo = new THREE.BoxGeometry(1, 0.04, 0.04);
+    for (let i = 0; i < n; i++){
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x9affff, transparent: true,
+        opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }));
+      m.visible = false;
+      scene.add(m);
+      this.items.push({ mesh: m, life: 0 });
+    }
+  }
+  spawn(p0, p1, color){
+    const t = this.items.find(it => it.life <= 0);
+    if (!t) return;
+    _v1.subVectors(p1, p0);
+    const len = Math.max(_v1.length(), 0.2);
+    t.life = 0.09;
+    t.mesh.visible = true;
+    t.mesh.material.color.set(color);
+    t.mesh.material.opacity = 0.95;
+    t.mesh.scale.set(len, 1, 1);
+    t.mesh.position.copy(p0).addScaledVector(_v1, 0.5);
+    t.mesh.rotation.z = Math.atan2(_v1.y, _v1.x);
+  }
+  update(dt){
+    for (const t of this.items){
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      if (t.life <= 0){ t.mesh.visible = false; continue; }
+      t.mesh.material.opacity = 0.95 * (t.life / 0.09);
+    }
+  }
+}
+
+// ==================== ПУЛ ИСКР (вспышки попаданий) ====================
+class SparkPool {
+  constructor(n = 60){
+    this.items = [];
+    for (let i = 0; i < n; i++){
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xffffff, transparent: true,
+        opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.visible = false;
+      s.scale.setScalar(0.12);
+      scene.add(s);
+      this.items.push({ sp: s, vel: new THREE.Vector3(), life: 0, maxLife: 0.3 });
+    }
+  }
+  burst(pos, color, n = 4, speed = 3, scale = 0.14){
+    for (let i = 0; i < n; i++){
+      const it = this.items.find(x => x.life <= 0);
+      if (!it) return;
+      it.life = it.maxLife = 0.22 + Math.random() * 0.2;
+      it.sp.position.set(pos.x, pos.y, 0.25);
+      it.vel.set((Math.random() - 0.5) * 2 * speed, (Math.random() - 0.5) * 2 * speed + 1, (Math.random() - 0.5) * speed);
+      it.sp.material.color.set(color);
+      it.sp.scale.setScalar(scale);
+      it.sp.visible = true;
+    }
+  }
+  update(dt){
+    for (const it of this.items){
+      if (it.life <= 0) continue;
+      it.life -= dt;
+      if (it.life <= 0){ it.sp.visible = false; continue; }
+      it.vel.y -= GRAV * 0.35 * dt;
+      it.sp.position.addScaledVector(it.vel, dt);
+      it.sp.material.opacity = it.life / it.maxLife;
+    }
+  }
+}
+
+// ==================== ВСПЛЫВАЮЩИЕ ТЕКСТЫ (счёт, бонусы) ====================
+class PopupPool {
+  constructor(n = 10){
+    this.items = [];
+    for (let i = 0; i < n; i++){
+      // map задаём сразу — чтобы шейдер спрайта был собран с поддержкой текстуры
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: popupTex('0', '#ffffff'), transparent: true, depthWrite: false }));
+      s.visible = false;
+      scene.add(s);
+      this.items.push({ sp: s, life: 0 });
+    }
+  }
+  spawn(pos, text, color = '#e5e514'){
+    const it = this.items.find(x => x.life <= 0);
+    if (!it) return;
+    const tex = popupTex(text, color);
+    it.sp.material.map = tex;
+    it.sp.scale.set(0.30 * tex.image.width / tex.image.height, 0.30, 1);
+    it.sp.position.set(pos.x, pos.y, 0.3);
+    it.life = 1.0;
+    it.sp.material.opacity = 1;
+    it.sp.visible = true;
+  }
+  update(dt){
+    for (const it of this.items){
+      if (it.life <= 0) continue;
+      it.life -= dt;
+      if (it.life <= 0){ it.sp.visible = false; continue; }
+      it.sp.position.y += dt * 1.1;
+      it.sp.material.opacity = Math.min(1, it.life * 1.6);
+    }
+  }
+}
+let bullets, tracers, sparks, popups;
+
+// ==================== ХИТСКАН: Raycaster.ray vs AABB ====================
+function hitscan(origin, dir, maxDist){
+  _ray.ray.origin.copy(origin);
+  _ray.ray.direction.copy(dir);
+  let dist = maxDist, target = null, point = null;
+  const hp = _v4;
+  // платформы — ближайшая стена обрывает луч
+  for (const s of colliders){
+    if (_ray.ray.intersectBox(s.box, hp)){
+      const d = origin.distanceTo(hp);
+      if (d < dist){ dist = d; target = null; point = hp.clone(); }
+    }
+  }
+  // враги
+  for (const e of enemies){
+    if (e.gone || e.dead) continue;
+    if (_ray.ray.intersectBox(e.hitBox, hp)){
+      const d = origin.distanceTo(hp);
+      if (d < dist){ dist = d; target = e; point = hp.clone(); }
+    }
+  }
+  // дроны
+  for (const d of drones){
+    if (d.gone || d.dead) continue;
+    if (_ray.ray.intersectBox(d.hitBox, hp)){
+      const dd = origin.distanceTo(hp);
+      if (dd < dist){ dist = dd; target = d; point = hp.clone(); }
+    }
+  }
+  // мини-босс ED-209
+  if (boss && !boss.dead && !boss.gone && _ray.ray.intersectBox(boss.hitBox, hp)){
+    const d = origin.distanceTo(hp);
+    if (d < dist){ dist = d; target = boss; point = hp.clone(); }
+  }
+  return { dist, target, point };
+}
+// есть ли прямая видимость между точками (для ИИ наёмников)
+function losClear(a, b){
+  _v1.subVectors(b, a);
+  const dist = _v1.length();
+  if (dist < 0.5) return true;
+  _v1.multiplyScalar(1 / dist);
+  _ray.ray.origin.copy(a);
+  _ray.ray.direction.copy(_v1);
+  for (const s of colliders){
+    if (_ray.ray.intersectBox(s.box, _v2) && a.distanceTo(_v2) < dist - 0.4) return false;
+  }
+  return true;
+}
+function playerCenter(out){ return out.set(player.pos.x, player.pos.y + player.h * 0.55, 0); }
+// выстрел по цели со случайным разбросом
+function fireBulletAt(from, to, speed, spread, dmg, color){
+  _v1.subVectors(to, from); _v1.z = 0;
+  const len = _v1.length();
+  if (len < 0.01) _v1.set(1, 0, 0); else _v1.multiplyScalar(1 / len);
+  if (spread > 0){
+    const a = (Math.random() - 0.5) * 2 * spread;
+    const c = Math.cos(a), s = Math.sin(a);
+    _v1.set(_v1.x * c - _v1.y * s, _v1.x * s + _v1.y * c, 0);
+  }
+  _v1.multiplyScalar(speed);
+  bullets.spawn(from, _v1, false, dmg, color);
+}
+
+// ==================== ХЕЛПЕР МОДЕЛЕЙ ====================
+function mkMesh(geo, mat, x, y, z, parent){
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  if (parent) parent.add(m);
+  return m;
+}
+const mkBox = (w, h, d, mat, x, y, z, parent) => mkMesh(new THREE.BoxGeometry(w, h, d), mat, x, y, z, parent);
+
+// ==================== МОДЕЛЬ ROBOCOP (примитивы, вид 3/4) ====================
+// Процедурная панорама ночного Детройта для PBR-отражений:
+// градиент неба + неоновые пятна (циан/магента/окна) — металл «видит» город
+function makeHeroEnv(){
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#4d586c');    // зенит — лунное небо (умеренно синий)
+  g.addColorStop(0.45, '#3a4458'); // верх горизонта
+  g.addColorStop(0.62, '#5c6570'); // свечение города — НЕЙТРАЛЬНО-СТАЛЬНОЕ,
+  g.addColorStop(0.78, '#20262f'); // чтобы вертикальные грани отражали серый металл
+  g.addColorStop(1, '#05070d');    // земля
+  x.fillStyle = g; x.fillRect(0, 0, 512, 256);
+  const blob = (cx, cy, r, col) => {
+    const rg = x.createRadialGradient(cx, cy, 0, cx, cy, r);
+    rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = rg; x.fillRect(cx - r, cy - r, r * 2, r * 2);
+  };
+  // широкие «софтбоксы» сверху — дают металлу плавные градиентные блики
+  blob(256, 25, 170, 'rgba(185,215,250,0.85)');
+  blob(60, 45, 120, 'rgba(150,185,240,0.7)');
+  blob(380, 55, 120, 'rgba(215,240,255,1.0)');   // холодная луна — главный блик
+  // кольцо городского света у горизонта — база нейтральная, неон — акценты
+  blob(140, 150, 110, 'rgba(225,230,238,0.65)'); // нейтральные витрины
+  blob(400, 155, 100, 'rgba(220,228,235,0.6)');  // нейтральные витрины 2
+  blob(60, 155, 70, 'rgba(255,120,235,0.6)');    // магента-вывеска (акцент)
+  blob(235, 160, 70, 'rgba(255,225,165,0.5)');   // тёплые окна офиса (акцент)
+  blob(320, 170, 60, 'rgba(255,150,120,0.35)');  // ржаво-оранжевый прожектор
+  blob(500, 160, 60, 'rgba(95,245,245,0.45)');   // циан улицы (акцент)
+  const tex = new THREE.CanvasTexture(c);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+// Микрорельеф «шлифованной стали»: хаотичные горизонтальные штрихи
+// в карте roughness — под точечным светом броня переливается как металл
+function brushedTex(){
+  const c = document.createElement('canvas'); c.width = 128; c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = '#bcbcbc'; x.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 700; i++){
+    const y = Math.random() * 128, len = 15 + Math.random() * 90;
+    const s = 120 + (Math.random() * 70 | 0);
+    x.strokeStyle = 'rgba(' + s + ',' + s + ',' + s + ',0.35)';
+    x.lineWidth = 1;
+    const x0 = Math.random() * 128 - 30;
+    x.beginPath(); x.moveTo(x0, y); x.lineTo(x0 + len, y); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+function buildRoboModel(){
+  const g = new THREE.Group();
+  // СЕРЫЙ МЕТАЛЛ (реалистичный PBR): высокая металличность + карта окружения.
+  // Цвет — стальной серый; отражения неона ночного города дают «живой» блеск,
+  // ACES-тонмаппинг мягко гасит пересветы, roughnessMap даёт микроцарапины
+  const brush = brushedTex();
+  const mBody  = new THREE.MeshStandardMaterial({ color: 0x8f99a6, roughness: 0.55, metalness: 0.55,
+    envMap: heroEnv, envMapIntensity: 3.0, roughnessMap: brush });
+  const mDark  = new THREE.MeshStandardMaterial({ color: 0x767f8c, roughness: 0.62, metalness: 0.42,
+    envMap: heroEnv, envMapIntensity: 2.6, roughnessMap: brush, emissive: 0x30353e });
+  const mSteel = new THREE.MeshStandardMaterial({ color: 0xbcc5cf, roughness: 0.28, metalness: 0.65,
+    envMap: heroEnv, envMapIntensity: 2.8 });
+  const mVisor = new THREE.MeshStandardMaterial({ color: 0x001a1f, emissive: 0x00e5ff, emissiveIntensity: 1.8, roughness: 0.2 });
+  const upper = new THREE.Group(); upper.position.y = 0.86; g.add(upper);
+  mkBox(0.52, 0.5, 0.34, mBody, 0, 0.28, 0, upper);          // торс
+  mkBox(0.56, 0.26, 0.38, mSteel, 0, 0.42, 0, upper);        // нагрудник
+  const head = new THREE.Group(); head.position.y = 0.62; upper.add(head);
+  mkBox(0.30, 0.26, 0.30, mDark, 0, 0, 0, head);             // шлем
+  mkBox(0.05, 0.09, 0.24, mVisor, 0.16, 0.02, 0, head);      // визор (лицо +X)
+  // правая рука с Auto-9
+  const armR = new THREE.Group(); armR.position.set(0.10, 0.38, 0.22); upper.add(armR);
+  mkBox(0.16, 0.16, 0.16, mSteel, 0, 0, 0, armR);            // наплечник
+  mkBox(0.42, 0.12, 0.12, mBody, 0.21, 0, 0, armR);          // рука
+  mkBox(0.30, 0.10, 0.10, mDark, 0.50, 0.02, 0, armR);       // пистолет Auto-9
+  // левая рука
+  const armL = new THREE.Group(); armL.position.set(0.10, 0.38, -0.22); upper.add(armL);
+  mkBox(0.34, 0.11, 0.11, mBody, 0.14, -0.02, 0, armL);
+  // ноги
+  const legL = new THREE.Group(); legL.position.set(0, 0.86, 0.12); g.add(legL);
+  mkBox(0.16, 0.84, 0.20, mDark, 0, -0.44, 0, legL);
+  mkBox(0.18, 0.12, 0.24, mSteel, 0.03, -0.80, 0, legL);     // ботинок
+  const legR = new THREE.Group(); legR.position.set(0, 0.86, -0.12); g.add(legR);
+  mkBox(0.16, 0.84, 0.20, mDark, 0, -0.44, 0, legR);
+  mkBox(0.18, 0.12, 0.24, mSteel, 0.03, -0.80, 0, legR);
+  return { group: g, upper, head, armR, armL, legL, legR };
+}
+
+// ==================== МОДЕЛЬ НАЁМНИКА ====================
+function buildMercModel(){
+  const g = new THREE.Group();
+  const mJack = new THREE.MeshStandardMaterial({ color: 0x8a3438, roughness: 0.8 });
+  const mPants = new THREE.MeshStandardMaterial({ color: 0x2c2c34, roughness: 0.9 });
+  const mSkin = new THREE.MeshStandardMaterial({ color: 0xc89878, roughness: 0.9 });
+  const mCap = new THREE.MeshStandardMaterial({ color: 0x1c1c22, roughness: 0.9 });
+  const mGun = new THREE.MeshStandardMaterial({ color: 0x16181c, roughness: 0.5, metalness: 0.6 });
+  const upper = new THREE.Group(); upper.position.y = 0.78; g.add(upper);
+  mkBox(0.44, 0.44, 0.28, mJack, 0, 0.24, 0, upper);         // куртка
+  mkBox(0.24, 0.22, 0.24, mSkin, 0, 0.56, 0, upper);         // голова
+  mkBox(0.26, 0.08, 0.26, mCap, 0.02, 0.70, 0, upper);       // кепка
+  mkBox(0.10, 0.03, 0.26, mCap, 0.16, 0.65, 0, upper);       // козырёк
+  const armR = new THREE.Group(); armR.position.set(0.08, 0.36, 0.16); upper.add(armR);
+  mkBox(0.34, 0.10, 0.10, mJack, 0.14, 0, 0, armR);          // рука
+  mkBox(0.22, 0.08, 0.08, mGun, 0.34, 0.01, 0, armR);        // пистолет
+  mkBox(0.32, 0.10, 0.10, mJack, 0.05, 0.10, -0.16, upper);  // левая рука
+  const legL = new THREE.Group(); legL.position.set(0, 0.78, 0.09); g.add(legL);
+  mkBox(0.14, 0.74, 0.16, mPants, 0, -0.38, 0, legL);
+  const legR = new THREE.Group(); legR.position.set(0, 0.78, -0.09); g.add(legR);
+  mkBox(0.14, 0.74, 0.16, mPants, 0, -0.38, 0, legR);
+  return { group: g, upper, legL, legR, armR, flashMat: mJack };
+}
+
+// ==================== МОДЕЛЬ ЛЕТАЮЩЕГО ДРОНА ED-209 ====================
+function buildDroneModel(){
+  const g = new THREE.Group();
+  const mHull = new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.4, metalness: 0.8 });
+  const mDark = new THREE.MeshStandardMaterial({ color: 0x12151b, roughness: 0.5, metalness: 0.7 });
+  const mEye  = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2222, emissiveIntensity: 2.2 });
+  mkBox(0.9, 0.55, 0.6, mHull, 0, 0, 0, g);                  // корпус
+  mkBox(0.5, 0.2, 0.4, mDark, -0.1, 0.36, 0, g);             // блок сверху
+  mkBox(0.16, 0.3, 0.14, mDark, 0.05, -0.42, 0.2, g);        // поджатые ноги
+  mkBox(0.16, 0.3, 0.14, mDark, 0.05, -0.42, -0.2, g);
+  mkBox(0.34, 0.1, 0.1, mDark, 0.2, -0.18, 0.32, g);         // пушки
+  mkBox(0.34, 0.1, 0.1, mDark, 0.2, -0.18, -0.32, g);
+  const eyeL = mkMesh(new THREE.SphereGeometry(0.09, 8, 8), mEye, 0.42, 0.05, 0.16, g);
+  const eyeR = mkMesh(new THREE.SphereGeometry(0.09, 8, 8), mEye, 0.42, 0.05, -0.16, g);
+  // подсветка-антигравитация снизу
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x00e5e5, transparent: true,
+    opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false }));
+  glow.scale.setScalar(0.7); glow.position.y = -0.65;
+  g.add(glow);
+  return { group: g, eyeMat: mEye };
+}
+
+// ==================== МОДЕЛЬ МИНИ-БОССА ED-209 (шагающий) ====================
+function buildBossModel(){
+  const g = new THREE.Group();
+  const mHull = new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.35, metalness: 0.85 });
+  const mDark = new THREE.MeshStandardMaterial({ color: 0x10131a, roughness: 0.5, metalness: 0.7 });
+  const mEye  = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2222, emissiveIntensity: 2.6 });
+  const legL = mkBox(0.4, 1.1, 0.45, mDark, 0, 0.55, 0.42, g); legL.rotation.z = 0.14;
+  const legR = mkBox(0.4, 1.1, 0.45, mDark, 0, 0.55, -0.42, g); legR.rotation.z = -0.14;
+  mkBox(0.9, 0.25, 0.5, mDark, 0.15, 0.08, 0.42, g);         // стопы
+  mkBox(0.9, 0.25, 0.5, mDark, 0.15, 0.08, -0.42, g);
+  mkBox(1.8, 1.1, 1.1, mHull, 0, 1.6, 0, g);                 // корпус
+  mkBox(1.2, 0.5, 0.8, mDark, -0.2, 2.2, 0, g);              // верхний блок
+  const head = mkBox(0.9, 0.55, 0.9, mHull, 0.3, 2.75, 0, g);// голова
+  mkMesh(new THREE.SphereGeometry(0.14, 8, 8), mEye, 0.78, 2.75, 0.2, g);   // глаза-сенсоры
+  mkMesh(new THREE.SphereGeometry(0.14, 8, 8), mEye, 0.78, 2.75, -0.2, g);
+  const gunL = mkMesh(new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10), mDark, 0.45, 1.6, 0.52, g);
+  gunL.rotation.z = Math.PI / 2;                             // пушки вперёд
+  const gunR = mkMesh(new THREE.CylinderGeometry(0.13, 0.13, 0.85, 10), mDark, 0.45, 1.6, -0.52, g);
+  gunR.rotation.z = Math.PI / 2;
+  return { group: g, legL, legR, head, eyeMat: mEye };
+}
+
+// ==================== МОДЕЛЬ ЗАЛОЖНИКА ====================
+function buildHostageModel(){
+  const g = new THREE.Group();
+  const mCloth = new THREE.MeshStandardMaterial({ color: 0x9a744c, roughness: 0.9 });
+  const mSkin = new THREE.MeshStandardMaterial({ color: 0xd0a080, roughness: 0.9 });
+  const mRope = new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.8 });
+  mkBox(0.30, 0.42, 0.22, mCloth, 0, 0.36, 0, g);            // туловище (сидит)
+  mkBox(0.28, 0.16, 0.20, mCloth, 0, 0.08, 0.05, g);         // поджатые ноги
+  const head = mkMesh(new THREE.SphereGeometry(0.13, 8, 8), mSkin, 0, 0.70, 0, g);
+  mkBox(0.34, 0.05, 0.25, mRope, 0, 0.46, 0, g);             // верёвка
+  mkBox(0.34, 0.05, 0.25, mRope, 0, 0.28, 0, g);
+  const help = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex('HELP!', '#e5e514', 48, 14, 10),
+    transparent: true, depthWrite: false }));
+  help.scale.set(1.4, 0.42, 1);
+  help.position.y = 1.2;
+  g.add(help);
+  return { group: g, head, help };
+}
+// ==================== КЛАСС ИГРОКА (Robocop) ====================
+class Player {
+  constructor(){
+    this.pos = new THREE.Vector3(0.5, 0.05, 0);   // позиция НОГ
+    this.vel = new THREE.Vector3();
+    this.facing = 1;                              // направление взгляда (±X)
+    this.w = 0.7;                                 // ширина AABB
+    this.hStand = 1.7; this.hCrouch = 1.1; this.h = this.hStand;
+    this.grounded = false;
+    this.crouch = false; this.aimUp = false;
+    this.hp = 100; this.maxHp = 100;
+    this.mag = 20; this.magSize = 20; this.reserve = 60;
+    this.fireT = 0; this.reloadT = 0;
+    this.invuln = 0; this.coyote = 0; this.jumpBuf = 0; this.ladderCD = 0;
+    this.climbing = null; this.groundPlat = null;
+    this.dead = false; this.deadT = 0;
+    this.walkT = 0; this.stepT = 0; this.fallV = 0;
+    this.parts = buildRoboModel();
+    this.model = this.parts.group;
+    scene.add(this.model);
+  }
+  heal(n){ this.hp = Math.min(this.maxHp, this.hp + n); }
+  tryReload(){
+    if (!this.dead && this.reloadT <= 0 && this.mag < this.magSize && this.reserve > 0){
+      this.reloadT = RELOAD_TIME;
+      sfx.reload();
+    }
+  }
+  reset(x, y, full = false){
+    this.pos.set(x, y, 0);
+    this.vel.set(0, 0, 0);
+    this.hp = 100; this.dead = false; this.deadT = 0;
+    this.invuln = full ? 0 : 1.5;
+    this.mag = this.magSize;
+    if (full) this.reserve = 60;
+    this.reloadT = 0; this.climbing = null; this.groundPlat = null;
+    this.model.rotation.set(0, 0, 0);
+    this.model.visible = true;
+    this.facing = 1; this.walkT = 0; this.h = this.hStand;
+  }
+  fitsAt(x, y){
+    // свободно ли место для тела в точке (проверка головы при авто-шаге)
+    const hw = this.w / 2 - 0.02, top = y + this.h;
+    for (const s of colliders){
+      const b = s.box;
+      if (b.max.y <= y + 0.02 || b.min.y >= top) continue;
+      if (x + hw > b.min.x && x - hw < b.max.x) return false;
+    }
+    return true;
+  }
+  collideX(){
+    const hw = this.w / 2;
+    for (let iter = 0; iter < 3; iter++){
+      let hit = false;
+      const feet = this.pos.y, top = this.pos.y + this.h;
+      for (const s of colliders){
+        const b = s.box;
+        if (b.max.y <= feet + 0.001 || b.min.y >= top - 0.001) continue;
+        if (this.pos.x + hw > b.min.x && this.pos.x - hw < b.max.x){
+          hit = true;
+          // авто-шаг на невысокие ступени (лестницы из ящиков/плит)
+          const rise = b.max.y - feet;
+          if (this.grounded && rise > 0 && rise <= 0.56 && this.fitsAt(this.pos.x, b.max.y)){
+            this.pos.y = b.max.y;
+            this.groundPlat = null;
+            break;
+          }
+          if (this.vel.x > 0) this.pos.x = b.min.x - hw - 0.001;
+          else if (this.vel.x < 0) this.pos.x = b.max.x + hw + 0.001;
+          else {
+            const dl = (this.pos.x - hw) - b.max.x, dr = b.min.x - (this.pos.x + hw);
+            this.pos.x += Math.abs(dl) < Math.abs(dr) ? dl : dr;
+          }
+          this.vel.x = 0;
+        }
+      }
+      if (!hit) break;
+    }
+  }
+  collideY(prevFeet){
+    this.grounded = false;
+    const hw = this.w / 2;
+    for (let iter = 0; iter < 3; iter++){
+      let s = null;
+      for (const c of colliders){
+        const b = c.box;
+        if (this.pos.x + hw <= b.min.x || this.pos.x - hw >= b.max.x) continue;
+        if (this.pos.y + this.h <= b.min.y + 0.001 || this.pos.y >= b.max.y - 0.001) continue;
+        s = c; break;
+      }
+      if (!s) break;
+      const b = s.box;
+      if (this.vel.y <= 0 && prevFeet >= b.max.y - 0.25){
+        // приземление
+        this.pos.y = b.max.y;
+        if (!this.grounded && this.fallV < -13) sfx.land();
+        this.vel.y = 0;
+        this.grounded = true;
+        this.groundPlat = s;
+      } else if (this.vel.y > 0 && prevFeet + this.h <= b.min.y + 0.25){
+        // удар головой о потолок
+        this.pos.y = b.min.y - this.h - 0.001;
+        this.vel.y = 0;
+      } else {
+        // редкий случай: выталкивание по X
+        const dl = (this.pos.x + hw) - b.min.x, dr = b.max.x - (this.pos.x - hw);
+        if (dl < dr) this.pos.x = b.min.x - hw - 0.001; else this.pos.x = b.max.x + hw + 0.001;
+        this.vel.x = 0;
+      }
+    }
+  }
+  shoot(){
+    this.mag--;
+    let dir, mx, my;
+    if (this.aimUp){                       // огонь по диагонали вверх
+      dir = _v1.set(0.7071 * this.facing, 0.7071, 0);
+      mx = this.facing * 0.38; my = this.crouch ? 0.72 : 1.34;
+    } else if (!this.grounded && keys.down){ // огонь вниз в прыжке
+      dir = _v1.set(0.7071 * this.facing, -0.7071, 0);
+      mx = this.facing * 0.42; my = 0.72;
+    } else {                                // горизонтальный выстрел
+      dir = _v1.set(this.facing, 0, 0);
+      mx = this.facing * 0.64; my = this.crouch ? 0.56 : 1.04;
+    }
+    const origin = _v2.set(this.pos.x + mx, this.pos.y + my, 0.12);
+    const res = hitscan(origin, dir, 36);
+    _v3.copy(origin).addScaledVector(dir, res.dist);
+    tracers.spawn(origin, _v3, 0x9affff);
+    flashLight.position.copy(origin);
+    flashLight.intensity = 2.2;
+    sfx.shoot();
+    if (res.target) res.target.hit(1, res.point);
+    else if (res.point) sparks.burst(res.point, 0x9fb2bc, 4, 3);
+  }
+  damage(n){
+    if (this.invuln > 0 || this.dead || game.state !== 'playing') return;
+    this.hp = Math.max(0, this.hp - n);
+    flashScreen();
+    sfx.hurt();
+    game.shakeT = Math.max(game.shakeT, 0.22);
+    sparks.burst(playerCenter(_v3), 0xff5555, 4, 2.5);
+    if (this.hp <= 0) this.die();
+  }
+  die(){
+    if (this.dead) return;
+    this.dead = true;
+    this.deadT = 1.4;
+    this.vel.set(0, 0, 0);
+    sfx.die();
+    flashScreen();
+    game.shakeT = 0.5;
+  }
+  afterDeath(){
+    game.lives--;
+    if (game.lives <= 0){
+      game.lives = 0;
+      saveHi();
+      game.state = 'gameover';
+      screenGameOver();
+    } else {
+      this.respawn();
+      msg('ЖИЗНЬ ПОТЕРЯНА · ОСТАЛОСЬ ' + game.lives, '#e51414', 2);
+    }
+  }
+  respawn(){
+    this.pos.set(game.checkpoint.x, game.checkpoint.y + 0.05, 0);
+    this.vel.set(0, 0, 0);
+    this.hp = 100; this.dead = false; this.deadT = 0;
+    this.invuln = 1.8; this.climbing = null; this.groundPlat = null;
+    this.model.rotation.set(0, 0, 0);
+    this.model.visible = true;
+    bullets.clearHostile();
+  }
+  animateModel(dt){
+    const M = this.parts;
+    this.model.position.set(this.pos.x, this.pos.y, 0);
+    this.model.rotation.y = this.facing > 0 ? -0.24 : Math.PI + 0.24;  // 3/4 к камере
+    if (this.climbing){
+      const ph = game.time * 6;
+      M.armL.rotation.z = Math.sin(ph) * 0.5;
+      M.armR.rotation.z = 0.6 + Math.sin(ph) * 0.3;
+      M.legL.rotation.z = 0.5; M.legR.rotation.z = -0.5;
+      M.upper.position.y = 0.86;
+      return;
+    }
+    const sp = Math.abs(this.vel.x);
+    this.walkT += dt * (2 + sp * 1.4);
+    const sw = Math.sin(this.walkT * 5.2) * clamp(sp / P_SPEED, 0, 1) * 0.55;
+    if (!this.grounded){
+      M.legL.rotation.z = 0.5; M.legR.rotation.z = -0.35;
+      M.armL.rotation.z = -0.4;
+      M.armR.rotation.z = this.aimUp ? 0.785 : (keys.down ? -0.6 : 0.1);
+      M.upper.position.y = 0.86;
+      M.upper.rotation.z = 0;
+    } else if (this.crouch){
+      M.legL.rotation.z = 1.15; M.legR.rotation.z = -1.15;
+      M.armL.rotation.z = 0.3;
+      M.armR.rotation.z = this.aimUp ? 1.1 : 0.15;
+      M.upper.position.y = 0.50;
+      M.upper.rotation.z = 0.10 * this.facing;
+    } else {
+      // покачивание конечностей через sin
+      M.legL.rotation.z = sw; M.legR.rotation.z = -sw;
+      M.armL.rotation.z = -sw * 0.8;
+      M.armR.rotation.z = this.aimUp ? 0.785 : 0.1;
+      M.upper.position.y = 0.86 + Math.abs(Math.sin(this.walkT * 5.2)) * 0.035;
+      M.upper.rotation.z = 0;
+    }
+    M.head.rotation.z = Math.sin(this.walkT * 2.6) * 0.05;
+  }
+  update(dt){
+    // мигание при неуязвимости после респауна
+    this.invuln -= dt;
+    this.model.visible = this.dead ? true : (this.invuln > 0 ? (Math.floor(game.time * 14) % 2 === 0) : true);
+    if (this.dead){
+      // анимация гибели: падение навзничь
+      this.deadT -= dt;
+      const targetRot = -this.facing * 1.5;
+      this.model.rotation.z += (targetRot - this.model.rotation.z) * Math.min(1, dt * 5);
+      if (this.deadT <= 0) this.afterDeath();
+      return;
+    }
+    const left = keys.left, right = keys.right;
+    const want = (right ? 1 : 0) - (left ? 1 : 0);
+    if (want !== 0) this.facing = want;
+    this.crouch = keys.down;
+    this.h = this.crouch ? this.hCrouch : this.hStand;
+    this.aimUp = keys.up && !this.climbing;
+    // таймеры
+    this.jumpBuf -= dt; this.coyote -= dt; this.ladderCD -= dt;
+    if (this.grounded) this.coyote = 0.12;
+    // --- лестница: захват и лазание ---
+    const lad = this.ladderCD <= 0 ? findLadder(this.pos) : null;
+    if (lad && !this.climbing && (keys.up || this.jumpBuf > 0)){
+      this.climbing = lad;
+      this.vel.set(0, 0, 0);
+      this.jumpBuf = 0;
+    }
+    if (this.climbing){
+      const L = this.climbing;
+      this.vel.set(0, 0, 0);
+      this.pos.y += ((keys.up ? 1 : 0) - (keys.down ? 1 : 0)) * 3.4 * dt;
+      if (want !== 0){                          // сойти с лестницы в сторону
+        this.climbing = null;
+        this.ladderCD = 0.25;
+      } else if (this.pos.y >= L.y1 - 0.05){    // достигнут верх
+        this.climbing = null;
+        this.pos.y = L.y1;
+        this.ladderCD = 0.3;
+      } else if (this.pos.y <= L.y0){           // достигнут низ
+        this.climbing = null;
+        this.ladderCD = 0.25;
+      }
+    }
+    if (!this.climbing){
+      // прыжок (с coyote time и буфером нажатия)
+      if (this.jumpBuf > 0 && this.coyote > 0){
+        this.vel.y = P_JUMP;
+        this.grounded = false;
+        this.coyote = 0; this.jumpBuf = 0;
+        sfx.jump();
+      }
+      // укороченный прыжок при отпускании клавиши
+      if (!keys.up && this.vel.y > 5.5) this.vel.y = 5.5;
+      // гравитация
+      this.vel.y -= GRAV * dt;
+      if (this.vel.y < -MAXFALL) this.vel.y = -MAXFALL;
+      // разгон по горизонтали
+      const speed = this.crouch ? P_SPEED * 0.45 : P_SPEED;
+      const target = want * speed;
+      const acc = (this.grounded ? P_ACC : P_ACC * 0.55) * dt;
+      this.vel.x += clamp(target - this.vel.x, -acc, acc);
+    }
+    // перенос движущейся платформой
+    if (this.grounded && this.groundPlat && this.groundPlat.isMover){
+      this.pos.x += this.groundPlat.dx;
+      if (this.groundPlat.vertical) this.pos.y += this.groundPlat.dy;
+    }
+    // интеграция + коллизии по осям
+    this.pos.x += this.vel.x * dt;
+    this.collideX();
+    this.fallV = this.vel.y;
+    const prevFeet = this.pos.y;
+    this.pos.y += this.vel.y * dt;
+    this.collideY(prevFeet);
+    // шаги-клацанья металла
+    if (this.grounded && Math.abs(this.vel.x) > 1){
+      this.stepT -= dt;
+      if (this.stepT <= 0){ this.stepT = 0.30; sfx.step(); }
+    }
+    // --- перезарядка ---
+    if (this.reloadT > 0){
+      this.reloadT -= dt;
+      if (this.reloadT <= 0){
+        const need = this.magSize - this.mag, take = Math.min(need, this.reserve);
+        this.mag += take; this.reserve -= take;
+      }
+    }
+    // --- стрельба ---
+    this.fireT -= dt;
+    if (keys.shoot && this.fireT <= 0){
+      if (this.mag <= 0){ this.tryReload(); this.fireT = 0.3; }
+      else { this.shoot(); this.fireT = FIRE_RATE; }
+    }
+    this.animateModel(dt);
+  }
+}
+function createPlayer(){ player = new Player(); }
+function updatePlayer(dt){ if (player && game.state === 'playing') player.update(dt); }
+
+// ==================== КЛАСС НАЁМНИКА ====================
+class Enemy {
+  constructor(x, y, x0, x1, type = 'merc'){
+    this.type = type;
+    this.pos = new THREE.Vector3(x, y, 0);
+    this.x0 = x0; this.x1 = x1;
+    this.dir = Math.random() < 0.5 ? -1 : 1;
+    this.facing = this.dir;
+    this.speed = 1.7;
+    this.hp = type === 'heavy' ? 6 : 3;
+    this.h = 1.5; this.w = 0.66;
+    this.state = 'patrol';        // patrol | alert | shoot
+    this.stateT = 0; this.burst = 0; this.fireT = 0;
+    this.dead = false; this.gone = false; this.deadT = 0;
+    this.walkT = 0; this.flashT = 0;
+    this.m = buildMercModel();
+    scene.add(this.m.group);
+    this.hitBox = new THREE.Box3();
+    this.alert = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: letterTex('!', '#ff2222', 14, 16, 12), transparent: true, depthWrite: false }));
+    this.alert.scale.set(0.4, 0.5, 1);
+    this.alert.visible = false;
+    scene.add(this.alert);
+  }
+  eye(out){ return out.set(this.pos.x, this.pos.y + 1.15, 0.1); }
+  update(dt){
+    if (this.gone) return;
+    if (this.flashT > 0){
+      this.flashT -= dt;
+      if (this.flashT <= 0) this.m.flashMat.emissive.setHex(0x000000);
+    }
+    if (this.dead){
+      // падение навзничь и растворение
+      this.deadT += dt;
+      this.m.group.rotation.z = Math.min(1.5, this.deadT * 3) * -this.facing;
+      if (this.deadT > 0.9){
+        this.m.group.position.y -= dt * 1.4;
+        if (this.deadT > 1.6) this.destroy();
+      }
+      return;
+    }
+    // восприятие: дистанция + высота + прямая видимость
+    this.eye(_v2); playerCenter(_v3);
+    const see = !player.dead && Math.abs(player.pos.x - this.pos.x) < 12 &&
+      player.pos.y > this.pos.y - 4.5 && player.pos.y < this.pos.y + 5.5 && losClear(_v2, _v3);
+    if (this.state === 'patrol'){
+      this.pos.x += this.dir * this.speed * dt;
+      if (this.pos.x < this.x0){ this.pos.x = this.x0; this.dir = 1; }
+      if (this.pos.x > this.x1){ this.pos.x = this.x1; this.dir = -1; }
+      this.facing = this.dir;
+      this.walkT += dt * 6;
+      if (see){
+        this.state = 'alert'; this.stateT = 0.4;
+        this.alert.visible = true;
+        sfx.beep(1300, 1300, 0.06, 0.07);
+      }
+    } else if (this.state === 'alert'){
+      this.stateT -= dt;
+      if (this.stateT <= 0){ this.state = 'shoot'; this.burst = 0; this.fireT = 0.12; this.alert.visible = false; }
+    } else { // shoot
+      this.facing = player.pos.x > this.pos.x ? 1 : -1;
+      this.fireT -= dt;
+      if (this.burst <= 0){
+        if (this.fireT <= 0){
+          if (see){ this.burst = 3; this.fireT = 0.12; }
+          else this.state = 'patrol';
+        }
+      } else if (this.fireT <= 0){
+        this.eye(_v2); _v2.x += this.facing * 0.4;
+        playerCenter(_v3);
+        fireBulletAt(_v2, _v3, 13, 0.05, this.type === 'heavy' ? 12 : 10, 0xffe28a);
+        sfx.enemyShoot();
+        this.burst--;
+        this.fireT = 0.16;
+      }
+    }
+    // хитбокс + модель
+    this.hitBox.min.set(this.pos.x - this.w / 2, this.pos.y, -0.5);
+    this.hitBox.max.set(this.pos.x + this.w / 2, this.pos.y + this.h, 0.5);
+    this.m.group.position.copy(this.pos);
+    this.m.group.rotation.y = this.facing > 0 ? -0.24 : Math.PI + 0.24;
+    const sw = Math.sin(this.walkT) * 0.5 * (this.state === 'patrol' ? 1 : 0);
+    this.m.legL.rotation.z = sw; this.m.legR.rotation.z = -sw;
+    this.m.armR.rotation.z = this.state === 'shoot' ? 0.12 : -sw * 0.6;
+    this.m.upper.position.y = 0.78 + Math.abs(sw) * 0.05;
+    this.alert.position.set(this.pos.x, this.pos.y + 1.9, 0);
+  }
+  hit(dmg, point){
+    if (this.dead || this.gone) return;
+    this.hp -= dmg;
+    this.flashT = 0.09;
+    this.m.flashMat.emissive.setHex(0xffffff);
+    sparks.burst(point, 0xffaa88, 4, 2.5);
+    if (this.hp <= 0){
+      this.dead = true; this.deadT = 0;
+      const pts = this.type === 'heavy' ? 400 : 200;
+      addScore(pts);
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 1.7, 0), '+' + pts, '#00e5e5');
+      sfx.beep(300, 55, 0.3, 0.16);
+      if (Math.random() < 0.35) pickups.push(new Pickup(this.pos.x, this.pos.y + 0.5, 'ammo'));
+    }
+  }
+  destroy(){
+    if (this.gone) return;
+    this.gone = true;
+    scene.remove(this.m.group);
+    scene.remove(this.alert);
+  }
+}
+
+// ==================== КЛАСС ЛЕТАЮЩЕГО ДРОНА ED-209 ====================
+class Drone {
+  constructor(x0, x1, baseY){
+    this.x0 = x0; this.x1 = x1; this.baseY = baseY; this.amp = 1.15;
+    this.t = Math.random() * 10;
+    this.pos = new THREE.Vector3((x0 + x1) / 2, baseY, 0);
+    this.dir = 1; this.speed = 2.3;
+    this.hp = 4; this.w = 0.95; this.h = 0.75;
+    this.dead = false; this.gone = false;
+    this.fireT = 1 + Math.random();
+    this.fallV = 0; this.flashT = 0; this.smokeT = 0;
+    this.m = buildDroneModel();
+    scene.add(this.m.group);
+    this.hitBox = new THREE.Box3();
+  }
+  eye(out){ return out.set(this.pos.x, this.pos.y - 0.3, 0); }
+  update(dt){
+    if (this.gone) return;
+    if (this.flashT > 0){
+      this.flashT -= dt;
+      if (this.flashT <= 0) this.m.eyeMat.emissiveIntensity = 2.2;
+    }
+    if (this.dead){
+      // падение с вращением и искрами
+      this.fallV += GRAV * 0.55 * dt;
+      this.pos.y -= this.fallV * dt;
+      this.m.group.position.copy(this.pos);
+      this.m.group.rotation.z += dt * 4;
+      this.smokeT -= dt;
+      if (this.smokeT <= 0){
+        this.smokeT = 0.09;
+        sparks.burst(this.pos, 0x00e5e5, 1, 1.2, 0.1);
+      }
+      if (this.pos.y < -8) this.destroy();
+      return;
+    }
+    this.t += dt;
+    // патруль: пинг-понг по X + полёт по синусоиде
+    this.pos.x += this.dir * this.speed * dt;
+    if (this.pos.x > this.x1){ this.pos.x = this.x1; this.dir = -1; }
+    if (this.pos.x < this.x0){ this.pos.x = this.x0; this.dir = 1; }
+    this.pos.y = this.baseY + Math.sin(this.t * 1.8) * this.amp;
+    // стрельба вниз при обнаружении игрока
+    this.fireT -= dt;
+    if (!player.dead && this.fireT <= 0 &&
+        Math.abs(player.pos.x - this.pos.x) < 9.5 && player.pos.y < this.pos.y - 1){
+      this.eye(_v2); playerCenter(_v3);
+      fireBulletAt(_v2, _v3, 13, 0.07, 12, 0xff88aa);
+      sfx.enemyShoot();
+      this.fireT = 1.4 + Math.random() * 0.6;
+    }
+    // пульс сенсора + модель
+    this.m.eyeMat.emissiveIntensity = 1.8 + Math.sin(this.t * 6) * 0.8;
+    this.m.group.position.copy(this.pos);
+    this.m.group.rotation.y = player.pos.x < this.pos.x ? 0.1 : -0.1;
+    this.m.group.rotation.z = Math.sin(this.t * 1.8) * 0.12;
+    this.hitBox.min.set(this.pos.x - this.w / 2, this.pos.y - this.h / 2, -0.55);
+    this.hitBox.max.set(this.pos.x + this.w / 2, this.pos.y + this.h / 2, 0.55);
+  }
+  hit(dmg, point){
+    if (this.dead || this.gone) return;
+    this.hp -= dmg;
+    this.flashT = 0.1;
+    this.m.eyeMat.emissiveIntensity = 4;
+    sparks.burst(point, 0x00e5e5, 4, 2.5);
+    if (this.hp <= 0){
+      this.dead = true; this.fallV = 0;
+      addScore(300);
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 0.7, 0), '+300', '#00e5e5');
+      sparks.burst(this.pos, 0xffe28a, 10, 4, 0.2);
+      sfx.explode();
+      game.shakeT = Math.max(game.shakeT, 0.25);
+    }
+  }
+  destroy(){
+    if (this.gone) return;
+    this.gone = true;
+    scene.remove(this.m.group);
+  }
+}
+
+// ==================== КЛАСС МИНИ-БОССА ED-209 ====================
+class Boss {
+  constructor(x){
+    this.pos = new THREE.Vector3(x, 0, 0);
+    this.hp = 30; this.maxHp = 30;
+    this.w = 2.3; this.h = 3.1;
+    this.active = false; this.dead = false; this.gone = false;
+    this.burst = 0; this.fireT = 1.5; this.walkT = 0; this.flashT = 0;
+    this.deathT = 0; this.smokeT = 0; this.muzzleSide = 1;
+    this.facing = -1;
+    this.m = buildBossModel();
+    scene.add(this.m.group);
+    this.hitBox = new THREE.Box3();
+  }
+  update(dt){
+    if (this.gone) return;
+    if (this.flashT > 0){
+      this.flashT -= dt;
+      if (this.flashT <= 0) this.m.eyeMat.emissiveIntensity = 2.6;
+    }
+    if (this.dead){
+      // падение набок + серия взрывов
+      this.deathT += dt;
+      this.m.group.rotation.z = Math.min(1.45, this.deathT * 1.2);
+      this.smokeT -= dt;
+      if (this.smokeT <= 0 && this.deathT < 1.8){
+        this.smokeT = 0.16;
+        _v1.set(this.pos.x + (Math.random() - 0.5) * 2, 0.8 + Math.random() * 2, 0);
+        sparks.burst(_v1, 0xffe28a, 5, 3, 0.22);
+        sfx.beep(150, 40, 0.3, 0.13);
+      }
+      return;   // остов остаётся лежать на арене
+    }
+    // хитбокс всегда актуален (можно стрелять издалека)
+    this.hitBox.min.set(this.pos.x - this.w / 2, 0.05, -1.0);
+    this.hitBox.max.set(this.pos.x + this.w / 2, this.h, 1.0);
+    this.m.group.position.copy(this.pos);
+    if (!this.active){
+      // ожидание: сканирующий сенсор
+      this.m.eyeMat.emissiveIntensity = 1.5 + Math.sin(game.time * 3) * 0.7;
+      return;
+    }
+    // движение к игроку по арене
+    const dxp = player.pos.x - this.pos.x;
+    if (!player.dead && Math.abs(dxp) > 3.2){
+      const spd = this.hp < 15 ? 2.0 : 1.15;
+      this.pos.x = clamp(this.pos.x + Math.sign(dxp) * spd * dt, 232, 249.5);
+      this.walkT += dt * (this.hp < 15 ? 7 : 4.5);
+    }
+    this.facing = dxp > 0 ? 1 : -1;
+    // очереди из 4 выстрелов
+    this.fireT -= dt;
+    if (!player.dead && this.fireT <= 0){
+      if (this.burst <= 0) this.burst = 4;
+      this.muzzleSide *= -1;
+      _v2.set(this.pos.x + this.facing * 0.95, 1.7, 0.52 * this.muzzleSide);
+      playerCenter(_v3);
+      fireBulletAt(_v2, _v3, 15, 0.09, 14, 0xff5555);
+      sfx.enemyShoot();
+      this.burst--;
+      this.fireT = this.burst > 0 ? 0.17 : (this.hp < 15 ? 1.4 : 2.1);
+    }
+    // топот и анимация
+    const stomp = Math.sin(this.walkT);
+    this.m.legL.rotation.z = 0.14 + stomp * 0.12;
+    this.m.legR.rotation.z = -0.14 - stomp * 0.12;
+    this.m.group.position.set(this.pos.x, Math.abs(stomp) * 0.06, 0);
+    this.m.group.rotation.y = this.facing > 0 ? 0 : Math.PI;
+    this.m.eyeMat.emissiveIntensity = 2.0 + Math.sin(game.time * 8) * 0.9;
+  }
+  hit(dmg, point){
+    if (this.dead || this.gone || !this.active) return;
+    this.hp -= dmg;
+    this.flashT = 0.08;
+    this.m.eyeMat.emissiveIntensity = 5;
+    sparks.burst(point, 0xff8866, 3, 2.5);
+    if (this.hp <= 0){
+      this.dead = true; this.deathT = 0;
+      addScore(2000);
+      popups.spawn(_v1.set(this.pos.x, 3.6, 0), '+2000', '#e5e514');
+      sfx.explode();
+      sfx.beep(80, 25, 1.0, 0.28, 'square', 0.15);
+      game.shakeT = 0.8;
+      openExit();
+      msg('ED-209 УНИЧТОЖЕН! НАЙДИТЕ ВЫХОД', '#14e514', 2.6);
+    }
+  }
+  destroy(){
+    if (this.gone) return;
+    this.gone = true;
+    scene.remove(this.m.group);
+  }
+}
+
+// ==================== КЛАСС ЗАЛОЖНИКА ====================
+class Hostage {
+  constructor(x, y){
+    this.pos = new THREE.Vector3(x, y, 0);
+    this.freed = false; this.gone = false; this.fadeT = 0;
+    this.t = Math.random() * 10;
+    this.m = buildHostageModel();
+    scene.add(this.m.group);
+  }
+  update(dt){
+    if (this.gone) return;
+    this.t += dt;
+    if (this.freed){
+      // встаёт, радуется и исчезает
+      this.fadeT += dt;
+      this.m.group.position.set(this.pos.x, this.pos.y + Math.min(1.0, this.fadeT * 2.2), 0);
+      this.m.head.rotation.z = Math.sin(this.fadeT * 20) * 0.3;
+      this.m.group.scale.setScalar(Math.max(0.01, 1 - this.fadeT * 0.8));
+      if (this.fadeT > 1.2) this.destroy();
+      return;
+    }
+    this.m.group.position.copy(this.pos);   // (позиция модели = позиция заложника)
+    this.m.head.rotation.z = Math.sin(this.t * 2.2) * 0.15;
+    this.m.help.material.opacity = Math.sin(this.t * 5) > -0.3 ? 1 : 0.15;
+    this.m.help.position.y = 1.2 + Math.sin(this.t * 3) * 0.08;
+    // касание игрока = освобождение, бонус N
+    if (!player.dead && Math.abs(player.pos.x - this.pos.x) < 0.95 &&
+        player.pos.y > this.pos.y - 1.7 && player.pos.y < this.pos.y + 1.7){
+      this.freed = true;
+      addScore(500);
+      sfx.bonus();
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 1.8, 0), 'N +500', '#00e5e5');
+      msg('ЗАЛОЖНИК СПАСЁН! БОНУС N', '#00e5e5', 2);
+      sparks.burst(this.pos, 0x00e5e5, 8, 3);
+    }
+  }
+  destroy(){
+    if (this.gone) return;
+    this.gone = true;
+    scene.remove(this.m.group);
+  }
+}
+
+// ==================== КЛАСС БОНУСА (аптечка / патроны / N) ====================
+class Pickup {
+  constructor(x, y, type){
+    this.type = type;              // 'med' | 'ammo' | 'N'
+    this.pos = new THREE.Vector3(x, y, 0);
+    this.t = Math.random() * 10;
+    this.gone = false;
+    const g = new THREE.Group();
+    if (type === 'med'){
+      const mW = new THREE.MeshStandardMaterial({ color: 0xd9dde3, roughness: 0.5 });
+      const mR = new THREE.MeshStandardMaterial({ color: 0xe51414, emissive: 0xe51414, emissiveIntensity: 0.7 });
+      mkBox(0.42, 0.30, 0.30, mW, 0, 0, 0, g);
+      mkBox(0.26, 0.08, 0.32, mR, 0, 0.02, 0, g);
+      mkBox(0.08, 0.26, 0.32, mR, 0, 0.02, 0, g);
+    } else if (type === 'ammo'){
+      const mA = new THREE.MeshStandardMaterial({ color: 0x2a3a2a, roughness: 0.6, metalness: 0.4 });
+      const mY = new THREE.MeshStandardMaterial({ color: 0xe5c814, emissive: 0xe5c814, emissiveIntensity: 0.8 });
+      mkBox(0.40, 0.26, 0.26, mA, 0, 0, 0, g);
+      mkBox(0.42, 0.07, 0.28, mY, 0, 0.07, 0, g);
+    } else {
+      const mat = new THREE.MeshBasicMaterial({ map: letterTex('N', '#00e5e5', 16, 16, 12),
+        transparent: true, side: THREE.DoubleSide });
+      g.add(new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), mat));
+      const gl = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x00e5e5, transparent: true,
+        opacity: 0.25, blending: THREE.AdditiveBlending, depthWrite: false }));
+      gl.scale.setScalar(0.8);
+      g.add(gl);
+    }
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.position.copy(this.pos);
+    scene.add(g);
+    this.mesh = g;
+  }
+  update(dt){
+    if (this.gone) return;
+    this.t += dt;
+    this.mesh.position.set(this.pos.x, this.pos.y + 0.12 + Math.sin(this.t * 2.4) * 0.09, 0);
+    this.mesh.rotation.y += dt * 1.6;
+    // сбор при пересечении с игроком
+    if (!player.dead && Math.abs(player.pos.x - this.pos.x) < 0.8 &&
+        player.pos.y < this.pos.y + 0.6 && player.pos.y + player.h > this.pos.y - 0.5){
+      this.collect();
+    }
+  }
+  collect(){
+    this.gone = true;
+    scene.remove(this.mesh);
+    if (this.type === 'med'){
+      player.heal(35);
+      addScore(100);
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 0.8, 0), '+35 HP', '#14e514');
+    } else if (this.type === 'ammo'){
+      player.reserve += 25;
+      addScore(100);
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 0.8, 0), '+25 AMMO', '#e5e514');
+    } else {
+      addScore(250);
+      popups.spawn(_v1.set(this.pos.x, this.pos.y + 0.8, 0), 'N +250', '#00e5e5');
+    }
+    sfx.pickup();
+  }
+  destroy(){
+    if (!this.gone) scene.remove(this.mesh);
+    this.gone = true;
+  }
+}
+
+// ==================== ОБЁРТКИ ОБНОВЛЕНИЯ ====================
+function updateEnemies(dt){
+  for (const e of enemies) e.update(dt);
+  if (enemies.some(e => e.gone)) enemies = enemies.filter(e => !e.gone);
+}
+function updateDrones(dt){
+  for (const d of drones) d.update(dt);
+  if (drones.some(d => d.gone)) drones = drones.filter(d => !d.gone);
+}
+function updateHostages(dt){
+  for (const h of hostages) h.update(dt);
+  if (hostages.some(h => h.gone)) hostages = hostages.filter(h => !h.gone);
+}
+function updatePickups(dt){
+  for (const p of pickups) p.update(dt);
+  if (pickups.some(p => p.gone)) pickups = pickups.filter(p => !p.gone);
+}
+// ==================== ОБЪЕДИНЁННЫЙ СПИСОК КОЛЛАЙДЕРОВ (solid + movers) ====================
+let colliders = [];
+
+// ==================== HUD / DOM ====================
+const hudEl = document.getElementById('hud');
+const hintEl = document.getElementById('hint');
+const hpFill = document.getElementById('hpfill');
+const hpNum = document.getElementById('hpnum');
+const amFill = document.getElementById('amfill');
+const amNum = document.getElementById('amnum');
+const scoreEl = document.getElementById('score');
+const livesEl = document.getElementById('lives');
+const fxChip = document.getElementById('fxchip');
+const msgEl = document.getElementById('msg');
+const flashEl = document.getElementById('flash');
+const overlayEl = document.getElementById('overlay');
+const ovInner = document.getElementById('ov-inner');
+const hudCache = { hp: -1, mag: -1, res: -1, score: -1, lives: -1, fx: null };
+let msgTimer = 0;
+
+function msg(text, color = '#00e5e5', dur = 1.8){
+  msgEl.textContent = text;
+  msgEl.style.color = color;
+  msgEl.classList.add('show');
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => msgEl.classList.remove('show'), dur * 1000);
+}
+function flashScreen(){
+  flashEl.style.transition = 'none';
+  flashEl.style.opacity = '0.5';
+  setTimeout(() => {
+    flashEl.style.transition = 'opacity .35s';
+    flashEl.style.opacity = '0';
+  }, 40);
+}
+function updateHUD(){
+  if (!player) return;
+  const hp = Math.ceil(player.hp);
+  if (hp !== hudCache.hp){
+    hudCache.hp = hp;
+    hpFill.style.width = hp + '%';
+    hpFill.className = hp > 50 ? '' : (hp > 25 ? 'warn' : 'crit');
+    hpNum.textContent = hp;
+  }
+  if (player.mag !== hudCache.mag || player.reserve !== hudCache.res){
+    hudCache.mag = player.mag; hudCache.res = player.reserve;
+    amFill.style.width = (player.mag / player.magSize * 100) + '%';
+    amNum.textContent = player.mag + '/' + player.reserve;
+  }
+  if (game.score !== hudCache.score){
+    hudCache.score = game.score;
+    scoreEl.textContent = String(game.score).padStart(6, '0');
+  }
+  if (game.lives !== hudCache.lives){
+    hudCache.lives = game.lives;
+    livesEl.innerHTML = '';
+    for (let i = 0; i < game.lives; i++){
+      const s = document.createElement('span');
+      s.className = 'life';
+      livesEl.appendChild(s);
+    }
+  }
+  const fx = game.fxOn ? 'ZX-FX:ON [F]' : 'ZX-FX:OFF [F]';
+  if (fx !== hudCache.fx){ hudCache.fx = fx; fxChip.textContent = fx; }
+}
+
+// ==================== СЧЁТ И РЕКОРД ====================
+function addScore(n){ game.score += n; }
+function saveHi(){
+  if (game.score > game.hi){
+    game.hi = game.score;
+    try { localStorage.setItem('robocop_zx_hi', String(game.hi)); } catch (e) {}
+  }
+}
+
+// ==================== ЭКРАНЫ (титул / пауза / финал) ====================
+function showOverlay(html){ ovInner.innerHTML = html; overlayEl.classList.add('show'); }
+function hideOverlay(){ overlayEl.classList.remove('show'); }
+function screenIntro(){
+  showOverlay(`
+    <div class="title">ROBOCOP</div>
+    <div class="subtitle">3D-РЕМЕЙК · OCEAN SOFTWARE 1988 · ДАНЬ ZX SPECTRUM</div>
+    <div class="quote">«Мёртвый или живой, ты пойдёшь со мной»</div>
+    <table class="ctrl">
+      <tr><td>A / D · ← / →</td><td>движение</td></tr>
+      <tr><td>W / ↑</td><td>прыжок · подъём по лестнице</td></tr>
+      <tr><td>W + J</td><td>огонь по диагонали вверх</td></tr>
+      <tr><td>S / ↓</td><td>присесть / уклон · огонь вниз в прыжке</td></tr>
+      <tr><td>J / Z</td><td>огонь (Auto-9)</td></tr>
+      <tr><td>K / X</td><td>перезарядка</td></tr>
+      <tr><td>ESC · F</td><td>пауза · тумблер ZX-эффекта</td></tr>
+    </table>
+    <div class="blink">НАЖМИ ENTER</div>
+    <div class="tiny">ЗАДАЧА: ЗАЧИСТИТЬ ПРОМЗОНУ · СПАСТИ ЗАЛОЖНИКОВ (N) · УНИЧТОЖИТЬ ED-209<br>РЕКОРД: ${String(game.hi).padStart(6, '0')}</div>
+  `);
+}
+function screenPause(){
+  showOverlay(`
+    <div class="title yellow" style="font-size:44px">ПАУЗА</div>
+    <div class="quote">ПЕРЕРЫВ НА ПЛАНОВОЕ ТЕХОБСЛУЖИВАНИЕ</div>
+    <div class="blink">ENTER / ESC — ПРОДОЛЖИТЬ</div>
+    <div class="tiny">R — НАЧАТЬ МИССИЮ ЗАНОВО</div>
+  `);
+}
+function screenGameOver(){
+  showOverlay(`
+    <div class="title red">GAME OVER</div>
+    <div class="subtitle">СИСТЕМА ПОВРЕЖДЕНА. ROBOCOP ОТКЛЮЧЁН.</div>
+    <div class="score-line">СЧЁТ: ${String(game.score).padStart(6, '0')} · РЕКОРД: ${String(game.hi).padStart(6, '0')}</div>
+    <div class="blink">ENTER — ПРОДОЛЖИТЬ С ЧЕКПОИНТА</div>
+    <div class="tiny">R — НАЧАТЬ МИССИЮ ЗАНОВО</div>
+  `);
+}
+function screenWin(){
+  showOverlay(`
+    <div class="title yellow" style="font-size:44px">MISSION COMPLETE</div>
+    <div class="subtitle">ПРЕСТУПНОСТЬ ПРИОСТАНОВЛЕНА. THANK YOU FOR YOUR COOPERATION.</div>
+    <div class="score-line">СЧЁТ: ${String(game.score).padStart(6, '0')} · РЕКОРД: ${String(game.hi).padStart(6, '0')}</div>
+    <div class="blink">ENTER — НОВАЯ МИССИЯ</div>
+    <div class="tiny">БОНУС ЗА ПРОХОЖДЕНИЕ: +1000 · ОСТАВШИЕСЯ ЖИЗНИ: ${game.lives}</div>
+  `);
+}
+
+// ==================== СОСТОЯНИЯ ИГРЫ ====================
+function startGame(full){
+  if (full){
+    game.score = 0;
+    game.lives = 3;
+    game.checkpoint = { x: 0.5, y: 0 };
+  }
+  killDynamic();
+  spawnDynamic();
+  player.reset(game.checkpoint.x, game.checkpoint.y + 0.05, full);
+  if (!full) game.lives = 3;
+  game.state = 'playing';
+  hideOverlay();
+  hudEl.classList.remove('hidden');
+  hintEl.classList.remove('hidden');
+  hudCache.hp = hudCache.mag = hudCache.res = hudCache.score = hudCache.lives = -1;
+  updateHUD();
+  msg(full ? 'СЕКТОР 1: ПРОМЗОНА НЬЮ-ДЕТРОЙТА' : 'ПРОДОЛЖАЕМ ОПЕРАЦИЮ', '#00e5e5', 2.4);
+}
+function winGame(){
+  if (game.state !== 'playing') return;
+  game.state = 'win';
+  addScore(1000);
+  saveHi();
+  sfx.win();
+  hudEl.classList.add('hidden');
+  hintEl.classList.add('hidden');
+  screenWin();
+}
+function pauseGame(){
+  if (game.state !== 'playing') return;
+  game.state = 'paused';
+  screenPause();
+}
+function resumeGame(){
+  if (game.state !== 'paused') return;
+  game.state = 'playing';
+  hideOverlay();
+}
+function togglePause(){
+  if (game.state === 'playing') pauseGame();
+  else if (game.state === 'paused') resumeGame();
+}
+function confirmAction(){
+  if (game.state === 'intro') startGame(true);
+  else if (game.state === 'paused') resumeGame();
+  else if (game.state === 'gameover') startGame(false);
+  else if (game.state === 'win') startGame(true);
+}
+function toggleFX(){
+  game.fxOn = !game.fxOn;
+  zxPass.uniforms.uEnabled.value = game.fxOn ? 1 : 0;
+  sfx.ui();
+}
+
+// ==================== ВВОД (клавиатура, без PointerLock) ====================
+const keys = { left: false, right: false, up: false, down: false, shoot: false };
+const KEYMAP = {
+  KeyA: 'left', ArrowLeft: 'left',
+  KeyD: 'right', ArrowRight: 'right',
+  KeyW: 'up', ArrowUp: 'up',
+  KeyS: 'down', ArrowDown: 'down',
+  KeyJ: 'shoot', KeyZ: 'shoot'
+};
+function setupInput(){
+  window.addEventListener('keydown', e => {
+    sfx.unlock();
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+    const k = KEYMAP[e.code];
+    if (k){
+      keys[k] = true;
+      if (!e.repeat && k === 'up' && player && game.state === 'playing') player.jumpBuf = 0.12;
+    }
+    if (e.repeat) return;
+    if (e.code === 'KeyK' || e.code === 'KeyX'){
+      if (player && game.state === 'playing') player.tryReload();
+    } else if (e.code === 'KeyF'){
+      toggleFX();
+    } else if (e.code === 'Escape'){
+      togglePause();
+    } else if (e.code === 'Enter'){
+      confirmAction();
+    } else if (e.code === 'KeyR'){
+      if (game.state === 'gameover' || game.state === 'win' || game.state === 'paused') startGame(true);
+    }
+  });
+  window.addEventListener('keyup', e => {
+    const k = KEYMAP[e.code];
+    if (k) keys[k] = false;
+  });
+  // автопауза при потере фокуса
+  window.addEventListener('blur', () => pauseGame());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+}
+
+// ==================== КАМЕРА (следит за игроком, наклон ~15°, lerp) ====================
+function updateCamera(dt){
+  const targetX = player ? clamp(player.pos.x + player.facing * 2.0, 8, 249) : 8;
+  const targetY = player ? Math.max(player.pos.y + 1.1, 2.6) : 3;
+  camX = damp(camX, targetX, 5, dt);
+  camY = damp(camY, targetY, 4, dt);
+  let sx = 0, sy = 0;
+  if (game.shakeT > 0){
+    game.shakeT -= dt;
+    const a = game.shakeT * 0.5;
+    sx = (Math.random() - 0.5) * a;
+    sy = (Math.random() - 0.5) * a;
+  }
+  camera.position.set(camX + sx, camY + CAM_DY + sy, CAM_Z);
+  camera.lookAt(camX + sx, camY + sy, 0);
+}
+
+// ==================== СВЕТ, НЕОН, МЕРЦАНИЕ ====================
+function updateLights(dt){
+  if (!player) return;
+  const lx = Math.round(camX * 2) / 2;   // привязка к сетке против мерцания теней
+  sun.position.set(lx + 6, camY + 13, 9);
+  sun.target.position.set(lx, camY, 0);
+  if (player) playerLight.position.set(player.pos.x + player.facing * 0.8, player.pos.y + 1.2, 3.8); // свет чуть впереди и по центру тела — серебро без синевы
+  flashLight.intensity = Math.max(0, flashLight.intensity - dt * 26);
+  // пульс неактивированных чекпоинтов
+  for (const c of checkpoints){
+    if (!c.active) c.glowMat.opacity = 0.32 + 0.18 * Math.sin(game.time * 3 + c.phase);
+  }
+  // мерцание неоновых вывесок
+  for (const s of signs){
+    const flick = Math.sin(game.time * 11 + s.phase) + Math.sin(game.time * 7.3 + s.phase * 2.7);
+    const v = flick > -1.3 ? 1 : 0.35;
+    s.mat.color.setScalar(v);
+    s.glowMat.opacity = 0.08 + 0.04 * v;
+  }
+  // красный пульс запертого выхода
+  if (exitDoor && !exitDoor.open){
+    exitDoor.doorMat.color.setHex(Math.sin(game.time * 2) > 0 ? 0x7a1414 : 0x4a0c0c);
+  }
+}
+function openExit(){
+  if (!exitDoor) return;
+  exitDoor.open = true;
+  exitDoor.doorMat.color.setHex(0x14e514);
+  exitDoor.labelMat.map = exitDoor.openTex;
+  sfx.checkpoint();
+}
+
+// ==================== ПРОЧИЕ ПРОВЕРКИ (чекпоинты, триггеры, пропасть) ====================
+function checkCollisions(){
+  if (!player || player.dead) return;
+  // падение в пропасть
+  if (player.pos.y < -7){ player.die(); return; }
+  // чекпоинты
+  for (const c of checkpoints){
+    if (!c.active && Math.abs(player.pos.x - c.x) < 1.0 && Math.abs(player.pos.y - c.y) < 2.5){
+      c.activate();
+      game.checkpoint = { x: c.x, y: c.y };
+      msg('ЧЕКПОИНТ', '#14e514', 1.6);
+      sfx.checkpoint();
+    }
+  }
+  // триггер мини-босса
+  if (boss && !boss.active && !boss.dead && player.pos.x > 223.5){
+    boss.active = true;
+    msg('ВНИМАНИЕ: ED-209', '#e51414', 2.2);
+    sfx.warn();
+    game.shakeT = 0.4;
+  }
+  // выход с уровня
+  if (exitDoor && exitDoor.open && player.pos.x > exitDoor.x - 0.8) winGame();
+}
+
+// ==================== ГЛАВНЫЙ ЦИКЛ ====================
+let lastT = performance.now();
+function animate(){
+  requestAnimationFrame(animate);
+  const now = performance.now();
+  const dt = Math.min((now - lastT) / 1000, 1 / 30);   // clamp dt
+  lastT = now;
+  game.time += dt;
+  if (game.state === 'playing'){
+    updateMovers(dt);
+    updatePlayer(dt);
+    updateEnemies(dt);
+    updateDrones(dt);
+    if (boss) boss.update(dt);
+    updateHostages(dt);
+    updatePickups(dt);
+    bullets.update(dt);
+    tracers.update(dt);
+    sparks.update(dt);
+    popups.update(dt);
+    checkCollisions();
+  }
+  updateLights(dt);
+  updateCamera(dt);
+  updateHUD();
+  composer.render();
+}
+
+// ==================== RESIZE ====================
+function onResize(){
+  const w = window.innerWidth, h = window.innerHeight;
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  composer.setSize(w, h);
+  zxPass.uniforms.uRes.value.set(renderer.domElement.width, renderer.domElement.height);
+}
+
+// ==================== ИНИЦИАЛИЗАЦИЯ ====================
+function init(){
+  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  // filmic-тонмаппинг: мягкие пересветы, сочные полутона — OutputPass применит
+  // его после ZX-шейдера (при рендере в промежуточные буферы он отключён)
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.15;
+  document.getElementById('game').appendChild(renderer.domElement);
+
+  // PBR-окружение брони — до createPlayer (материалы модели ссылаются на heroEnv)
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  heroEnv = pmrem.fromEquirectangular(makeHeroEnv()).texture;
+  pmrem.dispose();
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05060e);
+  scene.fog = new THREE.Fog(0x05060e, 24, 72);
+
+  camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.5, 140);
+  camera.position.set(8, 7, CAM_Z);
+
+  hemi = new THREE.HemisphereLight(0x46516a, 0x10121a, 1.7);
+  scene.add(hemi);
+  sun = new THREE.DirectionalLight(0xb9c6da, 2.6);   // лунный свет менее синий — броня не уходит в синеву
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
+  sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -12;
+  sun.shadow.camera.near = 2; sun.shadow.camera.far = 45;
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -0.0005;
+  scene.add(sun);
+  scene.add(sun.target);
+  flashLight = new THREE.PointLight(0x66ffff, 0, 7);
+  scene.add(flashLight);
+  // мягкая подсветка вокруг Robocop — филлинг для читаемости героя.
+  // Физическая единица кандела с делением на π: 38 кд дают умеренную заливку
+  playerLight = new THREE.PointLight(0xcfd9ea, 38, 12);
+  scene.add(playerLight);
+
+  // пост-обработка: рендер -> ZX-шейдер -> вывод
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  zxPass = new ShaderPass(ZXShader);
+  composer.addPass(zxPass);
+  composer.addPass(new OutputPass());
+
+  buildLevel();
+  colliders = solids.slice();
+  for (const m of movers) colliders.push(m);
+
+  // пулы
+  bullets = new BulletPool(48);
+  tracers = new TracerPool(26);
+  sparks = new SparkPool(60);
+  popups = new PopupPool(10);
+
+  spawnDynamic();
+  createPlayer();
+
+  setupInput();
+  onResize();
+  window.addEventListener('resize', onResize);
+  // отладочный хук (не влияет на игру)
+  window.__G = () => ({ state: game.state, x: +player.pos.x.toFixed(2), y: +player.pos.y.toFixed(2),
+    camX: +camX.toFixed(2), mag: player.mag, hp: player.hp, score: game.score,
+    enemies: enemies.length, drones: drones.length, fps: Math.round(1 / Math.max(0.0001, 1 / 60)) });
+
+  screenIntro();
+  requestAnimationFrame(animate);
+}
+
+init();
+</script>
+</body>
+</html>
