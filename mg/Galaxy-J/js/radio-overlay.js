@@ -326,7 +326,7 @@
       border: 1px solid rgba(51,255,136,.35);
       box-shadow: inset 0 0 8px rgba(0,255,136,.1);
       outline: none;
-      cursor: pointer;
+      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
       margin: 0;
     }
     #radio-overlay .volume-slider::-webkit-slider-thumb {
@@ -336,7 +336,7 @@
       border-radius: 2px;
       background: #a8ffd0;
       box-shadow: 0 0 10px #00ff88;
-      cursor: pointer;
+      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
       transition: all .15s ease;
       margin-top: -1px;
     }
@@ -350,7 +350,7 @@
       border-radius: 2px;
       background: #a8ffd0;
       box-shadow: 0 0 10px #00ff88;
-      cursor: pointer;
+      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
     }
     #radio-overlay .volume-slider::-moz-range-track {
       height: 10px;

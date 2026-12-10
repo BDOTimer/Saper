@@ -275,7 +275,7 @@ class UIInputName
             fontFamily:      '"Courier New", monospace',
             fontWeight:      "bold",
             letterSpacing:   "2px",
-            cursor:          "pointer",
+            cursor:          'url("res/cursor/hand-64.png") 8 0, pointer',
             padding:         "7px 12px",
             fontSize:        "clamp(11px, 2.6vw, 13px)",
             transition:      "all 0.2s ease",
@@ -321,7 +321,7 @@ class UIInputName
             fontFamily:      '"Courier New", monospace',
             fontWeight:      "bold",
             letterSpacing:   "1px",           // <-- было 2px, чуть ужимаем
-            cursor:          "pointer",
+            cursor:          'url("res/cursor/hand-64.png") 8 0, pointer',
             padding:         "7px 10px",      // <-- было 12px
             fontSize:        "clamp(6px, 2.4vw, 8px)",  // <-- чуть мельче
             transition:      "all 0.2s ease",
