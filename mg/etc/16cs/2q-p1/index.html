@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>ИКАР-7 · на борту</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/base.css">
+<link rel="stylesheet" href="css/hud.css">
+<link rel="stylesheet" href="css/screens.css">
+</head>
+<body data-state="boot">
+
+<!-- ══════════ СЦЕНА: то, что вы видите глазами пилота ══════════ -->
+<div id="stage">
+  <canvas id="view"></canvas>
+  <div class="crt-scan"></div>
+  <div class="crt-vignette"></div>
+  <div id="damage-flash"></div>
+  <div id="shield-flash"></div>
+  <div id="rad-overlay"></div>
+  <div id="helmet-mask"></div>
+  <div id="crosshair"></div>
+  <div id="rest-overlay"><span>ОТДЫХ…<br><small>восстанавливаем силы и здоровье</small></span></div>
+  <div id="interact-prompt" class="hidden"></div>
+</div>
+
+<!-- ══════════ ПРИБОРНАЯ ПАНЕЛЬ: всё, что корабль tells о себе ══════════ -->
+<header id="topbar" class="hud">
+  <div class="tb-title">▮ БОРТ «ИКАР-7» · СИСТЕМЫ</div>
+  <div class="tb-chips">
+    <span class="chip">ОТСЕК <b id="chip-room">ЦЕНТРАЛЬНЫЙ КОРИДОР</b></span>
+    <span class="chip chip-ok">РЕАКТОР <b id="chip-reactor">АКТИВЕН</b></span>
+    <span class="chip">ПИТАНИЕ <b id="chip-power">100 %</b></span>
+    <span class="chip">O2 <b id="chip-o2">100 %</b></span>
+    <span class="chip">КОРПУС <b id="chip-hull">100 %</b></span>
+    <span class="chip chip-clock">T+ <b id="mission-clock">00:00</b></span>
+  </div>
+  <div class="tb-actions">
+    <button id="sound-toggle" class="btn btn-ghost" aria-label="Звук">▮)) ЗВУК ВКЛ</button>
+    <button id="pause-toggle" class="btn btn-ghost" aria-label="Пауза">⏸</button>
+  </div>
+</header>
+
+<aside id="left-col" class="hud">
+  <section class="panel" id="status-panel">
+    <h3>▮ СТАТУС</h3>
+    <div class="row"><span>СОСТОЯНИЕ</span><b id="state-word" class="ok">НОМИНАЛ</b></div>
+    <div class="row"><span>ЗДОРОВЬЕ</span><b id="hp-val">100%</b></div>
+    <div class="bar bar-hp"><i id="hp-bar"></i></div>
+    <div class="row"><span>СИЛЫ</span><b id="sp-val">100%</b></div>
+    <div class="bar bar-sp"><i id="sp-bar"></i></div>
+    <div class="row"><span>СКАФАНДР</span><b id="suit-word" class="warn">СНЯТ</b></div>
+  </section>
+  <section class="panel" id="schematic-panel">
+    <h3>▮ СХЕМА КОРАБЛЯ</h3>
+    <canvas id="schematic-canvas" width="147" height="182"></canvas>
+    <p class="caption">● — ВЫ · ВВЕРХ — НОС КОРАБЛЯ</p>
+  </section>
+</aside>
+
+<aside id="right-col" class="hud">
+  <section class="panel" id="radar-panel">
+    <h3>▮ РАДАР</h3>
+    <canvas id="radar-canvas" width="150" height="150"></canvas>
+    <p class="caption" id="radar-caption">БЛИЖНИЕ ОБЪЕКТЫ</p>
+  </section>
+  <section class="panel" id="hints-panel">
+    <h3 id="hints-head">▮ ПОДСКАЗКИ <span class="fold">▾</span></h3>
+    <div id="hints-body">
+      <ul id="objectives-list"></ul>
+      <div class="clues-title">НАЙДЕННЫЕ ЗАЦЕПКИ К КОДУ</div>
+      <ul id="clues-list"></ul>
+    </div>
+  </section>
+</aside>
+
+<section class="panel hud" id="pilot-panel">
+  <h3>▮ ПУЛЬТ ПИЛОТА · РУЧНОЙ РЕЖИМ <b id="pilot-lock" class="lock">ЗАМОК КАЛИБРОВКИ</b></h3>
+  <div class="pilot-grid">
+    <div class="pv pv-big"><b id="pv-speed">0</b><span>М/С</span></div>
+    <div class="pv"><span>ТЯГА</span><b id="pv-thrust">0%</b></div>
+    <div class="pv"><span>КУРС</span><b id="pv-heading">000°</b></div>
+    <div class="pv"><span>ТАНГАЖ</span><b id="pv-pitch">+0°</b></div>
+    <div class="pv"><span>ТОПЛИВО</span><b id="pv-fuel">100 %</b></div>
+    <div class="pv"><span>ТЕМП. ДВИГАТЕЛЯ</span><b id="pv-temp">22 °C</b></div>
+    <div class="pv"><span>ЩИТЫ</span><b id="pv-shields">100 %</b></div>
+    <div class="pv"><span>ДО ПЛАНЕТЫ</span><b id="pv-dist">—</b></div>
+  </div>
+</section>
+
+<footer id="context-bar" class="hud"><span id="context-hint"></span></footer>
+<div id="toast-feed" class="hud"></div>
+<div id="touch-controls" class="hidden"></div>
+
+<!-- ══════════ ЭКРАНЫ: загрузка, меню, замок кода, пауза, финал ══════════ -->
+<div id="boot-screen" class="screen"><pre id="boot-lines"></pre><p class="boot-skip">нажмите любую клавишу…</p></div>
+
+<div id="menu-screen" class="screen hidden">
+  <div class="menu-box">
+    <div class="menu-logo">ИКАР-7</div>
+    <p class="menu-sub">БОРТОВОЙ ТЕРМИНАЛ · СМЕНА ПИЛОТА</p>
+    <p class="menu-story">Вы очнулись в центральном коридоре. Реактор гудит за стеной,
+      а пульт пилота заперт кодом калибровки — четыре цифры, которые корабль не помнит.
+      Осмотрите отсеки, соберите зацепки, взломайте замок методом «быки и коровы»
+      и посадите «ИКАР-7» на планету ЭОС-9.</p>
+    <div class="diff-cards" id="diff-cards">
+      <button class="diff-card" data-diff="cadet"><b>СТАЖЁР</b><span>код 3 цифры · 10 попыток</span><span>редкие метеориты · 2000 м</span></button>
+      <button class="diff-card selected" data-diff="pilot"><b>ПИЛОТ</b><span>код 4 цифры · 9 попыток</span><span>умеренные потоки · 2600 м</span></button>
+      <button class="diff-card" data-diff="ace"><b>АС</b><span>код 4 цифры · 6 попыток</span><span>плотные потоки · 3200 м</span></button>
+    </div>
+    <button id="start-btn" class="btn btn-amber btn-big">▶ НАЧАТЬ СМЕНУ</button>
+    <p id="best-line" class="best-line"></p>
+    <p class="menu-controls">WASD — идти · E — взаимодействовать · МЫШЬ — обзор · КОЛЕСО — камера · SHIFT — бег · ESC — пауза</p>
+  </div>
+</div>
+
+<div id="calibration-screen" class="screen hidden"></div>
+
+<div id="pause-screen" class="screen hidden">
+  <div class="modal-box">
+    <h2>⏸ ПАУЗА · СИСТЕМЫ В ОЖИДАНИИ</h2>
+    <p class="dim">Корабль замер вместе с вами. Метеориты вежливо ждут.</p>
+    <div class="modal-btns">
+      <button id="resume-btn" class="btn btn-amber">▶ ПРОДОЛЖИТЬ</button>
+      <button id="pause-sound-btn" class="btn">▮)) ЗВУК ВКЛ</button>
+      <button id="restart-btn" class="btn">↻ НОВЫЙ РЕЙС</button>
+      <button id="menu-btn" class="btn btn-ghost">В МЕНЮ</button>
+    </div>
+    <p class="dim small">W/S — тяга/тормоз · A/D — курс · ↑/↓ — тангаж · Q/E — крен · ␣ — стоп · E (коротко) — встать</p>
+  </div>
+</div>
+
+<div id="end-screen" class="screen hidden"></div>
+
+<noscript><div class="noscript">ИКАР-7 · КАЛИБРОВКА ОБОЛОЧКИ… Нужен JavaScript</div></noscript>
+
+<!-- Порядок загрузки = порядок пробуждения систем корабля -->
+<script src="js/core/Config.js"></script>
+<script src="js/core/EventBus.js"></script>
+<script src="js/core/GameClock.js"></script>
+<script src="js/core/Input.js"></script>
+<script src="js/core/SaveSystem.js"></script>
+<script src="js/audio/AudioEngine.js"></script>
+<script src="js/world/ShipMap.js"></script>
+<script src="js/world/Entity.js"></script>
+<script src="js/world/entities/ConsoleEntity.js"></script>
+<script src="js/world/entities/ReactorEntity.js"></script>
+<script src="js/world/entities/SuitLockerEntity.js"></script>
+<script src="js/world/entities/DatapadEntity.js"></script>
+<script src="js/world/entities/StarChartEntity.js"></script>
+<script src="js/world/entities/BunkEntity.js"></script>
+<script src="js/world/Ship.js"></script>
+<script src="js/systems/ShipSystems.js"></script>
+<script src="js/systems/FlightSystem.js"></script>
+<script src="js/systems/Mission.js"></script>
+<script src="js/player/Player.js"></script>
+<script src="js/player/PlayerController.js"></script>
+<script src="js/puzzle/BullsCowsEngine.js"></script>
+<script src="js/render/ViewRenderer.js"></script>
+<script src="js/render/CorridorRenderer.js"></script>
+<script src="js/render/CockpitRenderer.js"></script>
+<script src="js/render/Renderer.js"></script>
+<script src="js/ui/UIComponent.js"></script>
+<script src="js/ui/panels/StatusPanels.js"></script>
+<script src="js/ui/panels/MapPanels.js"></script>
+<script src="js/ui/panels/InfoPanels.js"></script>
+<script src="js/ui/HUD.js"></script>
+<script src="js/ui/screens/MenuScreens.js"></script>
+<script src="js/ui/screens/CalibrationScreen.js"></script>
+<script src="js/ui/ScreenManager.js"></script>
+<script src="js/ui/TouchControls.js"></script>
+<script src="js/core/Game.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

@@ -521,7 +521,7 @@ const Snd = {
 const E = {};
 ['view','roomName','stReactor','stPower','hintList','mapC','stState','stHp','hpFill','stSp','spFill','stSuit',
  'pilotHud','pilotRadar','pSpd','pThrust','pCourse','pPitch','pFuel','pTemp','pShield','pDist','radarC',
- 'hintE','hudBC','toasts','fade','boot','bootMsg','sndBtn'].forEach(id => E[id] = document.getElementById(id));
+ 'hintE','hudBC','hudBL','hudBR','toasts','fade','boot','bootMsg','sndBtn'].forEach(id => E[id] = document.getElementById(id));
 const canvas = E.view;
 
 function toast(msg, kind = 'info', dur = 3000){
@@ -565,7 +565,7 @@ let stripMats = [], lamps = [], matLampFix = null;
 let playerG = null, bodyG = null, legL = null, legR = null, armL = null, armR = null, headG = null, hairRef = null, helmetG = null;
 
 const PLANET_POS = new THREE.Vector3(1050, -80, -2450), PLANET_R = 95;
-const STAR_POS = new THREE.Vector3(-520, 130, 5400), STAR_R = 68;
+const STAR_POS = new THREE.Vector3(-380, 25, 3780), STAR_R = 110;
 const STATION_POS = new THREE.Vector3(1220, -68, -2710);
 const TEX = {};
 
@@ -615,14 +615,14 @@ function buildSpace(){
     starArr[i * 3] = d.x * rad; starArr[i * 3 + 1] = d.y * rad; starArr[i * 3 + 2] = d.z * rad;
     const t = rng();
     const col = t < 0.62 ? [0.72, 0.8, 0.92] : t < 0.85 ? [0.9, 0.88, 0.8] : t < 0.96 ? [0.92, 0.78, 0.6] : [0.9, 0.62, 0.5];
-    const br = 0.45 + 0.45 * rng() * rng();
+    const br = 0.55 + 0.5 * rng() * rng();
     colArr[i * 3] = col[0] * br; colArr[i * 3 + 1] = col[1] * br; colArr[i * 3 + 2] = col[2] * br;
   }
   const starGeo = new THREE.BufferGeometry();
   starGeo.setAttribute('position', new THREE.BufferAttribute(starArr, 3));
   starGeo.setAttribute('color', new THREE.BufferAttribute(colArr, 3));
   stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
-    size: 7, map: TEX.sprite, vertexColors: true, transparent: true, opacity: 0.95,
+    size: 2.3, sizeAttenuation: false, map: TEX.sprite, vertexColors: true, transparent: true, opacity: 0.95,
     blending: THREE.AdditiveBlending, depthWrite: false, fog: false
   }));
   scene.add(stars);
@@ -793,7 +793,7 @@ function solidBox(w, h, d, x, y, z, mat, opts = {}){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z);
   shipG.add(m);
-  if (opts.collide !== false) colliders.push({ x1: x - w / 2, z1: z - d / 2, x2: x + w / 2, z2: z + d / 2 });
+  if (opts.collide !== false) colliders.push({ x1: x - w / 2, z1: z - d / 2, x2: x + w / 2, z2: z + d / 2, y0: y - h / 2, y1: y + h / 2 });
   if (opts.occlude !== false) occluders.push(m);
   return m;
 }
@@ -802,7 +802,7 @@ function ghostBox(w, h, d, x, y, z){
   m.position.set(x, y, z);
   m.visible = false;
   shipG.add(m);
-  colliders.push({ x1: x - w / 2, z1: z - d / 2, x2: x + w / 2, z2: z + d / 2 });
+  colliders.push({ x1: x - w / 2, z1: z - d / 2, x2: x + w / 2, z2: z + d / 2, y0: y - h / 2, y1: y + h / 2 });
   occluders.push(m);
   return m;
 }
@@ -918,7 +918,7 @@ function buildInterior(){
   matLampWarm = new THREE.MeshBasicMaterial({ color: 0xffc9a0 }); stripMats.push({ m: matLampWarm, base: new THREE.Color(0xffc9a0) });
   matLampFix = new THREE.MeshBasicMaterial({ color: 0x1c5566 });
   matPipe = new THREE.MeshStandardMaterial({ color: 0x5a6572, metalness: 0.7, roughness: 0.4 });
-  matGlass = new THREE.MeshBasicMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0.12, depthWrite: false });
+  matGlass = new THREE.MeshBasicMaterial({ color: 0x8fb8e8, transparent: true, opacity: 0.07, depthWrite: false });
   matGlassD = matGlass.clone(); matGlassD.side = THREE.DoubleSide;
   matCrate = new THREE.MeshStandardMaterial({ map: texCrate(), roughness: 0.8 });
   matHazard = new THREE.MeshStandardMaterial({ map: texHazard(), roughness: 0.7 });
@@ -1066,13 +1066,13 @@ function buildInterior(){
   };
   lamp(0, 2.5, -6, 0xe8f0ff, 6.5, 12); lamp(0, 2.5, 6, 0xe8f0ff, 6.5, 12);
   lamp(0, 2.5, 18, 0xe8f0ff, 6.5, 12); lamp(0, 2.5, 28, 0xe8f0ff, 6.5, 12);
-  lamp(0, 2.5, -18, 0xcfe4ff, 7, 13);
-  lamp(-6, 2.5, -7.5, 0xdfe8ff, 5, 11);
-  lamp(-6, 2.5, 3, 0xdfe8ff, 4.5, 10); lamp(-6, 2.5, 13, 0xdfe8ff, 4.5, 10);
-  lamp(6, 2.5, -3, 0xe8f0ff, 5.5, 13);
-  lamp(5, 2.5, 9, 0xdfe8ff, 4.5, 10);
-  lamp(7, 2.5, 20, 0xe8f0ff, 5.5, 13);
-  lamp(-6, 2.5, 24.5, 0xffc9a0, 3.5, 10, true);
+  lamp(0, 2.5, -18, 0xcfe4ff, 7.5, 13);
+  lamp(-6, 2.5, -7.5, 0xdfe8ff, 6.5, 11);
+  lamp(-6, 2.5, 3, 0xdfe8ff, 6.5, 10); lamp(-6, 2.5, 13, 0xdfe8ff, 6.5, 10);
+  lamp(6, 2.5, -3, 0xe8f0ff, 7, 13);
+  lamp(5, 2.5, 9, 0xdfe8ff, 6, 10);
+  lamp(7, 2.5, 20, 0xe8f0ff, 7, 13);
+  lamp(-6, 2.5, 24.5, 0xffc9a0, 4.5, 10, true);
 }
 
 /* ═════════ МЕБЕЛЬ И ОБОРУДОВАНИЕ ═════════ */
@@ -1159,8 +1159,8 @@ function seat(x, z, ry, small){
     new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.8 }));
   back.position.set(0, small ? 0.75 : 1.05, 0.28); back.rotation.x = 0.14; g.add(back);
   if (!small){
-    const headr = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.22, 0.12), matWallDark);
-    headr.position.set(0, 1.52, 0.33); g.add(headr);
+    const headr = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.2, 0.12), matWallDark);
+    headr.position.set(0, 1.4, 0.33); g.add(headr);
   }
   [-0.32, 0.32].forEach(ax => {
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.08, 0.5), matWallDark);
@@ -1543,7 +1543,7 @@ function poseStand(){
   legL.rotation.x = legR.rotation.x = 0;
   armL.rotation.x = armR.rotation.x = 0;
 }
-function seatCamPos(){ return new THREE.Vector3(Math.sin(yawOff) * 1.45, 1.32 + pitchOff * 1.05, -16.5 + Math.cos(yawOff) * 1.45); }
+function seatCamPos(){ return new THREE.Vector3(Math.sin(yawOff) * 1.45, 1.86 + pitchOff * 1.05, -16.5 + Math.cos(yawOff) * 1.18); }
 function seatCamTgt(){ return new THREE.Vector3(Math.sin(yawOff) * -7, 1.35 + pitchOff * 4.2, -26.5); }
 
 function actSit(){
@@ -1703,6 +1703,8 @@ function resolveCollide(px, pz){
   for (let k = 0; k < 2; k++){
     for (const c of colliders){
       if (c.door && c.door.t > 0.7) continue;
+      /* коллайдер выше роста игрока (перемычки над проёмами) — не мешает ходьбе */
+      if (c.y0 !== undefined && c.y0 > 1.62) continue;
       const cx = clamp(x, c.x1, c.x2), cz = clamp(z, c.z1, c.z2);
       const dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
       if (d2 < PR2){
@@ -1779,7 +1781,7 @@ function updateDoors(dt){
     const dist = Math.hypot(player.x - d.cx, player.z - d.cz);
     if (d.auto && mode !== 'trans'){
       if (dist < 2.3) d.target = 1;
-      else if (dist > 3.2 && T > d.manualT && !(d.t > 0.5 && dist < 1.2)) d.target = 0;
+      else if (dist > 3.2 && T > d.manualT && !(d.t > 0.5 && dist < 1.5)) d.target = 0;
     }
     d.t += clamp(d.target - d.t, -dt * 2.4, dt * 2.4);
     const open = d.t > 0.5;
@@ -2128,7 +2130,15 @@ window.__dbg = {
   teleport: (x, z) => { player.x = x; player.z = z; playerG.position.set(x, 0, z); },
   state: () => ({ mode, px: +player.x.toFixed(2), pz: +player.z.toFixed(2), yaw: +player.yaw.toFixed(2),
     spd: +ship.speed.toFixed(1), react: reactorOn, fuel: Math.round(ship.fuel), suit: player.suit,
-    room: roomAt(player.x, player.z).n, doors: doors.map(d => +d.t.toFixed(1)) }),
+    room: roomAt(player.x, player.z).n, doors: doors.map(d => +d.t.toFixed(1)),
+    outer: outerDoor ? outerDoor.target : 0, power: Math.round(power) }),
+  sit: () => actSit(),
+  stand: () => actStand(),
+  sleepAct: () => actSleep(),
+  reactor: () => actReactor(),
+  suitAct: () => actSuit(),
+  airlock: () => toggleOuterFn(),
+  look: yaw => { orbit.yaw = yaw; },
   pick: (nx, ny) => {
     const rc = new THREE.Raycaster();
     rc.setFromCamera(new THREE.Vector2(nx, ny), camera);
