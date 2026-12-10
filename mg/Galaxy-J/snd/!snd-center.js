@@ -38,8 +38,14 @@
 //      setVolume(v)          — общая громкость 0..1 (музыка + радио)
 //      setMuted(flag) / toggleMute()
 //      info()                — текущее состояние
+//      sync()                — подхватить уже играющую музыку MusFon1
 //      showUI(flag)          — показать/скрыть пульт
 //      destroy()             — остановить и убрать пульт/таймеры
+//
+//  Для страниц с HUD можно задать глобальную конфигурацию ДО импорта:
+//      window.SNDFON_CONFIG = { position: 'hud-top', scale: 1, zIndex: 90 };
+//      import { SNDFON } from './snd/!snd-center.js';
+//      SNDFON.sync();
 'use strict';
 
 const MUS_URL = new URL('g-mus-fon.js', import.meta.url);
@@ -49,7 +55,7 @@ const DEFAULTS = {
     radioUrl   : 'https://stream.cassiopeia-station.ru:5015/stream',
     radioLabel : 'Радио «Cassiopeia Station»',
     siteUrl    : 'https://cassiopeia-station.ru/',
-    position   : 'bottom-right', // bottom-right | bottom-left | top-right | top-left | center
+    position   : 'bottom-right', // bottom-right | bottom-left | top-right | top-left | center | hud-top
     scale      : 0.45,
     zIndex     : 2147482000,
     ui         : true,
@@ -64,7 +70,7 @@ const DEFAULTS = {
     localVolumeScale: 0.2,       // доля общей громкости для встроенной мелодии
 };
 
-const POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'center'];
+const POSITIONS = ['bottom-right', 'bottom-left', 'top-right', 'top-left', 'center', 'hud-top'];
 
 const ORIGINS = {
     'bottom-right': '100% 100%',
@@ -72,6 +78,7 @@ const ORIGINS = {
     'top-right'   : '100% 0%',
     'top-left'    : '0% 0%',
     'center'      : 'center center',
+    'hud-top'     : '0% 50%',
 };
 
 function clamp01(v)
@@ -209,6 +216,10 @@ class SoundFonCenter
 
             case 'ui':
                 this.showUI(!(rest === 'off' || rest === '0' || rest === 'false'));
+                break;
+
+            case 'sync':
+                this.sync();
                 break;
 
             case 'info':
@@ -548,6 +559,42 @@ class SoundFonCenter
             this.cfg.localVolumeScale = clamp01(opts.volumeScale);
 
         this._hookLocal();
+        this._applyVolume();
+        this._render();
+        return this;
+    }
+
+    /**
+     * Синхронизировать пульт с уже звучащей музыкой MusFon1.
+     * Нужно на страницах (например, g-start-loop.html), где игра
+     * запускает мелодию напрямую: пульт сразу покажет MUSIC, а не OFF.
+     */
+    sync()
+    {
+        const mf = (typeof window !== 'undefined') ? window.MusFon1 : null;
+        if (!mf) return this;
+
+        this._hookMusic();
+
+        const inf = (mf.info ? mf.info() : null) || null;
+        const act = mf._act || null;
+        const alive = !!(act &&
+            (mf.state === 'playing' || mf.state === 'switching' || mf.state === 'gap'));
+
+        if (alive && (this.mode === 'off' || this.mode === 'music'))
+        {
+            this.mode     = 'music';
+            this.lastMode = 'music';
+            this.paused   = !!act.paused;
+            if (inf && inf.type) this.musicType = inf.type;
+        }
+        else if (this.mode === 'music' && !this._hasLocalMusic() &&
+                 mf.state === 'silent')
+        {
+            this.mode   = 'off';
+            this.paused = false;
+        }
+
         this._applyVolume();
         this._render();
         return this;
@@ -1390,6 +1437,7 @@ class SoundFonCenter
     #sndfon-overlay.pos-top-right    { right: 24px; top: 24px; }
     #sndfon-overlay.pos-top-left     { left: 24px;  top: 24px; }
     #sndfon-overlay.pos-center       { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+    #sndfon-overlay.pos-hud-top      { top: 8px; left: calc(50% + 92px); }
 
     #sndfon-overlay .sndfon-panel {
       pointer-events: auto;
@@ -1698,13 +1746,116 @@ class SoundFonCenter
     #sndfon-overlay .sndfon-link:active {
       transform: translateY(0) scale(.98);
     }
+
+    /* ── компактный пульт на верхней панели HUD (g-start-loop) ── */
+    #sndfon-overlay.pos-hud-top .sndfon-panel {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 9px;
+      border-radius: 12px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-status {
+      width: auto;
+      gap: 6px;
+      font-size: 10px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-dot {
+      width: 6px; height: 6px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-track {
+      max-width: 110px;
+      text-align: left;
+      font-size: 9px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-src-row {
+      width: auto;
+      gap: 5px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-src {
+      padding: 4px 8px;
+      font-size: 9px;
+      letter-spacing: 1.4px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-play {
+      flex: 0 0 auto;
+      width: 28px; height: 28px;
+      border-width: 1px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-play::before {
+      border-left: 10px solid #a8ffd0;
+      border-top: 6px solid transparent;
+      border-bottom: 6px solid transparent;
+      margin-left: 3px;
+      filter: drop-shadow(0 0 6px #00ff88);
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-play.is-playing::before {
+      width: 10px; height: 14px;
+      border: none; margin-left: 0;
+      background:
+        linear-gradient(#a8ffd0,#a8ffd0) left/3px 100% no-repeat,
+        linear-gradient(#a8ffd0,#a8ffd0) right/3px 100% no-repeat;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-vol {
+      width: 150px;
+      gap: 6px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-mute {
+      width: 16px; height: 16px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-mute::before {
+      width: 7px; height: 11px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-mute::after {
+      width: 11px; height: 11px;
+      border-width: 1.5px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-mute.muted::after {
+      border: none;
+      border-left: 11px solid transparent;
+      border-right: 11px solid transparent;
+      border-top: 2px solid #ff5555;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-slider {
+      min-width: 40px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-val {
+      min-width: 30px;
+      font-size: 10px;
+    }
+    #sndfon-overlay.pos-hud-top .sndfon-link {
+      display: none;
+    }
+
+    @media (max-width: 1600px) {
+      #sndfon-overlay.pos-hud-top .sndfon-track { display: none; }
+    }
+    @media (max-width: 1300px) {
+      #sndfon-overlay.pos-hud-top {
+        top: 80px;
+        left: 50%;
+        transform: translateX(-50%);
+      }
+    }
+    @media (max-width: 840px) {
+      #sndfon-overlay.pos-hud-top { top: 88px; }
+      #sndfon-overlay.pos-hud-top .sndfon-status { display: none; }
+      #sndfon-overlay.pos-hud-top .sndfon-vol { width: 120px; }
+    }
         `;
         document.head.appendChild(style);
     }
 }
 
 export { SoundFonCenter };
-export const SNDFON = new SoundFonCenter();
+
+const AUTO_CFG = (typeof window !== 'undefined' &&
+                  window.SNDFON_CONFIG &&
+                  typeof window.SNDFON_CONFIG === 'object')
+    ? window.SNDFON_CONFIG
+    : {};
+
+export const SNDFON = new SoundFonCenter(AUTO_CFG);
 
 if (typeof window !== 'undefined')
     window.SNDFON = SNDFON;

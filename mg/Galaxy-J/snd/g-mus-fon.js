@@ -485,6 +485,10 @@ class MusFon1
 window.MusFon1 = new MusFon1();
 
 document.addEventListener('visibilitychange', () => {
+    // Если на странице есть SoundFonCenter — видимостью управляет он,
+    // иначе при включённом радио центр мог бы «разбудить» MusFon1.
+    if (window.SNDFON) return;
+
     if (document.hidden) {
         // Уходим со вкладки: ставим на паузу всё, что играет
         window.MusFon1.pause();

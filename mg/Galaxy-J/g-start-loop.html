@@ -298,6 +298,32 @@
 <script src="./ui/help.js"></script>
 <script src="./snd/g-sound-lib.js"></script>
 
+<!-- Единый центр звука: компактный пульт на верхней панели HUD -->
+<script>
+  window.SNDFON_CONFIG = {
+    position: "hud-top",
+    scale: 1,
+    zIndex: 90,
+    volume: (window.Settings && typeof Settings.volMus === "number")
+      ? Settings.volMus
+      : 0.3,
+    musicDefault: "calm"
+  };
+</script>
+<script type="module">
+  import { SNDFON } from "./snd/!snd-center.js";
+
+  // Игра могла уже запустить музыку напрямую — подхватываем её состояние.
+  SNDFON.sync();
+
+  // На этой странице видимостью вкладки управляет центр (вместо MusFon1).
+  document.addEventListener("visibilitychange", () => {
+    if (!window.SNDFON || SNDFON.mode === "off") return;
+    if (document.hidden) SNDFON.pause();
+    else SNDFON.resume();
+  });
+</script>
+
 <script type="module">
 
     import { EffectComposer  } from "three/addons/postprocessing/EffectComposer.js";
@@ -1192,7 +1218,8 @@ window.HUD = HUD;
         {   ship.fuel  = 100;
             pers.setPositionJump();
         }
-        window.MusFon1.signal('calm');
+        if (window.SNDFON) SNDFON.cmd('start-music:calm');
+        else window.MusFon1.signal('calm');
 
         EnemyA.clear();
         EnemyA.doAmount(1, 2);
@@ -1207,7 +1234,8 @@ window.HUD = HUD;
     function StartGame()
     {        resetCommon();
 
-        window.MusFon1.setVolume(Settings.volMus);
+        if (window.SNDFON) SNDFON.cmd('volume:' + Math.round(Settings.volMus * 100));
+        else window.MusFon1.setVolume(Settings.volMus);
 
         // Стартовая система
         buildSystemFromStar(pers.dataStar);
@@ -1692,8 +1720,12 @@ else
         if  ( plCol.killed)
         {
             killPlayer(plCol.reason);
-            window.MusFon1.stop(0);
-            window.MusFon1.signal('death');
+            if (window.SNDFON) SNDFON.cmd('start-music:death');
+            else
+            {
+                window.MusFon1.stop(0);
+                window.MusFon1.signal('death');
+            }
         } else if (plCol.danger > 0)
         {
             ship.shield -= 0.001 * dt;
@@ -1709,7 +1741,8 @@ else
 
             if (starDanger > 0.99)
             {   killPlayer({text: "ПРИТЯНУТ ГРАВИТАЦИЕЙ ЗВЕЗДЫ", scarf: 300 });
-                window.MusFon1.signal('death');
+                if (window.SNDFON) SNDFON.cmd('start-music:death');
+                else window.MusFon1.signal('death');
             }
             else if (starDanger > 0.1)
             {
