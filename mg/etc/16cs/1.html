@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Эпос масштаба — звёздная система</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#dbeafe;font-family:'Segoe UI',system-ui,Arial,sans-serif}
+canvas{display:block}
+#hud{position:fixed;top:18px;left:18px;z-index:10;min-width:300px;padding:14px 16px;background:rgba(4,10,24,.72);border:1px solid rgba(96,165,250,.55);border-radius:12px;backdrop-filter:blur(10px);box-shadow:0 0 28px rgba(59,130,246,.25)}
+#hud h1{font-size:15px;letter-spacing:.18em;text-transform:uppercase;color:#93c5fd;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;gap:24px;font-size:14px;line-height:1.55;font-family:Consolas,'Courier New',monospace}
+.row .label{color:#93c5fd}
+.row .value{color:#fff;font-weight:700;text-align:right}
+#status{font-weight:800}
+.status-stop{color:#f87171}
+.status-fly,.status-auto{color:#4ade80}
+#speedbar{height:8px;margin-top:10px;background:rgba(255,255,255,.12);border:1px solid rgba(147,197,253,.45);border-radius:99px;overflow:hidden}
+#speedbar-fill{height:100%;width:0;background:linear-gradient(90deg,#22c55e,#a3e635);transition:width .05s linear}
+.buttons{display:flex;gap:6px;margin-top:12px;flex-wrap:wrap}
+.buttons button{cursor:pointer;border:1px solid rgba(147,197,253,.6);background:rgba(30,64,175,.35);color:#dbeafe;border-radius:7px;padding:6px 8px;font-size:12px}
+.buttons button:hover{background:rgba(59,130,246,.55)}
+#help{position:fixed;left:18px;bottom:16px;z-index:10;padding:10px 12px;font-size:12px;line-height:1.6;color:#bfdbfe;background:rgba(4,10,24,.62);border:1px solid rgba(147,197,253,.35);border-radius:10px;backdrop-filter:blur(8px)}
+#help b{color:#fff}
+#hint{position:fixed;left:50%;top:58%;transform:translate(-50%,-50%);z-index:11;display:flex;align-items:center;justify-content:center;padding:16px 22px;text-align:center;font-size:18px;font-weight:700;color:#fff;background:rgba(2,6,23,.78);border:2px solid #4ade80;border-radius:14px;box-shadow:0 0 34px rgba(74,222,128,.35);animation:pulse 1.6s ease-in-out infinite;pointer-events:none;max-width:82vw}
+@keyframes pulse{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.045)}}
+#crosshair{position:fixed;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);z-index:9;pointer-events:none;opacity:.75}
+#crosshair:before,#crosshair:after{content:'';position:absolute;background:#bfdbfe}
+#crosshair:before{left:8px;top:0;width:2px;height:18px}
+#crosshair:after{left:0;top:8px;width:18px;height:2px}
+#vignette{position:fixed;inset:0;z-index:5;pointer-events:none;background:radial-gradient(circle at center,transparent 55%,rgba(0,0,0,.42) 100%)}
+#loader{position:fixed;inset:0;z-index:20;display:flex;align-items:center;justify-content:center;background:#01030a;color:#93c5fd;font-size:16px;letter-spacing:.08em}
+@media(max-width:640px){#hud{min-width:250px}#help{display:none}#hint{font-size:15px}}
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="loader">ЗАГРУЗКА СИСТЕМЫ…</div>
+<div id="vignette"></div>
+<div id="crosshair"></div>
+<section id="hud" aria-label="Полётная панель">
+  <h1>Эпос масштаба · 1 ед. = 1 км</h1>
+  <div class="row"><span class="label">До звезды:</span><span class="value" id="dist-star">—</span></div>
+  <div class="row"><span class="label">До планеты:</span><span class="value" id="dist-planet">—</span></div>
+  <div class="row"><span class="label">До станции:</span><span class="value" id="dist-station">—</span></div>
+  <div class="row"><span class="label">Скорость:</span><span class="value"><span id="speed-value">0</span> км/с</span></div>
+  <div class="row"><span class="label">Состояние:</span><span id="status" class="status-stop">■ СТОП</span></div>
+  <div id="speedbar"><div id="speedbar-fill"></div></div>
+  <div class="buttons">
+    <button id="btn-planet" type="button">1 · К планете</button>
+    <button id="btn-star" type="button">2 · К звезде</button>
+    <button id="btn-reset" type="button">R · К старту</button>
+    <button id="btn-deep" type="button">T · Глубокий космос</button>
+  </div>
+</section>
+<div id="hint">Нажми W или 1 (автопилот к планете) — чтобы увидеть движение</div>
+<aside id="help">
+  <div><b>W/S</b> газ / тормоз · <b>A/D</b> рысканье · <b>Q/E</b> крен · <b>↑/↓</b> тангаж</div>
+  <div><b>1</b> автопилот к планете · <b>2</b> автопилот к звезде · <b>R</b> старт · <b>T</b> глубокий космос</div>
+  <div>Русская раскладка: <b>Ц Ы Ф В Й У</b> работают как <b>W S A D Q E</b></div>
+</aside>
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// ===== ЕДИНИЦЫ И МАСШТАБ: 1 ед. = 1 км, радиусы сцены сжаты логарифмически =====
+const STAR_RADIUS = 2400;
+const PLANET_RADIUS = 70;
+const STATION_SIZE = 3;
+const STAR_POS = new THREE.Vector3(0, 0, 0);
+const PLANET_POS = new THREE.Vector3(38000, 0, 0);
+const STATION_POS = new THREE.Vector3(38120, 0, 0); // планета +120 по X
+const START_POS = new THREE.Vector3(PLANET_POS.x - 2000, 0, 0); // ровно 2 000 км от планеты
+const MAX_SPEED = 500;
+
+// ===== РЕНДЕР, КАМЕРА, ТУМАН =====
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x01030a);
+scene.fog = new THREE.FogExp2(0x0a0e1a, 0.00004);
+const camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.5, 1500000);
+camera.position.copy(START_POS);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+document.body.appendChild(renderer.domElement);
+
+// ===== СВЕТ: точка в центре звезды, без затухания (decay = 0) =====
+const starLight = new THREE.PointLight(0xffffff, 2.2, 0, 0);
+starLight.position.set(0, 0, 0);
+scene.add(starLight);
+scene.add(new THREE.AmbientLight(0x1a2430, 0.25));
+
+// ===== ПРОЦЕДУРНЫЕ ТЕКСТУРЫ (без внешних файлов) =====
+function mulberry32(seed) {
+  return function() {
+    seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function canvasTexture(canvas) {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+function makeStarTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#ff9a3c'); g.addColorStop(0.5, '#ffc46b'); g.addColorStop(1, '#ff8b2a');
+  x.fillStyle = g; x.fillRect(0, 0, 512, 256);
+  const rnd = mulberry32(42);
+  for (let i = 0; i < 900; i++) {
+    x.globalAlpha = 0.05 + rnd() * 0.16;
+    x.fillStyle = rnd() > 0.5 ? '#fff3c4' : '#e85d04';
+    x.beginPath(); x.arc(rnd() * 512, rnd() * 256, 1 + rnd() * 7, 0, Math.PI * 2); x.fill();
+  }
+  x.globalAlpha = 1;
+  return canvasTexture(c);
+}
+function makePlanetTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#164e9e'); g.addColorStop(0.55, '#0b3d91'); g.addColorStop(1, '#072a66');
+  x.fillStyle = g; x.fillRect(0, 0, 1024, 512);
+  const rnd = mulberry32(2024);
+  const land = ['#2f7d32', '#558b2f', '#8d6e63', '#b69b5e', '#1f6f43'];
+  const blob = (bx, by, r, col) => {
+    x.fillStyle = col;
+    for (const ox of [-1024, 0, 1024]) {
+      x.beginPath(); x.ellipse(bx + ox, by, r * (0.7 + rnd() * 0.7), r * 0.55, rnd() * Math.PI, 0, Math.PI * 2); x.fill();
+    }
+  };
+  for (let i = 0; i < 46; i++) {
+    const cx = rnd() * 1024, cy = 70 + rnd() * 372, col = land[i % land.length];
+    for (let j = 0; j < 16; j++) blob(cx + (rnd() - 0.5) * 130, cy + (rnd() - 0.5) * 70, 7 + rnd() * 24, col);
+  }
+  x.fillStyle = 'rgba(255,255,255,0.92)'; x.fillRect(0, 0, 1024, 26); x.fillRect(0, 486, 1024, 26);
+  for (let i = 0; i < 80; i++) { x.beginPath(); x.arc(rnd() * 1024, rnd() * 24, 4 + rnd() * 10, 0, Math.PI * 2); x.fill(); }
+  for (let i = 0; i < 80; i++) { x.beginPath(); x.arc(rnd() * 1024, 488 + rnd() * 24, 4 + rnd() * 10, 0, Math.PI * 2); x.fill(); }
+  return canvasTexture(c);
+}
+function makeCloudTexture() {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+  const x = c.getContext('2d');
+  const rnd = mulberry32(77);
+  for (let i = 0; i < 220; i++) {
+    x.globalAlpha = 0.10 + rnd() * 0.30;
+    x.fillStyle = '#ffffff';
+    x.beginPath(); x.ellipse(rnd() * 1024, rnd() * 512, 18 + rnd() * 70, 4 + rnd() * 12, (rnd() - 0.5) * 0.5, 0, Math.PI * 2); x.fill();
+  }
+  x.globalAlpha = 1;
+  return canvasTexture(c);
+}
+function makeDotTexture() {
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const x = c.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 64, 64);
+  return canvasTexture(c);
+}
+// ===== ЗВЕЗДА, КОРОНА И 5 ГАЛО =====
+const starGroup = new THREE.Group();
+starGroup.position.copy(STAR_POS);
+scene.add(starGroup);
+const starMaterial = new THREE.MeshBasicMaterial({ map: makeStarTexture(), fog: false });
+starMaterial.color.setRGB(3.4, 2.5, 1.55); // HDR > 1: только звезда проходит bloom threshold 0.85
+const starMesh = new THREE.Mesh(new THREE.SphereGeometry(STAR_RADIUS, 64, 64), starMaterial);
+starGroup.add(starMesh);
+const coronaData = [
+  [1.33, 0.10], // корона: 1.33× радиуса, opacity 0.10
+  [1.50, 0.05], // гало 1
+  [1.90, 0.04], // гало 2
+  [2.30, 0.03], // гало 3
+  [2.70, 0.02], // гало 4
+  [3.10, 0.01]  // гало 5: диапазон 1.5–3.1×, opacity 0.05→0.01
+];
+for (const [scale, opacity] of coronaData) {
+  const halo = new THREE.Mesh(
+    new THREE.SphereGeometry(STAR_RADIUS * scale, 48, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0xffb45e, transparent: true, opacity,
+      blending: THREE.AdditiveBlending, depthWrite: false, fog: false
+    })
+  );
+  starGroup.add(halo);
+}
+// ===== ПЛАНЕТА С ТЕРМИНАТОРОМ =====
+const planet = new THREE.Mesh(
+  new THREE.SphereGeometry(PLANET_RADIUS, 64, 64),
+  new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.92, metalness: 0.0 })
+);
+planet.position.copy(PLANET_POS);
+scene.add(planet);
+const clouds = new THREE.Mesh(
+  new THREE.SphereGeometry(PLANET_RADIUS * 1.015, 48, 48),
+  new THREE.MeshStandardMaterial({ map: makeCloudTexture(), transparent: true, opacity: 0.5, depthWrite: false, roughness: 1 })
+);
+clouds.position.copy(PLANET_POS);
+scene.add(clouds);
+const atmosphere = new THREE.Mesh(
+  new THREE.SphereGeometry(PLANET_RADIUS * 1.22, 48, 48),
+  new THREE.ShaderMaterial({
+    vertexShader: 'varying vec3 vNormal; void main(){ vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying vec3 vNormal; void main(){ float intensity = pow(0.7 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0); gl_FragColor = vec4(0.2, 0.45, 0.9, 1.0) * intensity * 0.35; }',
+    blending: THREE.AdditiveBlending, side: THREE.BackSide, transparent: true, depthWrite: false
+  })
+);
+atmosphere.position.copy(PLANET_POS);
+scene.add(atmosphere);
+// ===== СТАНЦИЯ: куб 3×3×3 + длинная панель 0.6×12×0.15 =====
+const station = new THREE.Group();
+station.position.copy(STATION_POS);
+scene.add(station);
+const hullMaterial = new THREE.MeshStandardMaterial({ color: 0xb8c0cc, metalness: 0.85, roughness: 0.35 });
+const hull = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), hullMaterial);
+station.add(hull);
+const panelMaterial = new THREE.MeshStandardMaterial({ color: 0x1a3a6b, metalness: 0.65, roughness: 0.45, emissive: 0x071a38, emissiveIntensity: 0.7 });
+const solarPanel = new THREE.Mesh(new THREE.BoxGeometry(0.6, 12, 0.15), panelMaterial);
+station.add(solarPanel);
+const dockMaterial = new THREE.MeshStandardMaterial({ color: 0x223044, emissive: 0x66ccff, emissiveIntensity: 1.1, metalness: 0.4, roughness: 0.4 });
+for (const side of [-1, 1]) {
+  const node = new THREE.Mesh(new THREE.SphereGeometry(0.38, 20, 20), dockMaterial);
+  node.position.set(side * 1.9, 0, 0);
+  station.add(node);
+  const dockLight = new THREE.PointLight(0x66ccff, 0.8, 60, 0);
+  dockLight.position.set(side * 2.1, 0, 0);
+  station.add(dockLight);
+}
+const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.4, 8), hullMaterial);
+antenna.position.set(0, 0, 2.4);
+antenna.rotation.x = Math.PI / 2;
+station.add(antenna);
+// ===== ФОН: 4 000 звёзд, радиус 40 000–160 000, параллакс при полёте =====
+function makeStarfield() {
+  const count = 4000;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const v = new THREE.Vector3();
+  const col = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    do { v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); } while (v.lengthSq() > 1 || v.lengthSq() < 0.01);
+    v.normalize().multiplyScalar(40000 + Math.random() * 120000); // 40 000–160 000
+    positions.set([v.x, v.y, v.z], i * 3);
+    col.setHSL(0.58 + Math.random() * 0.12, 0.45, 0.72 + Math.random() * 0.28);
+    if (Math.random() > 0.85) col.setHSL(0.09, 0.7, 0.78);
+    colors.set([col.r, col.g, col.b], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  const colAttr = new THREE.BufferAttribute(colors, 3);
+  geo.setAttribute('position', posAttr);
+  geo.setAttribute('color', colAttr);
+  const mat = new THREE.PointsMaterial({
+    size: 260, map: makeDotTexture(), vertexColors: true, transparent: true,
+    depthWrite: false, sizeAttenuation: true, fog: false
+  });
+  const points = new THREE.Points(geo, mat);
+  points.position.set(0, 0, 0);
+  scene.add(points);
+}
+makeStarfield();
+// ===== BLOOM: только через EffectComposer + UnrealBloomPass =====
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.5, 0.5, 0.85);
+composer.addPass(bloomPass);
+composer.addPass(new OutputPass());
+// ===== УПРАВЛЕНИЕ ПОЛЁТОМ =====
+let yaw = -Math.PI / 2; // старт: смотрим в +X, планета впереди
+let pitch = 0;
+let roll = 0;
+let speed = 0;
+let autopilot = null;
+const keys = new Set();
+const tmpOffset = new THREE.Vector3();
+function angleDelta(target, current) {
+  return Math.atan2(Math.sin(target - current), Math.cos(target - current));
+}
+function setAutopilot(kind) {
+  if (kind === 'planet') {
+    autopilot = { target: PLANET_POS, stopDistance: 150, brakeZone: 220 };
+  } else {
+    autopilot = { target: STAR_POS, stopDistance: STAR_RADIUS * 2, brakeZone: 2600 };
+  }
+  speed = MAX_SPEED; // скорость СРАЗУ maxSpeed — полоска полная в момент нажатия
+}
+function updateAutopilot(dt) {
+  const toTarget = tmpOffset.copy(autopilot.target).sub(camera.position);
+  const dist = toTarget.length();
+  if (dist <= autopilot.stopDistance + 2) {
+    speed = 0;
+    autopilot = null;
+    return;
+  }
+  toTarget.normalize();
+  const desiredYaw = Math.atan2(-toTarget.x, -toTarget.z);
+  const desiredPitch = Math.asin(THREE.MathUtils.clamp(toTarget.y, -1, 1));
+  const k = 1 - Math.exp(-2.6 * dt); // плавный lerp поворота, без зависимости от FPS
+  yaw += angleDelta(desiredYaw, yaw) * k;
+  pitch += angleDelta(desiredPitch, pitch) * k;
+  roll += angleDelta(0, roll) * k;
+  let desiredSpeed = MAX_SPEED;
+  if (dist < autopilot.stopDistance + autopilot.brakeZone) {
+    const f = Math.max(0, (dist - autopilot.stopDistance) / autopilot.brakeZone);
+    desiredSpeed = Math.max(28, MAX_SPEED * f);
+  }
+  speed = desiredSpeed;
+}
+function resetToStart() {
+  camera.position.copy(START_POS);
+  yaw = -Math.PI / 2; pitch = 0; roll = 0;
+  speed = 0; autopilot = null; keys.clear();
+}
+function resetToDeepSpace() {
+  camera.position.set(0, 2, 500000);
+  yaw = 0; pitch = 0; roll = 0;
+  speed = 0; autopilot = null; keys.clear();
+}
+// РУССКАЯ РАСКЛАДКА: e.key='ц' вместо 'w'. Без KEY_MAP газ W не работает.
+const KEY_MAP = { 'ц': 'w', 'ы': 's', 'ф': 'a', 'в': 'd', 'й': 'q', 'у': 'e', 'к': 'r', 'е': 't' };
+function normalizeKey(e) {
+  let k = (e.key || '').toLowerCase();
+  if (KEY_MAP[k]) return KEY_MAP[k];
+  if (e.code && e.code.startsWith('Key')) return e.code.slice(3).toLowerCase();
+  if (e.code && e.code.startsWith('Digit')) return e.code.slice(5);
+  return k;
+}
+addEventListener('keydown', (e) => {
+  const k = normalizeKey(e);
+  if (k.startsWith('arrow')) e.preventDefault();
+  keys.add(k);
+  if (e.repeat) return;
+  if (k === '1') setAutopilot('planet');
+  else if (k === '2') setAutopilot('star');
+  else if (k === 'r') resetToStart();
+  else if (k === 't') resetToDeepSpace();
+});
+addEventListener('keyup', (e) => keys.delete(normalizeKey(e)));
+addEventListener('blur', () => keys.clear());
+// Кнопки HUD дублируют клавиши 1/2/R/T для мыши
+document.getElementById('btn-planet').addEventListener('click', (e) => { setAutopilot('planet'); e.currentTarget.blur(); });
+document.getElementById('btn-star').addEventListener('click', (e) => { setAutopilot('star'); e.currentTarget.blur(); });
+document.getElementById('btn-reset').addEventListener('click', (e) => { resetToStart(); e.currentTarget.blur(); });
+document.getElementById('btn-deep').addEventListener('click', (e) => { resetToDeepSpace(); e.currentTarget.blur(); });
+// ===== HUD: обновляется каждый кадр =====
+const distStarEl = document.getElementById('dist-star');
+const distPlanetEl = document.getElementById('dist-planet');
+const distStationEl = document.getElementById('dist-station');
+const speedValueEl = document.getElementById('speed-value');
+const statusEl = document.getElementById('status');
+const speedBarFill = document.getElementById('speedbar-fill');
+const hintEl = document.getElementById('hint');
+const loaderEl = document.getElementById('loader');
+function updateHUD() {
+  const dStar = camera.position.distanceTo(STAR_POS);
+  const dPlanet = camera.position.distanceTo(PLANET_POS);
+  const dStation = camera.position.distanceTo(STATION_POS);
+  distStarEl.textContent = Math.round(dStar).toLocaleString('ru-RU') + ' км';
+  distPlanetEl.textContent = Math.round(dPlanet).toLocaleString('ru-RU') + ' км';
+  distStationEl.textContent = Math.round(dStation).toLocaleString('ru-RU') + ' км';
+  speedValueEl.textContent = Math.round(speed).toLocaleString('ru-RU');
+  if (autopilot) {
+    statusEl.textContent = '▶ АВТОПИЛОТ';
+    statusEl.className = 'status-auto';
+  } else if (speed < 1) {
+    statusEl.textContent = '■ СТОП';
+    statusEl.className = 'status-stop';
+  } else {
+    statusEl.textContent = '▶ ЛЕТИМ';
+    statusEl.className = 'status-fly';
+  }
+  speedBarFill.style.width = (speed / MAX_SPEED * 100) + '%';
+  hintEl.style.display = (!autopilot && speed < 1) ? 'flex' : 'none';
+}
+// ===== ГЛАВНЫЙ ЦИКЛ =====
+const clock = new THREE.Clock();
+let firstFrame = true;
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (autopilot) {
+    updateAutopilot(dt);
+  } else {
+    if (keys.has('w')) speed = Math.min(MAX_SPEED, speed + 80 * dt);
+    if (keys.has('s')) speed = Math.max(0, speed - 80 * dt);
+    if (keys.has('a')) yaw += 0.6 * dt;
+    if (keys.has('d')) yaw -= 0.6 * dt;
+    if (keys.has('q')) roll += 0.7 * dt;
+    if (keys.has('e')) roll -= 0.7 * dt;
+    if (keys.has('arrowup')) pitch += 0.5 * dt;
+    if (keys.has('arrowdown')) pitch -= 0.5 * dt;
+    pitch = THREE.MathUtils.clamp(pitch, -1.45, 1.45);
+  }
+  // Направление из углов для Euler 'YXZ' применяем Z→X→Y (внутр. порядок Y→X→Z):
+  const forward = new THREE.Vector3(0, 0, -1)
+    .applyAxisAngle(new THREE.Vector3(0, 0, 1), roll)
+    .applyAxisAngle(new THREE.Vector3(1, 0, 0), pitch)
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  if (speed > 0) camera.position.addScaledVector(forward, speed * dt);
+  camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, roll, 'YXZ'));
+  // Мягкий запрет ухода внутрь тел (автопилот и так останавливается раньше)
+  for (const [center, minDist] of [[PLANET_POS, PLANET_RADIUS + 12], [STAR_POS, STAR_RADIUS + 150]]) {
+    tmpOffset.copy(camera.position).sub(center);
+    const d = tmpOffset.length();
+    if (d < minDist && d > 0.0001) {
+      tmpOffset.multiplyScalar(minDist / d);
+      camera.position.copy(center).add(tmpOffset);
+      speed = 0; autopilot = null;
+    }
+  }
+  planet.rotation.y += 0.02 * dt;
+  clouds.rotation.y += 0.027 * dt;
+  starMesh.rotation.y += 0.004 * dt;
+  station.rotation.y += 0.0005 * 60 * dt;
+  updateHUD();
+  composer.render();
+  if (firstFrame) { firstFrame = false; loaderEl.style.display = 'none'; }
+}
+animate();
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
