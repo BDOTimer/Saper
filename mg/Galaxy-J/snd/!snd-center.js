@@ -40,12 +40,19 @@
 //      info()                — текущее состояние
 //      sync()                — подхватить уже играющую музыку MusFon1
 //      showUI(flag)          — показать/скрыть пульт
+//      attachTo(container)   — встроить пульт в панель/контейнер
+//      detach()              — вернуть обычное fixed-позиционирование
+//      element               — DOM-элемент пульта
 //      destroy()             — остановить и убрать пульт/таймеры
 //
 //  Для страниц с HUD можно задать глобальную конфигурацию ДО импорта:
-//      window.SNDFON_CONFIG = { position: 'hud-top', scale: 1, zIndex: 90 };
+//      window.SNDFON_CONFIG = { scale: 1, volume: 0.3 };
 //      import { SNDFON } from './snd/!snd-center.js';
 //      SNDFON.sync();
+//
+//  Размещение внутри выдвижной панели (g-start-loop.html):
+//      import { PANEL_L } from './ui/p-left.js';
+//      SNDFON.attachTo(PANEL_L.addSection('ЗВУК'));
 'use strict';
 
 const MUS_URL = new URL('g-mus-fon.js', import.meta.url);
@@ -123,6 +130,7 @@ class SoundFonCenter
         this.localMusic = this.cfg.localMusic || null;
 
         this._ui     = null;
+        this._host   = null;
         this._timer  = null;
 
         this._buildUI();
@@ -603,6 +611,56 @@ class SoundFonCenter
     showUI(flag)
     {
         if (this._ui) this._ui.overlay.style.display = flag ? '' : 'none';
+        return this;
+    }
+
+    /** DOM-элемент пульта (null, если UI отключён). */
+    get element()
+    {
+        return this._ui ? this._ui.overlay : null;
+    }
+
+    /**
+     * Разместить пульт внутри внешней панели/контейнера
+     * (например, ui/p-left.js). Позиция из cfg при этом не используется.
+     */
+    attachTo(container)
+    {
+        if (typeof container === 'string')
+            container = document.querySelector(container);
+        if (!container) return this;
+
+        this._buildUI();
+        const ui = this._ui;
+        if (!ui) return this;
+
+        this._host = container;
+        ui.overlay.classList.remove('pos-' + this.cfg.position);
+        ui.overlay.classList.add('pos-hosted');
+        ui.panel.style.transform = 'none';
+        ui.panel.style.transformOrigin = '50% 0%';
+        container.appendChild(ui.overlay);
+
+        this._render();
+        return this;
+    }
+
+    /** Вернуть пульт к стандартному fixed-позиционированию. */
+    detach()
+    {
+        if (!this._ui) return this;
+
+        this._host = null;
+        this._ui.overlay.classList.remove('pos-hosted');
+        this._ui.overlay.classList.add('pos-' + this.cfg.position);
+        this._ui.panel.style.transform = 'scale(' + this.cfg.scale + ')';
+        this._ui.panel.style.transformOrigin =
+            ORIGINS[this.cfg.position] || 'center center';
+
+        if (typeof document !== 'undefined' && document.body)
+            document.body.appendChild(this._ui.overlay);
+
+        this._render();
         return this;
     }
 
@@ -1745,6 +1803,57 @@ class SoundFonCenter
     }
     #sndfon-overlay .sndfon-link:active {
       transform: translateY(0) scale(.98);
+    }
+
+    /* Embedded mode: pult is placed inside an external panel (ui/p-left.js). */
+    #sndfon-overlay.pos-hosted {
+      position: static;
+      z-index: auto;
+      width: 100%;
+      pointer-events: auto;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-panel {
+      width: 100%;
+      box-sizing: border-box;
+      gap: 10px;
+      padding: 14px 16px 12px;
+      border-radius: 14px;
+      background:
+        radial-gradient(ellipse at 50% 0%,
+          rgba(51,255,136,.08) 0%,
+          rgba(4,26,14,.55) 55%,
+          rgba(0,0,0,.60) 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(168,255,208,.08),
+        inset 0 -14px 30px -18px rgba(0,255,136,.14);
+      transform: none !important;
+      transform-origin: 50% 0% !important;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-status,
+    #sndfon-overlay.pos-hosted .sndfon-src-row,
+    #sndfon-overlay.pos-hosted .sndfon-vol {
+      width: 100%;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-play {
+      width: 108px; height: 62px;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-play::before {
+      border-left-width: 36px;
+      border-top-width: 22px;
+      border-bottom-width: 22px;
+      margin-left: 9px;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-play.is-playing::before {
+      width: 28px; height: 40px;
+      background:
+        linear-gradient(#a8ffd0,#a8ffd0) left/9px 100% no-repeat,
+        linear-gradient(#a8ffd0,#a8ffd0) right/9px 100% no-repeat;
+    }
+    #sndfon-overlay.pos-hosted .sndfon-link {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 6px 10px;
+      font-size: 11px;
     }
 
     /* ── компактный пульт на верхней панели HUD (g-start-loop) ── */
