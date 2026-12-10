@@ -19,7 +19,6 @@
 html,body{height:100%;overflow:hidden;background:var(--void);overscroll-behavior:none}
 body{font-family:var(--mono);color:var(--txt);-webkit-font-smoothing:antialiased}
 #view{position:fixed;inset:0;display:block;touch-action:none;cursor:grab;z-index:0}
-#view:active{ balanced:crabbing}
 #view:active{cursor:grabbing}
 body::before{content:'';position:fixed;inset:0;z-index:40;pointer-events:none;
   background:radial-gradient(ellipse at 50% 44%,transparent 55%,rgba(2,4,10,.4) 88%,rgba(1,2,7,.62) 100%)}
@@ -333,7 +332,7 @@ function buildSky(){
   return canvasTex(c);
 }
 
-/* ТЕКСТУРЫ ИНТЕРЬЕРА */
+/* ТЕКСТУРЫ ИНТЕРЬЕРА (стеновая чуть светлее — она же видна снаружи) */
 function texFloor(){
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
@@ -351,20 +350,20 @@ function texFloor(){
 function texWall(){
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#26313d'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#334152'; g.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 64){
-    g.fillStyle = 'rgba(255,255,255,0.03)'; g.fillRect(0, y + 1, 256, 60);
-    g.fillStyle = '#1a222c'; g.fillRect(0, y, 256, 3);
+    g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(0, y + 1, 256, 60);
+    g.fillStyle = '#232f3e'; g.fillRect(0, y, 256, 3);
   }
-  g.fillStyle = '#1a222c';
+  g.fillStyle = '#232f3e';
   g.fillRect(126, 0, 3, 256);
   for (let y = 6; y < 256; y += 64) for (let x = 6; x < 256; x += 128){
-    g.fillStyle = '#39465a'; g.beginPath(); g.arc(x, y, 2.5, 0, TAU); g.fill();
+    g.fillStyle = '#4a5c70'; g.beginPath(); g.arc(x, y, 2.5, 0, TAU); g.fill();
     g.beginPath(); g.arc(x + 122, y, 2.5, 0, TAU); g.fill();
   }
-  g.fillStyle = '#10161f';
+  g.fillStyle = '#18222e';
   g.fillRect(20, 80, 60, 40); g.fillRect(160, 170, 70, 34);
-  g.fillStyle = '#2a4a74'; g.fillRect(20, 80, 60, 3); g.fillRect(160, 170, 70, 3);
+  g.fillStyle = '#3a618f'; g.fillRect(20, 80, 60, 3); g.fillRect(160, 170, 70, 3);
   return canvasTex(c);
 }
 function texCeil(){
@@ -587,7 +586,7 @@ const colliders = [], occluders = [], interactables = [], doors = [], blinkers =
 const PR = 0.32, PR2 = PR * PR, WALK = 2.7;
 
 let mode = 'walk';
-const player = { x: 0, z: 8, yaw: 0, phase: 0, health: 100, stam: 100, suit: false, moving: false };
+const player = { x: 0, z: 8, y: 0, onRoof: false, yaw: 0, phase: 0, health: 100, stam: 100, suit: false, moving: false };
 const orbit = { yaw: 0, pitch: 0.42, dist: 3.6 };
 let yawOff = 0, pitchOff = 0;
 let trans = null;
@@ -1055,24 +1054,21 @@ function buildInterior(){
     fieldMesh.material.color.setHSL(0.53, 0.9, 0.55 + 0.15 * Math.sin(T * 7));
   });
 
-  /* внешняя площадка за люком: перс выходит через открытую дверь и стоит на ней */
-  const airlockPlatform = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.12, 3.2), matWallDark);
-  airlockPlatform.position.set(9.85, -0.045, 9); shipG.add(airlockPlatform);
+  /* балкон у люка — мост точно в стык с внутренней полосой правобортной дорожки (x=12.08) */
+  const airlockPlatform = new THREE.Mesh(new THREE.BoxGeometry(4.08, 0.12, 3.2), matWallDark);
+  airlockPlatform.position.set(10.04, -0.045, 9); shipG.add(airlockPlatform);
   const airlockEdge = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 3.2), matHazard);
-  airlockEdge.position.set(11.58, 0.02, 9); shipG.add(airlockEdge);
-  const railE = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 3.2), matPipe);
-  railE.position.set(11.62, 1.0, 9); shipG.add(railE);
-  const railN = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.06, 0.06), matPipe);
-  railN.position.set(9.85, 1.0, 7.48); shipG.add(railN);
-  const railS = new THREE.Mesh(new THREE.BoxGeometry(3.7, 0.06, 0.06), matPipe);
-  railS.position.set(9.85, 1.0, 10.52); shipG.add(railS);
-  [[11.62, 7.48], [11.62, 9], [11.62, 10.52], [9.85, 7.48], [9.85, 10.52]].forEach(([rx, rz]) => {
+  airlockEdge.position.set(12.0, 0.02, 9); shipG.add(airlockEdge);
+  const railN = new THREE.Mesh(new THREE.BoxGeometry(4.08, 0.06, 0.06), matPipe);
+  railN.position.set(10.04, 1.0, 7.48); shipG.add(railN);
+  const railS = new THREE.Mesh(new THREE.BoxGeometry(4.08, 0.06, 0.06), matPipe);
+  railS.position.set(10.04, 1.0, 10.52); shipG.add(railS);
+  [[12.0, 7.48], [12.0, 10.52], [10.04, 7.48], [10.04, 10.52]].forEach(([rx, rz]) => {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.0, 0.06), matPipe);
     post.position.set(rx, 0.5, rz); shipG.add(post);
   });
-  ghostBox(0.25, 2, 3.3, 11.5, 1, 9);
-  ghostBox(3.9, 2, 0.25, 9.85, 1, 7.62);
-  ghostBox(3.9, 2, 0.25, 9.85, 1, 10.38);
+  ghostBox(4.28, 2, 0.25, 10.04, 1, 7.62);
+  ghostBox(4.28, 2, 0.25, 10.04, 1, 10.38);
 
   pipe(0.85, 2.82, 43, 0.13, matPipe); pipe(-0.85, 2.82, 43, 0.13, matPipe);
   pipe(1.08, 2.62, 43, 0.06, matPipe); pipe(-1.08, 2.62, 43, 0.06, matPipe);
@@ -1113,6 +1109,239 @@ function buildInterior(){
   lamp(5, 2.5, 9, 0xdfe8ff, 6, 10);
   lamp(7, 2.5, 20, 0xe8f0ff, 7, 13);
   lamp(-6, 2.5, 24.5, 0xffc9a0, 4.5, 10, true);
+
+  buildExteriorWalkways();
+}
+
+/* ВНЕШНЯЯ СИСТЕМА: широкая кольцевая палуба. Внутренняя полоса — проход вдоль борта на уровне 0 (через неё шлюз выходит на дорожку),
+   внешняя полоса — лестницы на крышу. Крыша — третий уровень. Нижняя плоскость недоступна => доступно ~65% поверхности. */
+function buildExteriorWalkways(){
+  const ROOF_Y = 3.16;
+  const matDeck = new THREE.MeshStandardMaterial({ color: 0x46566a, roughness: 0.75, metalness: 0.35 });
+  const matDeckDark = new THREE.MeshStandardMaterial({ color: 0x39485c, roughness: 0.8, metalness: 0.3 });
+  const matHullBand = new THREE.MeshStandardMaterial({ color: 0x5a6d82, roughness: 0.55, metalness: 0.45 });
+  const matLampExt = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  matLampExt.color.setRGB(2.2, 1.85, 1.35);
+  stripMats.push({ m: matLampExt, base: new THREE.Color(2.2, 1.85, 1.35) });
+  const plate = (w, h, d, x, y, z, mat) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat || matDeck);
+    m.position.set(x, y, z); shipG.add(m); return m;
+  };
+  const strut = (a, b, r, mat) => {
+    const A = new THREE.Vector3(a[0], a[1], a[2]), B = new THREE.Vector3(b[0], b[1], b[2]);
+    const dir = B.clone().sub(A), len = dir.length();
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat || matPipe);
+    m.position.copy(A).addScaledVector(dir, 0.5);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+    shipG.add(m); return m;
+  };
+
+  /* палубы: борта на всю длину (с углами), нос/корма между ними */
+  plate(3.42, 0.12, 59.3, 13.79, -0.04, 3.85);
+  plate(3.42, 0.12, 59.3, -11.19, -0.04, 3.85);
+  plate(21.56, 0.12, 1.72, 1.3, -0.04, -24.94);
+  plate(21.56, 0.12, 3.42, 1.3, -0.04, 31.79);
+  plate(0.18, 0.025, 59.3, 15.42, 0.032, 3.85, matHazard);
+  plate(0.18, 0.025, 59.3, -12.82, 0.032, 3.85, matHazard);
+  plate(27.95, 0.025, 0.18, 1.3, 0.032, -25.72, matHazard);
+  plate(27.95, 0.025, 0.18, 1.3, 0.032, 33.42, matHazard);
+  for (let z = -21; z <= 28; z += 7) {
+    plate(0.07, 0.07, 0.22, 12.35, 0.1, z, matStrip);
+    plate(0.07, 0.07, 0.22, -9.7, 0.1, z, matStrip);
+  }
+  for (let x = -6; x <= 9; x += 7) {
+    plate(0.22, 0.07, 0.07, x, 0.1, -24.3, matStrip);
+    plate(0.22, 0.07, 0.07, x, 0.1, 30.3, matStrip);
+  }
+  for (let z = -20; z <= 28; z += 8) {
+    strut([15.3, -0.08, z], [12.3, -1.35, z], 0.06, matFrame);
+    strut([-12.7, -0.08, z], [-9.7, -1.35, z], 0.06, matFrame);
+  }
+  for (let x = -8; x <= 12; x += 6) {
+    strut([x, -0.08, -25.55], [x, -1.35, -24.25], 0.06, matFrame);
+    strut([x, -0.08, 33.3], [x, -1.35, 30.3], 0.06, matFrame);
+  }
+
+  /* светлые пояса обшивки по наружным стенам */
+  plate(0.06, 0.5, 14, 12.12, 0.25, -3, matHullBand); plate(0.06, 0.35, 14, 12.12, 2.72, -3, matHullBand);
+  plate(0.06, 0.5, 12, 12.12, 0.25, 20, matHullBand); plate(0.06, 0.35, 12, 12.12, 2.72, 20, matHullBand);
+  plate(0.06, 0.5, 41, -9.52, 0.25, 9.5, matHullBand); plate(0.06, 0.35, 41, -9.52, 2.72, 9.5, matHullBand);
+  plate(0.06, 0.5, 12, 7.12, 0.25, -18, matHullBand); plate(0.06, 0.35, 12, 7.12, 2.72, -18, matHullBand);
+  plate(0.06, 0.5, 12, -7.12, 0.25, -18, matHullBand); plate(0.06, 0.35, 12, -7.12, 2.72, -18, matHullBand);
+  plate(14, 0.45, 0.06, 0, 0.25, -24.12, matHullBand); plate(14, 0.18, 0.06, 0, 2.91, -24.12, matHullBand);
+  plate(11.8, 0.5, 0.06, -3.5, 0.25, 30.12, matHullBand);
+
+  /* внешние лампы: светящиеся приборы на бортах + настоящие источники света */
+  const lampFix = (x, y, z, w, h, d) => plate(w, h, d, x, y, z, matLampExt);
+  [-8, -2, 18, 24].forEach(z => lampFix(12.18, 2.55, z, 0.08, 0.14, 0.55));
+  [-8, 0, 8, 16, 24].forEach(z => lampFix(-9.58, 2.55, z, 0.08, 0.14, 0.55));
+  [-20, -16].forEach(z => { lampFix(7.18, 2.55, z, 0.08, 0.14, 0.55); lampFix(-7.18, 2.55, z, 0.08, 0.14, 0.55); });
+  [-5, 0, 5].forEach(x => lampFix(x, 2.92, -24.18, 0.55, 0.1, 0.08));
+  lampFix(-6, 2.55, 30.18, 0.55, 0.14, 0.08); lampFix(0, 2.85, 30.18, 0.55, 0.1, 0.08);
+  const extLamp = (x, y, z, inten, dist) => {
+    const pl = new THREE.PointLight(0xffe0b8, inten, dist, 1.6);
+    pl.position.set(x, y, z); shipG.add(pl); lamps.push({ pl, base: inten });
+  };
+  extLamp(13.8, 2.6, 9, 9, 15); extLamp(13.8, 2.6, -16, 9, 15);
+  extLamp(-11, 2.6, -12, 9, 15); extLamp(-11, 2.6, 16, 9, 15);
+  extLamp(1.3, 2.6, -24.9, 10, 16); extLamp(1.3, 2.6, 31.2, 10, 16);
+  extLamp(1.3, 5.4, 3, 12, 20);
+
+  /* перила внешней палубы с разрывами под внешними полосами лестниц */
+  const deckRailZ = (x, z1, z2) => {
+    const len = z2 - z1, cz = (z1 + z2) / 2;
+    plate(0.06, 0.06, len, x, 1.02, cz, matPipe);
+    plate(0.04, 0.04, len, x, 0.56, cz, matPipe);
+  };
+  deckRailZ(15.42, -25.7, 8); deckRailZ(15.42, 20, 33.4);
+  deckRailZ(-12.82, -25.7, -16); deckRailZ(-12.82, -4, 33.4);
+  const deckRailX = (z, x1, x2) => {
+    const len = x2 - x1, cx = (x1 + x2) / 2;
+    plate(len, 0.06, 0.06, cx, 1.02, z, matPipe);
+    plate(len, 0.04, 0.04, cx, 0.56, z, matPipe);
+  };
+  deckRailX(-25.72, -12.8, 15.4);
+  deckRailX(33.42, -12.8, 4); deckRailX(33.42, 11, 15.4);
+  const deckPost = (x, z) => plate(0.06, 1.02, 0.06, x, 0.51, z, matPipe);
+  for (let z = -24; z <= 32; z += 4) {
+    if (z < 8 || z > 20) deckPost(15.42, z);
+    if (z < -16 || z > -4) deckPost(-12.82, z);
+  }
+  for (let x = -12; x <= 15; x += 4) {
+    deckPost(x, -25.72);
+    if (x < 4 || x > 11) deckPost(x, 33.42);
+  }
+  ghostBox(0.25, 1.2, 59.3, 15.42, 0.6, 3.85);
+  ghostBox(0.25, 1.2, 59.3, -12.82, 0.6, 3.85);
+  ghostBox(28.5, 1.2, 0.25, 1.3, 0.6, -25.72);
+  ghostBox(28.5, 1.2, 0.25, 1.3, 0.6, 33.42);
+
+  /* лестницы во внешних полосах; внутреннее перило начинается от t=0.1 — ворота у нижней ступени */
+  const addStairZ = (cx, width, zBot, zTop, innerSign) => {
+    const N = 30, dir = Math.sign(zTop - zBot);
+    for (let i = 0; i < N; i++) {
+      const t = (i + 0.5) / N;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(width, 0.09, 0.44), matDeck);
+      tread.position.set(cx, lerp(0, ROOF_Y, t) - 0.045, lerp(zBot, zTop, t));
+      shipG.add(tread);
+    }
+    strut([cx, -0.16, zBot - dir * 0.3], [cx, ROOF_Y - 0.16, zTop + dir * 0.3], 0.09, matFrame);
+    [cx - width / 2 + 0.08, cx + width / 2 - 0.08].forEach(sx => {
+      const isInner = Math.sign(sx - cx) === innerSign;
+      const t0 = isInner ? 0.1 : 0;
+      strut([sx, lerp(0, ROOF_Y, t0) + 1.0, lerp(zBot, zTop, t0)], [sx, ROOF_Y + 1.0, zTop], 0.035, matPipe);
+      for (let i = isInner ? 1 : 0; i <= 6; i++) {
+        const t = i / 6;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.0, 0.05), matPipe);
+        post.position.set(sx, lerp(0, ROOF_Y, t) + 0.5, lerp(zBot, zTop, t));
+        shipG.add(post);
+      }
+    });
+    [0.3, 0.55, 0.8].forEach(t => {
+      const zz = lerp(zBot, zTop, t), yy = lerp(0, ROOF_Y, t);
+      [-1, 1].forEach(s => {
+        const sup = new THREE.Mesh(new THREE.BoxGeometry(0.1, yy, 0.1), matFrame);
+        sup.position.set(cx + s * (width / 2 - 0.12), yy / 2, zz);
+        shipG.add(sup);
+      });
+    });
+  };
+  const addStairX = (zc, width, xBot, xTop) => {
+    const N = 18;
+    for (let i = 0; i < N; i++) {
+      const t = (i + 0.5) / N;
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.09, width), matDeck);
+      tread.position.set(lerp(xBot, xTop, t), lerp(0, ROOF_Y, t) - 0.045, zc);
+      shipG.add(tread);
+    }
+    strut([xBot - 0.3, -0.16, zc], [xTop + 0.3, ROOF_Y - 0.16, zc], 0.09, matFrame);
+    [zc - width / 2 + 0.08, zc + width / 2 - 0.08].forEach((sz, idx) => {
+      const isInner = idx === 0;
+      const t0 = isInner ? 0.1 : 0;
+      strut([lerp(xBot, xTop, t0), lerp(0, ROOF_Y, t0) + 1.0, sz], [xTop, ROOF_Y + 1.0, sz], 0.035, matPipe);
+      for (let i = isInner ? 1 : 0; i <= 6; i++) {
+        const t = i / 6;
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.0, 0.05), matPipe);
+        post.position.set(lerp(xBot, xTop, t), lerp(0, ROOF_Y, t) + 0.5, sz);
+        shipG.add(post);
+      }
+    });
+    [0.35, 0.65, 0.9].forEach(t => {
+      const xx = lerp(xBot, xTop, t), yy = lerp(0, ROOF_Y, t);
+      [-1, 1].forEach(s => {
+        const sup = new THREE.Mesh(new THREE.BoxGeometry(0.1, yy, 0.1), matFrame);
+        sup.position.set(xx, yy / 2, zc + s * (width / 2 - 0.12));
+        shipG.add(sup);
+      });
+    });
+  };
+  addStairZ(14.62, 1.65, 20, 8, -1);
+  addStairZ(-12.02, 1.65, -16, -4, 1);
+  addStairX(32.62, 1.65, 4, 11);
+
+  /* верхние площадки: от внешней полосы лестниц до края крыши, внутренняя полоса проходит под ними */
+  plate(3.5, 0.12, 2.4, 13.75, 3.10, 7, matDeckDark);
+  plate(3.5, 0.12, 2.4, -11.15, 3.10, -3, matDeckDark);
+  plate(2.4, 0.12, 3.42, 11.3, 3.10, 31.79, matDeckDark);
+  [[15.35, 6], [15.35, 8], [-12.75, -4], [-12.75, -2], [12.35, 33.3], [10.25, 33.3]].forEach(([x, z]) => plate(0.14, 3.1, 0.14, x, 1.55, z, matFrame));
+  plate(0.06, 0.06, 2.4, 15.42, 4.18, 7, matPipe);
+  plate(3.5, 0.06, 0.06, 13.75, 4.18, 5.85, matPipe);
+  plate(0.06, 0.06, 2.4, -12.82, 4.18, -3, matPipe);
+  plate(3.5, 0.06, 0.06, -11.15, 4.18, -1.85, matPipe);
+  plate(2.4, 0.06, 0.06, 11.3, 4.18, 33.42, matPipe);
+  plate(0.06, 0.06, 3.42, 12.45, 4.18, 31.79, matPipe);
+  /* внутренние ограждения лестниц с воротами у нижних ступеней (бывший глухой заслон у шлюза убран) */
+  ghostBox(0.18, 4.4, 10.3, 13.82, 2.1, 13.35);
+  ghostBox(0.18, 4.4, 10.3, -11.28, 2.1, -9.35);
+  ghostBox(4.6, 4.4, 0.18, 7.8, 2.1, 31.88);
+
+  /* крыша */
+  plate(21.4, 0.15, 54, 1.3, 3.08, 3, matDeckDark);
+  const parapet = (w, d, x, z) => {
+    plate(w, 0.22, d, x, 3.27, z, matWallDark);
+    plate(w, 0.06, d, x, 4.12, z, matPipe);
+  };
+  parapet(0.14, 30.6, 11.9, -8.5); parapet(0.14, 20.6, 11.9, 19.5);
+  parapet(0.14, 18.4, -9.3, -14.6); parapet(0.14, 32.4, -9.3, 13.6);
+  parapet(21.0, 0.14, 1.3, -23.8); parapet(19.2, 0.14, 0.2, 29.8);
+  const roofPost = (x, z) => plate(0.06, 0.95, 0.06, x, 3.64, z, matPipe);
+  for (let z = -23; z <= 30; z += 5) {
+    if (z < 6 || z > 10) roofPost(11.9, z);
+    if (z < -6 || z > -3) roofPost(-9.3, z);
+  }
+  for (let x = -9; x <= 11; x += 4) {
+    roofPost(x, -23.8);
+    if (x < 10) roofPost(x, 29.8);
+  }
+  ghostBox(0.22, 1.1, 30.6, 11.82, 3.65, -8.5);
+  ghostBox(0.22, 1.1, 20.6, 11.82, 3.65, 19.5);
+  ghostBox(0.22, 1.1, 18.4, -9.32, 3.65, -14.6);
+  ghostBox(0.22, 1.1, 32.4, -9.32, 3.65, 13.6);
+  ghostBox(21.2, 1.1, 0.22, 1.3, 3.65, -23.82);
+  ghostBox(19.2, 1.1, 0.22, 0.2, 3.65, 29.82);
+
+  solidBox(1.5, 0.35, 2.1, 1.3, 3.33, -12, matWallDark);
+  solidBox(1.5, 0.35, 2.1, 1.3, 3.33, 3, matWallDark);
+  solidBox(1.5, 0.35, 2.1, 1.3, 3.33, 17, matWallDark);
+  [[-7, -20], [9.5, -18], [-7, 24], [9.5, 26]].forEach(([vx, vz]) => {
+    const vent = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.8, 14), matPipe);
+    vent.position.set(vx, 3.55, vz); shipG.add(vent);
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 14), matFrame);
+    cap.position.set(vx, 3.99, vz); shipG.add(cap);
+    ghostBox(0.85, 0.95, 0.85, vx, 3.6, vz);
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.72, 20, 14), matSuit);
+  dome.scale.y = 0.62; dome.position.set(8, 3.16, 22); shipG.add(dome);
+  ghostBox(1.4, 0.9, 1.4, 8, 3.6, 22);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.07, 2.3, 10), matPipe);
+  mast.position.set(-4, 4.3, -20); shipG.add(mast);
+  const cross1 = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.05), matPipe);
+  cross1.position.set(-4, 5.15, -20); shipG.add(cross1);
+  const cross2 = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.8), matPipe);
+  cross2.position.set(-4, 4.85, -20); shipG.add(cross2);
+  blinker(-4, 5.48, -20, 0xff4455, 2.2);
+  ghostBox(0.3, 2.3, 0.3, -4, 4.3, -20);
+  for (let z = -18; z <= 24; z += 7) plate(0.5, 0.04, 0.16, 1.3, 3.18, z, matNeonPilot);
 }
 
 /* МЕБЕЛЬ */
@@ -1243,7 +1472,6 @@ function buildFurniture(){
   });
   blinker(-6.85, 2.2, -16, 0x3dff8a, 1.3); blinker(6.85, 2.2, -16, 0xffa040, 2.6);
 
-  /* === ГЛАВНЫЙ ПУЛЬТ ПИЛОТА: детализация (без неоновой полосы) === */
   {
     const pg = new THREE.Group();
     pg.position.set(0, 0, PILOT_CONSOLE_Z);
@@ -1253,14 +1481,12 @@ function buildFurniture(){
     const mBtnAmber = new THREE.MeshBasicMaterial({ color: 0xd98a2e });
     const mBtnGreen = new THREE.MeshBasicMaterial({ color: 0x2e9e62 });
     const btnMats = [mBtnCyan, mBtnAmber, mBtnGreen, mDarkBtn];
-
     const panel = new THREE.Group();
     panel.position.set(0, 1.18, 0.02);
     panel.rotation.x = 0.42;
     pg.add(panel);
     const panelBase = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.07, 0.66), matWallDark);
     panel.add(panelBase);
-
     const panelScreen = (x, w, h, tex) => {
       const bezel = new THREE.Mesh(new THREE.BoxGeometry(w + 0.1, 0.035, h + 0.1), mDarkBtn);
       bezel.position.set(x, 0.045, -0.02); panel.add(bezel);
@@ -1272,12 +1498,10 @@ function buildFurniture(){
     panelScreen(-1.18, 0.68, 0.4, texScreen(0));
     panelScreen(0, 1.25, 0.46, smapTex);
     panelScreen(1.18, 0.68, 0.4, texScreen(2));
-
     [-0.74, 0.74].forEach(sx => {
       const seam = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.56), matFrame);
       seam.position.set(sx, 0.055, -0.02); panel.add(seam);
     });
-
     for (let i = 0; i < 17; i++) {
       const btn = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.03, 0.06), btnMats[i % 4]);
       btn.position.set(-1.45 + i * 0.18, 0.055, 0.27);
@@ -1297,7 +1521,6 @@ function buildFurniture(){
       pointer.position.set(kx + Math.sin(ka) * 0.035, 0.09, 0.05 + Math.cos(ka) * 0.035);
       pointer.rotation.y = ka; panel.add(pointer);
     });
-
     const joyPed = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.34), matWallDark);
     joyPed.position.set(0, 1.06, 0.52); pg.add(joyPed);
     const joyBase = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.06, 16), matFrame);
@@ -1309,7 +1532,6 @@ function buildFurniture(){
     ball.position.set(0, 1.507, 0.647); pg.add(ball);
     const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, 0.07), mDarkBtn);
     trigger.position.set(0, 1.49, 0.6); trigger.rotation.x = 0.38; pg.add(trigger);
-
     const thrPed = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.14, 0.44), matWallDark);
     thrPed.position.set(0.88, 1.05, 0.48); pg.add(thrPed);
     const thrSlot = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.03, 0.3), mDarkBtn);
@@ -1318,7 +1540,6 @@ function buildFurniture(){
     thrLever.position.set(0.88, 1.28, 0.42); thrLever.rotation.x = -0.45; pg.add(thrLever);
     const thrGrip = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.18), mDarkBtn);
     thrGrip.position.set(0.88, 1.433, 0.347); thrGrip.rotation.x = -0.45; pg.add(thrGrip);
-
     const tbPed = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.12, 0.3), matWallDark);
     tbPed.position.set(-0.88, 1.04, 0.48); pg.add(tbPed);
     const tbRing = new THREE.Mesh(new THREE.TorusGeometry(0.095, 0.018, 8, 20), matFrame);
@@ -1326,31 +1547,26 @@ function buildFurniture(){
     const tbBall = new THREE.Mesh(new THREE.SphereGeometry(0.09, 18, 14),
       new THREE.MeshStandardMaterial({ color: 0x1d4e79, roughness: 0.25, metalness: 0.1 }));
     tbBall.scale.y = 0.75; tbBall.position.set(-0.88, 1.16, 0.48); pg.add(tbBall);
-
     const plate = signPlane('ГЛАВНЫЙ ПУЛЬТ', 1.25, 0.26);
     plate.position.set(0, 0.38, 0.415); pg.add(plate);
-
     [-1.2, 1.2].forEach((lx, i) => {
       for (let j = 0; j < 4; j++) {
         const lm = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.035, 0.02), btnMats[(i + j) % 4]);
         lm.position.set(lx + (j - 1.5) * 0.16, 0.62, 0.415); pg.add(lm);
       }
     });
-
     for (let i = 0; i < 5; i++) {
       const slat = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.045, 0.03), mDarkBtn);
       slat.position.set(0, 0.34 + i * 0.11, -0.415); pg.add(slat);
     }
     const hazardStrip = new THREE.Mesh(new THREE.BoxGeometry(3.0, 0.16, 0.025), matHazard);
     hazardStrip.position.set(0, 0.17, -0.41); pg.add(hazardStrip);
-
     [-1, 1].forEach(s => {
       const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 0.5), matFrame);
       hatch.position.set(s * 1.715, 0.58, 0); pg.add(hatch);
       const handle = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.18), mDarkBtn);
       handle.position.set(s * 1.735, 0.58, 0.12); pg.add(handle);
     });
-
     const conduit = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 1.12, 10), matPipe);
     conduit.position.set(1.62, 0.56, 0.36); pg.add(conduit);
     const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), matPipe);
@@ -1719,8 +1935,9 @@ function seatCamTgt() { return new THREE.Vector3(Math.sin(yawOff) * -7, 1.35 + p
 function walkCamWorld(px, pz, yaw, pitch, dist) {
   const p = pitch === undefined ? orbit.pitch : pitch;
   let d = dist === undefined ? orbit.dist : dist;
+  const gy = player.y || 0;
   shipG.updateMatrixWorld(true);
-  const headL = new THREE.Vector3(px, 1.38, pz);
+  const headL = new THREE.Vector3(px, gy + 1.38, pz);
   const headW = shipG.localToWorld(headL.clone());
   const cp = Math.cos(p), sp = Math.sin(p);
   const dirL = new THREE.Vector3(Math.sin(yaw) * cp, sp, Math.cos(yaw) * cp);
@@ -1730,7 +1947,7 @@ function walkCamWorld(px, pz, yaw, pitch, dist) {
   const hits = ray.intersectObjects(occluders, false);
   if (hits.length) d = Math.max(0.7, hits[0].distance - 0.3);
   const camL = headL.addScaledVector(dirL, d);
-  camL.y = clamp(camL.y, 0.35, 2.62);
+  camL.y = clamp(camL.y, gy + 0.35, gy + 2.62);
   return { pos: shipG.localToWorld(camL), tgt: headW };
 }
 
@@ -1738,6 +1955,7 @@ function actSit() {
   if (mode !== 'walk' || seatAnim) return;
   mode = 'trans';
   resetCameraFov();
+  player.y = 0; player.onRoof = false;
   yawOff = 0; pitchOff = 0;
   pilotSeatYaw = Math.PI;
   if (pilotSeatG) pilotSeatG.rotation.y = pilotSeatYaw;
@@ -1807,8 +2025,8 @@ function updateSitAnim(dt) {
   player.x = px; player.z = pz; player.yaw = yaw; player.moving = moving;
   playerG.position.set(px, 0, pz);
   playerG.rotation.y = yaw;
-
-  shipG.updateMatrixWorld(true);
+  
+    shipG.updateMatrixWorld(true);
   const follow = walkCamWorld(px, pz, orbit.yaw);
   let camPos = follow.pos, camTgt = follow.tgt;
   if (u >= 0.72) {
@@ -2010,13 +2228,50 @@ function bindInput() {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
 }
 
+/* ВЫСОТА ПОЛА: внутренняя полоса палубы 0, внешние полосы — лестницы, крыша 3.16.
+   Под верхними площадками на уровне палубы (y<2, не onRoof) высота остаётся 0 — там проход под настилом. */
+function groundTargetAt(x, z) {
+  if (x >= 13.8 && x <= 15.5 && z >= 5.8 && z <= 20.15) {
+    if (z < 8.05 && !player.onRoof && (player.y || 0) < 2) return 0;
+    const h = clamp((20 - z) / 12, 0, 1) * 3.16;
+    if (h > 3.05) player.onRoof = true;
+    if (h < 0.05) player.onRoof = false;
+    return h;
+  }
+  if (x >= -12.9 && x <= -11.2 && z >= -16.15 && z <= -1.8) {
+    if (z > -4.05 && !player.onRoof && (player.y || 0) < 2) return 0;
+    const h = clamp((z + 16) / 12, 0, 1) * 3.16;
+    if (h > 3.05) player.onRoof = true;
+    if (h < 0.05) player.onRoof = false;
+    return h;
+  }
+  if (z >= 31.8 && z <= 33.5 && x >= 3.9 && x <= 12.55) {
+    if (x > 11.05 && !player.onRoof && (player.y || 0) < 2) return 0;
+    const h = clamp((x - 4) / 7, 0, 1) * 3.16;
+    if (h > 3.05) player.onRoof = true;
+    if (h < 0.05) player.onRoof = false;
+    return h;
+  }
+  if (player.onRoof) {
+    if (x >= 11.8 && x <= 15.5 && z >= 5.8 && z <= 8.2) return 3.16;
+    if (x >= -12.9 && x <= -9.2 && z >= -4.2 && z <= -1.8) return 3.16;
+    if (x >= 10.1 && x <= 12.55 && z >= 29.8 && z <= 33.5) return 3.16;
+    if (x >= -9.4 && x <= 12 && z >= -24 && z <= 30) return 3.16;
+    player.onRoof = false;
+  }
+  return 0;
+}
+
 /* ДВИЖЕНИЕ И КОЛЛИЗИИ */
 function resolveCollide(px, pz){
   let x = px, z = pz;
+  const py = player.y || 0;
   for (let k = 0; k < 2; k++){
     for (const c of colliders){
       if (c.door && c.door.t > 0.7) continue;
-      if (c.y0 !== undefined && c.y0 > 1.62) continue;
+      if (c.y0 !== undefined) {
+        if (c.y0 > py + 1.62 || c.y1 < py + 0.25) continue;
+      } else if (py > 2.5) continue;
       const cx = clamp(x, c.x1, c.x2), cz = clamp(z, c.z1, c.z2);
       const dx = x - cx, dz = z - cz, d2 = dx * dx + dz * dz;
       if (d2 < PR2){
@@ -2068,7 +2323,10 @@ function updateWalk(dt){
     player.stam = Math.min(100, player.stam + dt * 5);
     lerpPoseIdle(dt);
   }
-  playerG.position.set(player.x, 0, player.z);
+  const targetY = groundTargetAt(player.x, player.z);
+  player.y = lerp(player.y || 0, targetY, clamp(dt * 9, 0, 1));
+  if (Math.abs(player.y - targetY) < 0.02) player.y = targetY;
+  playerG.position.set(player.x, player.y, player.z);
   playerG.rotation.y = player.yaw;
   if (player.moving){
     const sw = Math.sin(player.phase) * 0.55;
@@ -2091,7 +2349,7 @@ function lerpPoseIdle(dt){
 function updateDoors(dt){
   for (const d of doors){
     const dist = Math.hypot(player.x - d.cx, player.z - d.cz);
-    if (d.auto && mode !== 'trans'){
+    if (d.auto && mode !== 'trans' && (player.y || 0) < 1){
       if (dist < 2.3) d.target = 1;
       else if (dist > 3.2 && T > d.manualT && !(d.t > 0.5 && dist < 1.5)) d.target = 0;
     }
@@ -2106,7 +2364,7 @@ function updateDoors(dt){
 /* ПОДСКАЗКИ И ПОДСВЕТКА */
 function updateInteract(){
   let best = null, bd = 1e9;
-  if (mode === 'walk'){
+  if (mode === 'walk' && (player.y || 0) < 1){
     for (const it of interactables){
       if (it.enabled && !it.enabled()) continue;
       const dx = player.x - it.pos.x, dz = player.z - it.pos.z;
@@ -2304,7 +2562,8 @@ function updateCamera() {
     return;
   }
 
-  const headL = _v1.set(player.x, 1.38, player.z);
+  const gy = player.y || 0;
+  const headL = _v1.set(player.x, gy + 1.38, player.z);
   const cp = Math.cos(orbit.pitch), sp = Math.sin(orbit.pitch);
   const dirL = _v2.set(Math.sin(orbit.yaw) * cp, sp, Math.cos(orbit.yaw) * cp);
 
@@ -2319,7 +2578,7 @@ function updateCamera() {
   if (hits.length) d = Math.max(0.7, hits[0].distance - 0.3);
 
   const camL = _v4.copy(headL).addScaledVector(dirL, d);
-  camL.y = clamp(camL.y, 0.35, 2.62);
+  camL.y = clamp(camL.y, gy + 0.35, gy + 2.62);
   shipG.localToWorld(camL);
   camera.position.copy(camL);
   camera.lookAt(headW);
@@ -2401,7 +2660,7 @@ function updateHUD(dt){
   if (hudAcc < 0.12) return;
   hudAcc = 0;
   const room = roomAt(player.x, player.z);
-  E.roomName.textContent = room.n;
+  E.roomName.textContent = (player.y || 0) > 2 ? 'ВЕРХНЯЯ ПАЛУБА · КРЫША' : room.n;
   const sr = E.stReactor;
   sr.textContent = reactorOn ? 'АКТИВЕН' : 'ОСТАНОВЛЕН';
   sr.classList.toggle('ok', reactorOn); sr.classList.toggle('bad', !reactorOn);
@@ -2472,8 +2731,8 @@ function animate(){
 
 /* отладочный доступ */
 window.__dbg = {
-  teleport: (x, z) => { player.x = x; player.z = z; playerG.position.set(x, 0, z); },
-  state: () => ({ mode, px: +player.x.toFixed(2), pz: +player.z.toFixed(2), yaw: +player.yaw.toFixed(2),
+  teleport: (x, z) => { player.x = x; player.z = z; player.y = 0; player.onRoof = false; playerG.position.set(x, 0, z); },
+  state: () => ({ mode, px: +player.x.toFixed(2), pz: +player.z.toFixed(2), py: +player.y.toFixed(2), onRoof: player.onRoof, yaw: +player.yaw.toFixed(2),
     seatYaw: +pilotSeatYaw.toFixed(2), anim: seatAnim ? seatAnim.type : null,
     outerT: outerDoor ? +outerDoor.t.toFixed(2) : 0,
     spd: +ship.speed.toFixed(1), thrust: +(ship.thrust || 0).toFixed(2), roll: Math.round(-ship.roll * 180 / Math.PI), react: reactorOn, fuel: Math.round(ship.fuel), suit: player.suit,
