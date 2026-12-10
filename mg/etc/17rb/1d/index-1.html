@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Кокпит · пилот · HUD</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:monospace;color:#9fe8ff;}
+  canvas{display:block;}
+  #hud-overlay{position:fixed;inset:0;pointer-events:none;z-index:10;}
+  .hud-panel{position:absolute;background:rgba(0,20,30,0.55);
+    border:1px solid rgba(80,220,255,0.35);border-radius:6px;padding:10px 14px;
+    font-size:13px;line-height:1.55;letter-spacing:.5px;backdrop-filter:blur(2px);
+    box-shadow:0 0 20px rgba(0,200,255,0.08) inset;}
+  .hud-panel b{color:#e8fbff;}
+  .hud-panel .lbl{color:#5aa8c8;font-size:11px;text-transform:uppercase;}
+  .hud-panel .val{color:#e8fbff;font-size:15px;font-weight:bold;}
+  .hud-panel .warn{color:#ffb060;}
+  .hud-panel .crit{color:#ff6060;}
+  .hud-panel .ok{color:#7fffa0;}
+  #p-tl{left:20px;top:20px;min-width:200px;}
+  #p-tr{right:20px;top:20px;min-width:190px;text-align:right;}
+  #p-bl{left:20px;bottom:20px;min-width:220px;}
+  #p-br{right:20px;bottom:20px;min-width:200px;text-align:right;}
+  #p-tc{left:50%;top:16px;transform:translateX(-50%);text-align:center;min-width:260px;}
+  #crosshair{position:fixed;left:50%;top:50%;width:60px;height:60px;
+    transform:translate(-50%,-50%);z-index:10;pointer-events:none;}
+  #crosshair::before,#crosshair::after{content:"";position:absolute;background:rgba(120,240,255,0.75);}
+  #crosshair::before{left:50%;top:0;width:1px;height:100%;transform:translateX(-50%);}
+  #crosshair::after{top:50%;left:0;height:1px;width:100%;transform:translateY(-50%);}
+  #crosshair .dot{position:absolute;left:50%;top:50%;width:4px;height:4px;
+    background:#7ff0ff;border-radius:50%;transform:translate(-50%,-50%);}
+  #crosshair .ring{position:absolute;left:50%;top:50%;width:38px;height:38px;
+    border:1px solid rgba(120,240,255,0.4);border-radius:50%;transform:translate(-50%,-50%);}
+  #mode-badge{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);
+    padding:8px 20px;border-radius:20px;font-size:13px;letter-spacing:2px;
+    z-index:10;pointer-events:none;border:1px solid;}
+  #mode-badge.ship{background:rgba(0,40,60,0.7);color:#7ff0ff;border-color:#3aa0c0;}
+  #mode-badge.pilot{background:rgba(60,40,0,0.7);color:#ffcc80;border-color:#c09040;}
+  #help{position:fixed;right:20px;bottom:20px;font-size:11px;color:#4a7a90;
+    z-index:10;text-align:right;line-height:1.7;pointer-events:none;}
+  #help b{color:#9fe8ff;}
+  #toast{position:fixed;left:50%;top:70%;transform:translateX(-50%);
+    padding:10px 24px;background:rgba(0,20,30,0.85);border:1px solid #3aa0c0;
+    border-radius:4px;color:#9fe8ff;font-size:13px;z-index:10;opacity:0;
+    transition:opacity .3s;pointer-events:none;}
+</style>
+</head>
+<body>
+<div id="hud-overlay">
+  <!-- Верхний левый: навигация -->
+  <div class="hud-panel" id="p-tl">
+    <div class="lbl">Навигация</div>
+    <div>Скорость <span class="val" id="h-speed">0</span> км/с</div>
+    <div>До звезды <span class="val" id="h-dist">—</span></div>
+    <div>Курс <span class="val" id="h-heading">—</span></div>
+    <div>Тяга <span class="val" id="h-thrust">0%</span></div>
+    <div style="margin-top:6px;height:6px;background:#0a2030;border-radius:3px;overflow:hidden;">
+      <div id="h-thrustbar" style="height:100%;width:0%;background:linear-gradient(90deg,#3aa0c0,#7ff0ff);transition:width .1s;"></div>
+    </div>
+  </div>
+
+  <!-- Верхний центр: статус -->
+  <div class="hud-panel" id="p-tc">
+    <div class="lbl">Состояние</div>
+    <div><span id="h-status" class="ok">СИСТЕМЫ В НОРМЕ</span></div>
+  </div>
+
+  <!-- Верхний правый: системы -->
+  <div class="hud-panel" id="p-tr">
+    <div class="lbl">Системы</div>
+    <div>Топливо <span class="val" id="h-fuel">100%</span></div>
+    <div>Температура <span class="val" id="h-temp">22°C</span></div>
+    <div>Кислород <span class="val" id="h-o2">100%</span></div>
+    <div>Щиты <span class="val" id="h-shield">100%</span></div>
+  </div>
+
+  <!-- Нижний левый: радар -->
+  <div class="hud-panel" id="p-bl">
+    <div class="lbl">Радар</div>
+    <canvas id="radar" width="160" height="160" style="display:block;margin-top:6px;"></canvas>
+  </div>
+
+  <!-- Нижний правый: пилот -->
+  <div class="hud-panel" id="p-br">
+    <div class="lbl">Пилот</div>
+    <div>Статус <span class="val" id="h-pilot">В КРЕСЛЕ</span></div>
+    <div>Пульс <span class="val" id="h-pulse">68</span> уд/мин</div>
+    <div>Позиция <span class="val" id="h-ppos">—</span></div>
+  </div>
+</div>
+
+<div id="crosshair"><div class="ring"></div><div class="dot"></div></div>
+<div id="mode-badge" class="ship">РЕЖИМ: КОРАБЛЬ</div>
+<div id="help">
+  <b>WASD</b> — движение / пилот · <b>Q/E</b> — крен · <b>↑/↓</b> — тангаж<br>
+  <b>F</b> — встать/сесть · <b>Tab</b> — режим корабль/пилот
+</div>
+<div id="toast"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+// ═══════════════════════════════════════════════════════════════════
+// 1. СЦЕНА, КАМЕРА
+// ═══════════════════════════════════════════════════════════════════
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x0a0e1a, 0.00004);
+
+const camera = new THREE.PerspectiveCamera(65, innerWidth/innerHeight, 0.05, 500000);
+
+// ═══════════════════════════════════════════════════════════════════
+// 2. КОСМОС: звезда, планета, станция, фон
+// ═══════════════════════════════════════════════════════════════════
+const starR = 2400;
+const star = new THREE.Mesh(
+  new THREE.SphereGeometry(starR, 64, 64),
+  new THREE.MeshBasicMaterial({ color: 0xfff6e0 })
+);
+scene.add(star);
+const corona = new THREE.Mesh(
+  new THREE.SphereGeometry(starR * 1.33, 48, 48),
+  new THREE.MeshBasicMaterial({ color: 0xffd9a0, transparent: true, opacity: 0.10,
+    blending: THREE.AdditiveBlending, depthWrite: false })
+);
+scene.add(corona);
+for (let i = 0; i < 4; i++) {
+  const h = new THREE.Mesh(
+    new THREE.SphereGeometry(starR * (1.5 + i * 0.4), 24, 24),
+    new THREE.MeshBasicMaterial({ color: 0xffe6b0, transparent: true,
+      opacity: 0.05 - i * 0.01, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  scene.add(h);
+}
+
+const planetPos = new THREE.Vector3(38000, 0, 0);
+function makePlanetTexture() {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#1a3a6a'; ctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 30; i++) {
+    const x = Math.random()*512, y = 50 + Math.random()*156, r = 10 + Math.random()*40;
+    const g = ctx.createRadialGradient(x,y,0,x,y,r);
+    g.addColorStop(0,'rgba(60,110,80,0.9)'); g.addColorStop(1,'rgba(60,110,80,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fill();
+  }
+  return new THREE.CanvasTexture(c);
+}
+const planet = new THREE.Mesh(
+  new THREE.SphereGeometry(70, 48, 48),
+  new THREE.MeshStandardMaterial({ map: makePlanetTexture(), roughness: 0.9 })
+);
+planet.position.copy(planetPos);
+scene.add(planet);
+
+const sunLight = new THREE.PointLight(0xfff3e0, 2.2, 0, 0);
+sunLight.position.set(0, 0, 0);
+scene.add(sunLight);
+scene.add(new THREE.AmbientLight(0x1a2430, 0.3));
+
+const starsBG = new THREE.Points(
+  new THREE.BufferGeometry(),
+  new THREE.PointsMaterial({ color: 0xcfd8e3, size: 0.8, sizeAttenuation: true })
+);
+const sp = [];
+for (let i = 0; i < 4000; i++) {
+  const r = 40000 + Math.random()*120000;
+  const t = Math.random()*Math.PI*2;
+  const p = Math.acos(2*Math.random()-1);
+  sp.push(Math.sin(p)*Math.cos(t)*r, Math.sin(p)*Math.sin(t)*r, Math.cos(p)*r);
+}
+starsBG.geometry.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+scene.add(starsBG);
+
+// ═══════════════════════════════════════════════════════════════════
+// 3. КАБИНА КОСМОЛЁТА (внутренняя, больший обзор)
+// ═══════════════════════════════════════════════════════════════════
+const cockpit = new THREE.Group();
+scene.add(cockpit);
+
+const matFrame  = new THREE.MeshStandardMaterial({ color: 0x2a3038, roughness: 0.6, metalness: 0.7 });
+const matPanel  = new THREE.MeshStandardMaterial({ color: 0x141a20, roughness: 0.8, metalness: 0.3 });
+const matSeat   = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.9, metalness: 0.1 });
+const matGlass  = new THREE.MeshBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.04,
+  side: THREE.DoubleSide, depthWrite: false });
+
+// Размеры кабины (в метрах, 1 ед. = 1 м для интерьера)
+const CAB_W = 3.2, CAB_D = 2.6, CAB_H = 2.4;
+const EYE_Y = 1.55;
+
+// Пол
+const floor = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.08, CAB_D), matPanel);
+floor.position.y = 0.04;
+cockpit.add(floor);
+
+// Потолок
+const ceiling = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.08, CAB_D), matPanel);
+ceiling.position.y = CAB_H;
+cockpit.add(ceiling);
+
+// Задняя стена (за креслом) — глухая
+const backWall = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, CAB_H, 0.1), matFrame);
+backWall.position.set(0, CAB_H/2, CAB_D/2 - 0.05);
+cockpit.add(backWall);
+
+// Боковые стены — с окнами (снизу и сверху полосы, по центру — стекло)
+function sideWall(sign) {
+  const g = new THREE.Group();
+  // нижняя полоса
+  const lower = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, CAB_D), matFrame);
+  lower.position.set(sign * CAB_W/2, 0.25, 0);
+  g.add(lower);
+  // верхняя полоса (над окном)
+  const upper = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.5, CAB_D), matFrame);
+  upper.position.set(sign * CAB_W/2, CAB_H - 0.25, 0);
+  g.add(upper);
+  // угловые стойки
+  for (const z of [-CAB_D/2 + 0.1, CAB_D/2 - 0.1]) {
+    const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, CAB_H, 0.12), matFrame);
+    pillar.position.set(sign * CAB_W/2, CAB_H/2, z);
+    g.add(pillar);
+  }
+  // стекло
+  const glass = new THREE.Mesh(new THREE.BoxGeometry(0.02, CAB_H - 1.0, CAB_D - 0.4), matGlass);
+  glass.position.set(sign * CAB_W/2, CAB_H/2, 0);
+  g.add(glass);
+  // подсветка по краю окна
+  const strip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.02, 0.04, CAB_D - 0.4),
+    new THREE.MeshBasicMaterial({ color: 0x3aa0c0 })
+  );
+  strip.position.set(sign * (CAB_W/2 - 0.01), CAB_H - 0.55, 0);
+  g.add(strip);
+  return g;
+}
+cockpit.add(sideWall(-1));
+cockpit.add(sideWall(1));
+
+// ПЕРЕДНЯЯ СТЕНА — большое обзорное окно
+// Рама: нижняя панель (консоль), верхняя балка, две стойки по краям
+const frontLower = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.7, 0.15), matFrame);
+frontLower.position.set(0, 0.35, -CAB_D/2 + 0.075);
+cockpit.add(frontLower);
+
+const frontUpper = new THREE.Mesh(new THREE.BoxGeometry(CAB_W, 0.35, 0.15), matFrame);
+frontUpper.position.set(0, CAB_H - 0.175, -CAB_D/2 + 0.075);
+cockpit.add(frontUpper);
+
+for (const x of [-CAB_W/2 + 0.08, CAB_W/2 - 0.08]) {
+  const p = new THREE.Mesh(new THREE.BoxGeometry(0.12, CAB_H, 0.12), matFrame);
+  p.position.set(x, CAB_H/2, -CAB_D/2 + 0.08);
+  cockpit.add(p);
+}
+
+// Стекло лобовое
+const frontGlass = new THREE.Mesh(new THREE.BoxGeometry(CAB_W - 0.3, CAB_H - 1.05, 0.02), matGlass);
+frontGlass.position.set(0, CAB_H/2 - 0.1, -CAB_D/2 + 0.05);
+cockpit.add(frontGlass);
+
+// Консоль пилота (перед креслом)
+const console3D = new THREE.Group();
+console3D.position.set(0, 0, -CAB_D/2 + 0.7);
+cockpit.add(console3D);
+
+const consoleBase = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.15, 0.5), matPanel);
+consoleBase.position.set(0, 0.85, 0);
+console3D.add(consoleBase);
+
+// Экранчики на консоли (эмиссивные)
+for (let i = 0; i < 3; i++) {
+  const scr = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.35, 0.22),
+    new THREE.MeshBasicMaterial({ color: [0x3aa0c0, 0x60c080, 0xc0a040][i] })
+  );
+  scr.position.set(-0.5 + i * 0.5, 0.86, -0.26);
+  scr.rotation.x = -Math.PI / 2 + 0.3;
+  console3D.add(scr);
+}
+
+// Подсветка консоли
+const consoleLight = new THREE.PointLight(0x3aa0c0, 0.6, 2.5);
+consoleLight.position.set(0, 1.1, -0.5);
+console3D.add(consoleLight);
+
+// КРЕСЛО ПИЛОТА
+const seat = new THREE.Group();
+seat.position.set(0, 0, 0.2);  // чуть ближе к центру
+cockpit.add(seat);
+
+const seatBase = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.12, 0.7), matSeat);
+seatBase.position.y = 0.45;
+seat.add(seatBase);
+
+const seatBack = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.9, 0.12), matSeat);
+seatBack.position.set(0, 0.95, 0.3);
+seatBack.rotation.x = -0.1;
+seat.add(seatBack);
+
+const seatHead = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.25, 0.1), matSeat);
+seatHead.position.set(0, 1.5, 0.32);
+seat.add(seatHead);
+
+// Подлокотники
+for (const s of [-1, 1]) {
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.6), matSeat);
+  arm.position.set(s * 0.4, 0.7, 0.05);
+  seat.add(arm);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 4. ПИЛОТ (человек, вид сзади)
+// ═══════════════════════════════════════════════════════════════════
+const pilot = new THREE.Group();
+cockpit.add(pilot);
+
+const matSuit   = new THREE.MeshStandardMaterial({ color: 0x3a4a5a, roughness: 0.7, metalness: 0.2 });
+const matSuitD  = new THREE.MeshStandardMaterial({ color: 0x2a3642, roughness: 0.8, metalness: 0.2 });
+const matSkin   = new THREE.MeshStandardMaterial({ color: 0xc89a7a, roughness: 0.9 });
+const matHelmet = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.4, metalness: 0.6 });
+
+// Торс
+const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.45, 4, 8), matSuit);
+torso.position.y = 1.05;
+pilot.add(torso);
+
+// Голова (шлем)
+const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 16, 16), matHelmet);
+head.position.y = 1.52;
+pilot.add(head);
+
+// «Забрало» сзади — тёмная полоска (визуально вид сзади)
+const visor = new THREE.Mesh(
+  new THREE.SphereGeometry(0.162, 16, 16, 0, Math.PI*2, 0, Math.PI/2),
+  new THREE.MeshStandardMaterial({ color: 0x1a2030, roughness: 0.3, metalness: 0.8 })
+);
+visor.position.y = 1.52;
+visor.rotation.x = Math.PI;  // задняя полусфера
+pilot.add(visor);
+
+// Плечи
+for (const s of [-1, 1]) {
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 12), matSuitD);
+  shoulder.position.set(s * 0.24, 1.35, 0);
+  pilot.add(shoulder);
+}
+
+// Руки (согнуты — на консоли)
+const armL = new THREE.Group();
+armL.position.set(-0.24, 1.3, 0);
+pilot.add(armL);
+const upperArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.3, 4, 8), matSuit);
+upperArmL.position.y = -0.15;
+upperArmL.rotation.x = -0.4;
+upperArmL.position.z = -0.1;
+armL.add(upperArmL);
+const foreArmL = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.28, 4, 8), matSuit);
+foreArmL.position.set(0, -0.38, -0.28);
+foreArmL.rotation.x = 0.7;
+armL.add(foreArmL);
+
+const armR = armL.clone();
+armR.position.x = 0.24;
+pilot.add(armR);
+
+// Ноги (сидят — согнуты)
+for (const s of [-1, 1]) {
+  const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.35, 4, 8), matSuitD);
+  thigh.position.set(s * 0.13, 0.75, -0.1);
+  thigh.rotation.x = Math.PI / 2;
+  pilot.add(thigh);
+  const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.35, 4, 8), matSuitD);
+  shin.position.set(s * 0.13, 0.4, -0.45);
+  shin.rotation.x = 0.2;
+  pilot.add(shin);
+  const boot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.1, 0.22), matSuitD);
+  boot.position.set(s * 0.13, 0.2, -0.55);
+  pilot.add(boot);
+}
+
+// Спинка кресла видна сзади пилота — пилот сидит В кресле
+pilot.position.set(0, 0, 0);  // сидит на кресле (seat в {0,0,0.2})
+// Поднимем пилота на сиденье
+pilot.position.y = 0.45;
+pilot.position.z = 0.15;
+
+// ═══════════════════════════════════════════════════════════════════
+// 5. КОРАБЛЬ (движение в космосе)
+// ═══════════════════════════════════════════════════════════════════
+const ship = {
+  pos: new THREE.Vector3(planetPos.x - 4000, 100, 0),
+  yaw: Math.PI / 2, pitch: 0, roll: 0,
+  speed: 0, maxSpeed: 500,
+  fuel: 100, temp: 22, o2: 100, shield: 100,
+  thrust: 0
+};
+
+// ═══════════════════════════════════════════════════════════════════
+// 6. ПИЛОТ: состояние
+// ═══════════════════════════════════════════════════════════════════
+const pilotState = {
+  sitting: true,
+  pos: new THREE.Vector3(0, 0, 0.15),  // локально в кабине
+  yaw: 0,  // поворот пилота
+  walkSpeed: 1.6
+};
+
+// Позиция стоя у кресла
+const STAND_POS = new THREE.Vector3(0, 0, 0.9);  // чуть сзади кресла
+const SEAT_POS = new THREE.Vector3(0, 0, 0.15);
+
+// ═══════════════════════════════════════════════════════════════════
+// 7. РЕЖИМ: корабль / пилот
+// ═══════════════════════════════════════════════════════════════════
+let mode = 'ship';  // 'ship' | 'pilot'
+
+function setMode(m) {
+  mode = m;
+  const badge = document.getElementById('mode-badge');
+  if (m === 'ship') {
+    badge.textContent = 'РЕЖИМ: КОРАБЛЬ';
+    badge.className = 'ship';
+    toast('Управление кораблём · WASD');
+  } else {
+    badge.textContent = 'РЕЖИМ: ПИЛОТ';
+    badge.className = 'pilot';
+    toast('Управление пилотом · WASD ходить');
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 8. УПРАВЛЕНИЕ
+// ═══════════════════════════════════════════════════════════════════
+const keys = {};
+const KEY_MAP = {
+  'w':'w','s':'s','a':'a','d':'d','q':'q','e':'e',
+  'ц':'w','ы':'s','ф':'a','в':'d','й':'q','у':'e',
+  'ArrowUp':'up','ArrowDown':'down','ArrowLeft':'left','ArrowRight':'right',
+  'Tab':'tab','f':'f','F':'f','а':'f','А':'f'
+};
+addEventListener('keydown', e => {
+  const k = KEY_MAP[e.key] || e.key;
+  keys[k] = true;
+  if (k === 'tab') { e.preventDefault(); setMode(mode === 'ship' ? 'pilot' : 'ship'); }
+  if (k === 'f') {
+    if (mode === 'pilot') {
+      pilotState.sitting = !pilotState.sitting;
+      if (!pilotState.sitting) {
+        // встаём — позиция за креслом
+        pilotState.pos.copy(STAND_POS);
+        toast('Пилот встал · WASD ходить');
+      } else {
+        pilotState.pos.copy(SEAT_POS);
+        toast('Пилот сел в кресло');
+      }
+    }
+  }
+});
+addEventListener('keyup', e => {
+  const k = KEY_MAP[e.key] || e.key;
+  keys[k] = false;
+});
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.opacity = '0', 1600);
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 9. РЕНДЕР + BLOOM
+// ═══════════════════════════════════════════════════════════════════
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(devicePixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 1.3, 0.5, 0.85);
+composer.addPass(bloom);
+
+// ═══════════════════════════════════════════════════════════════════
+// 10. КАМЕРА: два режима
+// ═══════════════════════════════════════════════════════════════════
+// В режиме корабля — от глаз пилота (чуть над креслом, вид сзади на пилота
+// и вперёд на звёзды). В режиме пилота — вид от третьего лица на пилота.
+
+function updateShipCamera(dt) {
+  // Камера на уровне глаз пилота в кресле, сзади-сверху
+  // (видим голову пилота снизу-сзади и звёзды впереди)
+  const headLocal = new THREE.Vector3(0, EYE_Y, 0.35);
+  const camLocal = new THREE.Vector3(0, EYE_Y + 0.05, -0.1);
+  // Для простоты: камера в центре кабины чуть сзади головы
+  const p = camLocal.clone().applyEuler(new THREE.Euler(ship.pitch, ship.yaw, ship.roll, 'YXZ'));
+  camera.position.copy(ship.pos).add(p);
+  camera.quaternion.setFromEuler(new THREE.Euler(ship.pitch, ship.yaw, ship.roll, 'YXZ'));
+}
+
+function updatePilotCamera(dt) {
+  // Вид сзади-сверху на пилота — третье лицо
+  const camOffset = new THREE.Vector3(0, 1.7, 2.2);
+  camOffset.applyEuler(new THREE.Euler(ship.pitch, ship.yaw, ship.roll, 'YXZ'));
+  camera.position.copy(ship.pos).add(camOffset);
+  camera.quaternion.setFromEuler(new THREE.Euler(ship.pitch - 0.15, ship.yaw, ship.roll, 'YXZ'));
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 11. РАДАР (Canvas 2D)
+// ═══════════════════════════════════════════════════════════════════
+const radarCanvas = document.getElementById('radar');
+const rctx = radarCanvas.getContext('2d');
+function drawRadar() {
+  const W = 160, H = 160, cx = 80, cy = 80, R = 72;
+  rctx.clearRect(0, 0, W, H);
+  // сетка
+  rctx.strokeStyle = 'rgba(80,220,255,0.25)';
+  rctx.lineWidth = 1;
+  rctx.beginPath(); rctx.arc(cx, cy, R, 0, Math.PI*2); rctx.stroke();
+  rctx.beginPath(); rctx.arc(cx, cy, R*0.66, 0, Math.PI*2); rctx.stroke();
+  rctx.beginPath(); rctx.arc(cx, cy, R*0.33, 0, Math.PI*2); rctx.stroke();
+  rctx.beginPath(); rctx.moveTo(cx, cy-R); rctx.lineTo(cx, cy+R); rctx.stroke();
+  rctx.beginPath(); rctx.moveTo(cx-R, cy); rctx.lineTo(cx+R, cy); rctx.stroke();
+
+  // луч
+  const t = performance.now() * 0.001;
+  const ang = t * 1.2;
+  const grad = rctx.createLinearGradient(cx, cy, cx + Math.cos(ang)*R, cy + Math.sin(ang)*R);
+  grad.addColorStop(0, 'rgba(120,240,255,0.6)');
+  grad.addColorStop(1, 'rgba(120,240,255,0)');
+  rctx.strokeStyle = grad; rctx.lineWidth = 2;
+  rctx.beginPath(); rctx.moveTo(cx, cy);
+  rctx.lineTo(cx + Math.cos(ang)*R, cy + Math.sin(ang)*R); rctx.stroke();
+
+  // объекты: звезда и планета относительно корабля
+  function plot(worldPos, color, size) {
+    const rel = worldPos.clone().sub(ship.pos);
+    // проецируем на плоскость XZ, в системе корабля
+    const fwd = new THREE.Vector3(0, 0, -1).applyEuler(new THREE.Euler(0, ship.yaw, 0));
+    const right = new THREE.Vector3(1, 0, 0).applyEuler(new THREE.Euler(0, ship.yaw, 0));
+    const fx = rel.dot(fwd);
+    const rx = rel.dot(right);
+    // логарифмический масштаб
+    const scale = 70 / Math.log10(1000 + rel.length());
+    const px = cx + rx * scale * 0.02;
+    const py = cy - fx * scale * 0.02;
+    if (Math.hypot(px-cx, py-cy) < R) {
+      rctx.fillStyle = color;
+      rctx.beginPath(); rctx.arc(px, py, size, 0, Math.PI*2); rctx.fill();
+    }
+  }
+  plot(star.position, '#fff6e0', 4);
+  plot(planet.position, '#7fb0ff', 3);
+
+  // корабль в центре
+  rctx.fillStyle = '#7ff0ff';
+  rctx.beginPath(); rctx.arc(cx, cy, 2.5, 0, Math.PI*2); rctx.fill();
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// 12. ЦИКЛ
+// ═══════════════════════════════════════════════════════════════════
+const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+const dir = new THREE.Vector3();
+let last = performance.now();
+
+function update(dt) {
+  // ── УПРАВЛЕНИЕ ──
+  if (mode === 'ship') {
+    // корабль
+    ship.yaw   += (keys['a'] ? 0.5 : keys['d'] ? -0.5 : 0) * dt;
+    ship.pitch += (keys['up'] ? 0.4 : keys['down'] ? -0.4 : 0) * dt;
+    ship.roll  += (keys['q'] ? 0.6 : keys['e'] ? -0.6 : 0) * dt;
+    const thrust = (keys['w'] ? 1 : keys['s'] ? -1 : 0);
+    ship.thrust = Math.max(0, ship.thrust + thrust * dt * 200);
+    ship.thrust = Math.min(100, ship.thrust);
+    if (!thrust) ship.thrust = Math.max(0, ship.thrust - dt * 80);
+    ship.speed += thrust * 100 * dt;
+    ship.speed = Math.max(0, Math.min(ship.maxSpeed, ship.speed));
+    // расход топлива
+    if (ship.speed > 0) ship.fuel = Math.max(0, ship.fuel - dt * 0.15);
+    ship.temp = 22 + ship.speed * 0.08;
+  } else {
+    // пилот
+    if (!pilotState.sitting) {
+      const fwd = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0,1,0), pilotState.yaw);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(new THREE.Vector3(0,1,0), pilotState.yaw);
+      const move = new THREE.Vector3();
+      if (keys['w']) move.add(fwd);
+      if (keys['s']) move.sub(fwd);
+      if (keys['a']) move.sub(right);
+      if (keys['d']) move.add(right);
+      if (move.length() > 0) {
+        move.normalize().multiplyScalar(pilotState.walkSpeed * dt);
+        pilotState.pos.add(move);
+        // границы кабины
+        const limX = CAB_W/2 - 0.4;
+        const limZ = CAB_D/2 - 0.4;
+        pilotState.pos.x = Math.max(-limX, Math.min(limX, pilotState.pos.x));
+        pilotState.pos.z = Math.max(-limZ, Math.min(limZ, pilotState.pos.z));
+      }
+    }
+  }
+
+  // ── ДВИЖЕНИЕ КОРАБЛЯ ──
+  dir.set(0, 0, -1)
+    .applyAxisAngle(new THREE.Vector3(0,1,0), ship.yaw)
+    .applyAxisAngle(new THREE.Vector3(1,0,0), ship.pitch)
+    .applyAxisAngle(new THREE.Vector3(0,0,1), ship.roll);
+  ship.pos.addScaledVector(dir, ship.speed * dt);
+
+  // ── КАБИНА: следует за кораблём ──
+  cockpit.position.copy(ship.pos);
+  cockpit.quaternion.setFromEuler(new THREE.Euler(ship.pitch, ship.yaw, ship.roll, 'YXZ'));
+
+  // ── ПИЛОТ ──
+  if (pilotState.sitting) {
+    pilot.position.set(0, 0.45, 0.15);
+    pilot.rotation.set(0, 0, 0);
+  } else {
+    pilot.position.set(pilotState.pos.x, 0, pilotState.pos.z);
+    pilot.rotation.set(0, pilotState.yaw, 0);
+  }
+
+  // ── КАМЕРА ──
+  if (mode === 'ship') updateShipCamera(dt);
+  else updatePilotCamera(dt);
+
+  // ── АНИМАЦИЯ ──
+  planet.rotation.y += 0.02 * dt;
+
+  // ── HUD ──
+  const dStar = ship.pos.distanceTo(star.position);
+  document.getElementById('h-speed').textContent = Math.round(ship.speed);
+  document.getElementById('h-dist').textContent = (Math.round(dStar/1000)).toLocaleString('ru-RU') + ' тыс. км';
+  document.getElementById('h-thrust').textContent = Math.round(ship.thrust) + '%';
+  document.getElementById('h-thrustbar').style.width = ship.thrust + '%';
+  document.getElementById('h-fuel').textContent = Math.round(ship.fuel) + '%';
+  document.getElementById('h-temp').textContent = Math.round(ship.temp) + '°C';
+  document.getElementById('h-o2').textContent = Math.round(ship.o2) + '%';
+  document.getElementById('h-shield').textContent = Math.round(ship.shield) + '%';
+
+  // heading
+  let hdg = (ship.yaw * 180 / Math.PI) % 360;
+  if (hdg < 0) hdg += 360;
+  document.getElementById('h-heading').textContent = Math.round(hdg).toString().padStart(3, '0') + '°';
+
+  // статус
+  const st = document.getElementById('h-status');
+  if (ship.fuel < 15) { st.textContent = 'НИЗКОЕ ТОПЛИВО'; st.className = 'crit'; }
+  else if (ship.temp > 60) { st.textContent = 'ПЕРЕГРЕВ'; st.className = 'crit'; }
+  else if (ship.speed > 1) { st.textContent = 'В ДВИЖЕНИИ'; st.className = 'ok'; }
+  else { st.textContent = 'СИСТЕМЫ В НОРМЕ'; st.className = 'ok'; }
+
+  // пилот
+  document.getElementById('h-pilot').textContent = pilotState.sitting ? 'В КРЕСЛЕ' : 'НА НОГАХ';
+  document.getElementById('h-ppos').textContent =
+    pilotState.sitting ? '—' :
+    `x${pilotState.pos.x.toFixed(1)} z${pilotState.pos.z.toFixed(1)}`;
+
+  drawRadar();
+}
+
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  composer.render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
