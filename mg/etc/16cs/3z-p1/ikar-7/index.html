@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<meta name="theme-color" content="#04060d"/>
+<title>ИКАР-7 · на борту</title>
+
+<!-- Внешний вид: панели интерфейса, загрузочный экран -->
+<link rel="stylesheet" href="css/style.css?v=1"/>
+
+<!-- Шрифты вывесок и приборов -->
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet"/>
+
+<!--
+  ДВИЖОК: Three.js 0.160 подключается через importmap с CDN.
+  Игра состоит из классических скриптов js/*.js (работают при открытии
+  файла двойным кликом), а этот модуль — точка входа: подставляет
+  движок в общее пространство имён и поднимает корабль.
+-->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+
+<!-- 3D-картинка -->
+<canvas id="view"></canvas>
+
+<!-- Кнопка звука: браузеры включают звук только после первого нажатия -->
+<div id="sndBtn"><i class="dot on"></i><span>ЗВУК ВКЛ</span></div>
+
+<!-- Левый верх: состояние систем корабля -->
+<section id="hudTL" class="panel hud">
+  <div class="ph">▮ <b>БОРТ «ИКАР-7»</b> · СИСТЕМЫ</div>
+  <div class="bd">
+    <div class="trow"><span class="lb">ОТСЕК</span><span class="vl" id="roomName">ЦЕНТРАЛЬНЫЙ КОРИДОР</span></div>
+    <div class="trow"><span class="lb">РЕАКТОР</span><span class="vl ok" id="stReactor">АКТИВЕН</span></div>
+    <div class="trow"><span class="lb">ПИТАНИЕ</span><span class="vl"><span id="stPower">100</span><small>%</small></span></div>
+    <div class="trow"><span class="lb">O2</span><span class="vl">100<small>%</small></span></div>
+    <div class="trow"><span class="lb">КОРПУС</span><span class="vl">100<small>%</small></span></div>
+  </div>
+</section>
+
+<!-- Правый верх: схема корабля с вашей точкой -->
+<aside id="hudTR" class="panel hud">
+  <div class="ph">▮ <b>СХЕМА КОРАБЛЯ</b></div>
+  <canvas id="mapC" width="232" height="240"></canvas>
+  <div class="maplg">● — ВЫ · ВВЕРХ — НОС КОРАБЛЯ</div>
+</aside>
+
+<!-- Левый низ: что можно сделать рядом -->
+<section id="hudBL" class="panel hud">
+  <div class="ph">▮ <b>ПОДСКАЗКИ</b></div>
+  <div class="bd col" id="hintList"></div>
+</section>
+
+<!-- Правый низ: самочувствие персонажа -->
+<section id="hudBR" class="panel hud">
+  <div class="ph">▮ <b>СТАТУС</b></div>
+  <div class="bd">
+    <div class="trow"><span class="lb">СОСТОЯНИЕ</span><span class="vl" id="stState">СТОЮ</span></div>
+    <div class="trow"><span class="lb">ЗДОРОВЬЕ</span><span class="vl"><span id="stHp">100</span><small>%</small></span></div>
+    <div class="bar"><i id="hpFill"></i></div>
+    <div class="trow"><span class="lb">СИЛЫ</span><span class="vl"><span id="stSp">100</span><small>%</small></span></div>
+    <div class="bar"><i id="spFill"></i></div>
+    <div class="trow"><span class="lb">СКАФАНДР</span><span class="vl" id="stSuit">СНЯТ</span></div>
+  </div>
+</section>
+
+<!-- Левый низ в полёте: пульт пилота -->
+<section id="pilotHud" class="panel hud hidden">
+  <div class="ph">▮ <b>ПУЛЬТ ПИЛОТА</b> · РУЧНОЙ РЕЖИМ</div>
+  <div class="bd">
+    <div class="spdRow"><span id="pSpd">0</span><span class="unit">М/С</span><span id="pThrust" class="chip">ТЯГА 0%</span></div>
+    <div class="trow"><span class="lb">КУРС</span><span class="vl" id="pCourse">000°</span></div>
+    <div class="trow"><span class="lb">ТАНГАЖ</span><span class="vl" id="pPitch">+0°</span></div>
+    <div class="trow"><span class="lb">ТОПЛИВО</span><span class="vl"><span id="pFuel">100</span><small>%</small></span></div>
+    <div class="trow"><span class="lb">ТЕМП. ДВИГАТЕЛЯ</span><span class="vl"><span id="pTemp">22</span><small>°C</small></span></div>
+    <div class="trow"><span class="lb">ЩИТЫ</span><span class="vl"><span id="pShield">100</span><small>%</small></span></div>
+    <div class="trow"><span class="lb">ДО ПЛАНЕТЫ</span><span class="vl" id="pDist">—</span></div>
+    <div class="kline">W/S — тяга/тормоз · A/D — курс · ↑/↓ — тангаж<br/>Q/E — крен · E (коротко) — встать · ␣ — стоп</div>
+  </div>
+</section>
+
+<!-- Правый низ в полёте: радар -->
+<section id="pilotRadar" class="panel hud hidden">
+  <div class="ph">▮ <b>РАДАР</b></div>
+  <canvas id="radarC" width="150" height="150"></canvas>
+</section>
+
+<!-- Подсказка «E — действие» у объекта и строка управления -->
+<div id="hintE" class="hidden">E — сесть за управление</div>
+<div id="hudBC"><b>WASD / ЦЫФВ</b> — идти · <b>E</b> — взаимодействовать · <b>МЫШЬ</b> — обзор · <b>КОЛЕСО</b> — камера</div>
+
+<!-- Сообщения о событиях, затемнение отдыха -->
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="fade"></div>
+
+<!-- Загрузочный экран: пока корабль «собирается», вместо чёрного экрана -->
+<div id="boot">
+  <div class="logo">ИКАР-7</div>
+  <div class="bars"><i></i><i></i><i></i></div>
+  <div id="bootMsg">КАЛИБРОВКА ОБОЛОЧКИ…</div>
+</div>
+<noscript><div style="position:fixed;inset:0;z-index:99;background:#04060d;color:#e9f2ff;display:flex;align-items:center;justify-content:center;font-family:monospace">Нужен JavaScript</div></noscript>
+
+<!-- Если движок не загрузился — честно сообщаем на загрузочном экране -->
+<script>
+window.addEventListener('error', function(e){
+  if(!window.__BOOTED){ var b=document.getElementById('bootMsg'); if(b) b.textContent='ОШИБКА ЗАГРУЗКИ: '+(e.message||'см. консоль')+' · обнови страницу'; }
+}, true);
+setTimeout(function(){
+  if(!window.__BOOTED){ var b=document.getElementById('bootMsg'); if(b) b.textContent='НЕ УДАЛОСЬ ЗАГРУЗИТЬ THREE.JS С UNPKG · проверь соединение и обнови страницу'; }
+}, 15000);
+</script>
+
+<!-- ═══ МОДУЛИ ИГРЫ: каждый файл — своя часть корабля (подключаются строго по порядку) ═══ -->
+<script src="js/00-config.js?v=1"></script>
+<script src="js/05-utils.js?v=1"></script>
+<script src="js/10-core.js?v=1"></script>
+<script src="js/15-sound.js?v=1"></script>
+<script src="js/20-space.js?v=1"></script>
+<script src="js/30-hull.js?v=1"></script>
+<script src="js/35-sections.js?v=1"></script>
+<script src="js/40-player.js?v=1"></script>
+<script src="js/50-pilot.js?v=1"></script>
+<script src="js/55-camera.js?v=1"></script>
+<script src="js/60-input.js?v=1"></script>
+<script src="js/70-hud.js?v=1"></script>
+<script src="js/80-game.js?v=1"></script>
+
+<!-- Точка входа: подставляем движок и поднимаем корабль -->
+<script type="module">
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+window.THREE = THREE;                      // движок — всем системам корабля
+IKAR.Addons = { EffectComposer, RenderPass, UnrealBloomPass, OutputPass };
+IKAR.startGame();                          // поднять корабль и начать смену
+</script>
+</body>
+</html>
