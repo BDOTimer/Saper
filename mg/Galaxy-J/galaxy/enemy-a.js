@@ -19,8 +19,9 @@ class EnemyA
 
     static spawn(camera)
     {
+        const Settings = (window.GJ && window.GJ.get("Settings")) || window.Settings;
         if (EnemyA.amount === 0)                return null;
-        if (!Settings.isSpawnEnemies)           return null;
+        if (!Settings || !Settings.isSpawnEnemies) return null;
         if (this.list.length >= this.MAX_ALIVE) return null; // одновременно
         if (Math.random() >  this.RATE)         return null;
         if (EnemyA.amount > 0) EnemyA.amount--;  // ← после проверок, ∞ не трогаем
@@ -59,7 +60,8 @@ class EnemyA
     {
         for (const e of this.list) e.dispose();
         this.list.length = 0;
-        if (window.GAME && GAME.enemies) GAME.enemies.length = 0;
+        const GAME = (window.GJ && window.GJ.get("GAME")) || window.GAME;
+        if (GAME && GAME.enemies) GAME.enemies.length = 0;
     }
 
     static get count() { return this.list.length; }
@@ -161,7 +163,8 @@ class EnemyA
     ];
 }
 
-window.EnemyA = EnemyA;
+if (window.GJ) window.GJ.export("EnemyA", EnemyA);
+else window.EnemyA = EnemyA;
 
 class ExplosionEffect
 {
@@ -175,7 +178,8 @@ class ExplosionEffect
    * Создать взрыв в точке position (THREE.Vector3)
    */
   spawn(position) {
-    SNDS?.boom1?.play?.();
+    if (window.GJ && window.GJ.Audio) window.GJ.Audio.play("boom1");
+    else if (typeof SNDS !== "undefined") SNDS?.boom1?.play?.();
     
     // --- Вспышка света ---
     const light = new THREE.PointLight(0xffaa33, 50, 100);
@@ -301,4 +305,5 @@ class ExplosionEffect
   }
 }
 
-window.ExplosionEffect = ExplosionEffect;
+if (window.GJ) window.GJ.export("ExplosionEffect", ExplosionEffect);
+else window.ExplosionEffect = ExplosionEffect;

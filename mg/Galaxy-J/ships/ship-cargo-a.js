@@ -189,8 +189,11 @@ class CargoA
         const isView = (force === undefined) ? !this.#isView : Boolean(force);
         this.#isView = isView;
 
-        if(isView) SNDS.winopen .play();
-        else       SNDS.winclose.play();
+        if (window.GJ && window.GJ.Audio) {
+            window.GJ.Audio.play(isView ? "winopen" : "winclose");
+        } else if (typeof SNDS !== "undefined") {
+            (isView ? SNDS.winopen : SNDS.winclose)?.play?.();
+        }
 
         const OVERLAY_ID = 'cargo-overlay';
         let overlay = document.getElementById(OVERLAY_ID);
@@ -285,7 +288,8 @@ class CargoA
         const listEl  = overlay.querySelector('[data-role="list"]');
 
         // ★ защита: краш здесь обрывал view() ДО classList.add('open')
-        const pers = (typeof GAME !== 'undefined') ? GAME.pers : null;
+        const GAME = (window.GJ && window.GJ.get("GAME")) || window.GAME;
+        const pers = (typeof GAME !== 'undefined' && GAME) ? GAME.pers : null;
         const playerName = (pers && pers.name) ? pers.name : 'НЕИЗВЕСТНЫЙ ПИЛОТ';
 
         ownerEl.textContent = `ПИЛОТ: ${playerName}`;
@@ -342,4 +346,5 @@ class CargoA
 }
 
 
-window.CargoA = CargoA;
+if (window.GJ) window.GJ.export("CargoA", CargoA);
+else window.CargoA = CargoA;

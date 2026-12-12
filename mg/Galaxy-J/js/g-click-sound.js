@@ -1,6 +1,9 @@
 // g-click-sound.js
 (() => {
-  const BASE = new URL('.', document.currentScript.src); // папка, где лежит сам click-sound.js
+  const scriptSrc = document.currentScript && document.currentScript.src;
+  const BASE = scriptSrc
+    ? new URL('.', scriptSrc)
+    : new URL('./js/', document.baseURI);
   const CLICK_SRC = new URL('../snd/dzin-2.mp3', BASE).href;
 
   const pool = Array.from({ length: 3 }, () => {
@@ -130,7 +133,8 @@ class AudioManager
     }
 }
 
-window.AudioManager = AudioManager;
+if (window.GJ) window.GJ.export("AudioManager", AudioManager);
+else window.AudioManager = AudioManager;
 
 // Использование
 // const music = new AudioManager('https://example.com/space-theme.mp3');

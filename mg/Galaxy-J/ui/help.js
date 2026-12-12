@@ -207,8 +207,11 @@ const HELP = (() => {
   // --- Переключение ---
   function setOpen(v) {
 
-    if(v) SNDS.winopen2.play();
-    else  SNDS.winopen2.play();
+    if (window.GJ && window.GJ.Audio) {
+      window.GJ.Audio.play(v ? "winopen2" : "winclose2");
+    } else if (typeof SNDS !== "undefined") {
+      (v ? SNDS.winopen2 : SNDS.winclose2)?.play?.();
+    }
 
     ensureDOM();
     state.open = v;
@@ -238,3 +241,5 @@ if (elHint) {
 }
 
 //export default HELP;
+
+if (window.GJ) window.GJ.export("HELP", HELP);

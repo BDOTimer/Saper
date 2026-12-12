@@ -460,4 +460,7 @@ class PanelLeft
 export const PANEL_L = new PanelLeft();
 
 if (typeof window !== 'undefined')
+{
     window.PANEL_L = PANEL_L;
+    if (window.GJ) window.GJ.export("PANEL_L", PANEL_L);
+}

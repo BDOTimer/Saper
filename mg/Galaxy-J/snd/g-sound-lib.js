@@ -185,7 +185,8 @@ const kit = SND.createSoundKit({
 });
 
 kit.autoUnlock();
-window.SNDS = kit.sounds; // SNDS.boom1.play();
+if (window.GJ) window.GJ.export("SNDS", kit.sounds);
+else window.SNDS = kit.sounds; // SNDS.boom1.play();
 
 function playMusOnStart()
 {   window.removeEventListener("click", playMusOnStart);

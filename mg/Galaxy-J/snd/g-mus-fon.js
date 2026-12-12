@@ -483,6 +483,7 @@ class MusFon1
    (из кода игры обращаемся именно через window.MusFon1)
    ========================================================================== */
 window.MusFon1 = new MusFon1();
+if (window.GJ) window.GJ.export("MusFon1", window.MusFon1);
 
 document.addEventListener('visibilitychange', () => {
     // Если на странице есть SoundFonCenter — видимостью управляет он,

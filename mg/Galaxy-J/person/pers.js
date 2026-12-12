@@ -56,15 +56,23 @@ class Pers
     // --- Позиция после Гипер-прыжка ---
     setPositionJump()
     {
-        if(Settings.isTestDockToStation)
+        const root = typeof window !== "undefined" ? window : globalThis;
+        const GJ = root.GJ;
+        const Settings = (GJ && GJ.get("Settings")) || root.Settings;
+        const GAME = (GJ && GJ.get("GAME")) || root.GAME;
+        if (!GAME || !GAME.camera) return;
+
+        if(Settings && Settings.isTestDockToStation)
         {   GAME.camera.position  .set(0, 0, 1000);
             GAME.camera.quaternion.set(0, 0, 0, 1);
         }
         else
-        {   const v = FO.math.getRandomPointOnSphere(17000);
+        {   const FO = (GJ && GJ.get("FO")) || root.FO;
+            const Game = (GJ && GJ.get("Game")) || root.Game;
+            const v = FO.math.getRandomPointOnSphere(17000);
             GAME.camera.position.set(v.x, v.y, v.z);
             //camera.lookAt(0,0,0);
-            Game.randomQuatCamera(GAME.camera);
+            if (Game) Game.randomQuatCamera(GAME.camera);
         }
     }
 

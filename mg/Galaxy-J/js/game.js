@@ -25,8 +25,26 @@ class Game
 {
     static SAVE_FORMAT_VERSION = 1;
 
+    static get store()
+    {
+        const root = typeof window !== "undefined" ? window : globalThis;
+        return (root.GJ && root.GJ.get("ProfileStore")) || root.ProfileStore || null;
+    }
+
+    static get ed()
+    {
+        const root = typeof window !== "undefined" ? window : globalThis;
+        return (root.GJ && root.GJ.get("ED")) || root.ED || null;
+    }
+
     constructor(options = {})
     {
+        const root = typeof window !== "undefined" ? window : globalThis;
+        const GJ = root.GJ || null;
+        const UniverseJS = (GJ && GJ.get("UniverseJS")) || root.UniverseJS;
+        const Pers = (GJ && GJ.get("Pers")) || root.Pers;
+        const Ship = (GJ && GJ.get("Ship")) || root.Ship;
+
         // Universe создаётся «чистым» — реальный seed/amount могут быть
         // перезаписаны в this.load(), когда подтянем save из профиля.
         this.universe = options.universe ?? new UniverseJS.Universe(
@@ -73,7 +91,7 @@ class Game
     {   return {
             v: Game.SAVE_FORMAT_VERSION,
             pers: {
-                credits: ED.e(this.pers.credits),
+                credits: Game.ed.e(this.pers.credits),
                 kills  : this.pers.kills,
                 sector : { ...this.pers.sector },
                 dead   : this.pers.dead,
@@ -161,22 +179,20 @@ class Game
             cargo.fromJSON(saveData.cargo ?? null);
         }
 
-        const r = ED.d(this.pers.credits);
+        const r = Game.ed.d(this.pers.credits);
         this.pers.credits = Number(r.v);
-    /// this.pers.credits = r.v;
-        if(r.x)
-        {   this.pers.credits = 543 + 456;
-        /// console.log("🌀🌀🌀");
-        }
     }
 
     load()
-    {   if (typeof ProfileStore === "undefined") return;
+    {   const ProfileStore = Game.store;
+        if (!ProfileStore) return;
 
         const profile = ProfileStore.current();
-        if (!profile || !profile.save) return;
+        if (!profile) return;
 
-        this.pers.name = profile.name;
+        this.pers.name = profile.name || this.pers.name;
+        if (!profile.save) return;
+
         this._restore(profile.save);
     }
 
@@ -184,9 +200,10 @@ class Game
     {
         this.world = this.buildWorldSnapshot();
 
-        if (typeof ProfileStore === "undefined")
-        {   console.assert(ProfileStore === null, 
-                `🔴 typeof ProfileStore === "undefined"`);
+        const ProfileStore = Game.store;
+        if (!ProfileStore)
+        {
+            console.warn("🔴 ProfileStore не загружен — сохранение пропущено");
             return;
         }
 
@@ -203,7 +220,9 @@ class Game
 
     // saveUp({ship: { fuel: this.ship.fuel} });
     saveUp1(option={})
-    {   const profile = ProfileStore.current();
+    {   const ProfileStore = Game.store;
+        if (!ProfileStore) return;
+        const profile = ProfileStore.current();
         if (profile && profile.id) {
             ProfileStore.saveGame(profile.id, option);
         }
@@ -211,7 +230,8 @@ class Game
 
     saveUp(option = {})
     {
-        if (typeof ProfileStore === "undefined") return false;
+        const ProfileStore = Game.store;
+        if (!ProfileStore) return false;
 
         const profile = ProfileStore.current();
         if (!profile || !profile.id) return false;
@@ -243,7 +263,8 @@ class Game
     /// Сама вселенная пересоздаётся вызывающим кодом (см. ниже).
     static newGame()
     {
-        if (typeof ProfileStore !== "undefined") {
+        const ProfileStore = Game.store;
+        if (ProfileStore) {
             const profile = ProfileStore.current();
             if (profile) ProfileStore.resetGame(profile.id);
         }
@@ -412,11 +433,14 @@ class CameraFar
 }
 
 if (typeof module !== 'undefined' && typeof module.exports !== 'undefined') {
+    Game.CameraFar = CameraFar;
     module.exports = Game;
-    module.exports = CameraFar;
+} else if (window.GJ) {
+    window.GJ.export("Game", Game);
+    window.GJ.export("CameraFar", CameraFar);
 } else {
     window.Game    = Game;
-    window.exports = CameraFar;
+    window.CameraFar = CameraFar;
 }
 
 // Итоговая схема хранения:

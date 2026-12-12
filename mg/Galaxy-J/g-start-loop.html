@@ -8,7 +8,7 @@
     <link
       rel="icon"
       type="image/png"
-      href="../res/favicon-64.png"
+      href="./res/favicon-64.png"
       sizes="64x64"
     />
     
@@ -264,44 +264,48 @@
 </script>
 
 <!-- Общие глобальный Набор Функций -->
-<script src="./js/foos.js"></script>
-<script src="./js/ui-cursor.js"></script>
-<script src="person/profile-store.js"></script>
-<script src="./ui/settings.js"></script>
-<script src="./ui/heroes-list.js"></script>
-<script src="./snd/g-mus-fon.js"></script>
+<script defer src="./js/core/gj.js"></script>
+<script defer src="./js/foos.js"></script>
+<script defer src="./js/ui-cursor.js"></script>
+<script defer src="person/profile-store.js"></script>
+<script defer src="./ui/settings.js"></script>
+<script defer src="./ui/heroes-list.js"></script>
+<script defer src="./snd/g-mus-fon.js"></script>
 
-<script src="./glb-models/glb-factor.js"></script>
+<script defer src="./glb-models/glb-factor.js"></script>
 
 <!-- Вселенная, Галактика, Игрок и его Корабль -->
-<script src="./galaxy/universe.js"></script>
-<script src="./galaxy/galaxy.js"></script>
-<script src="./person/pers.js"></script>
-<script src="./ships/ship-cargo-a.js"></script>
-<script src="./ships/ship.js"></script>
-<script src="./js/game.js"></script>
+<script defer src="./galaxy/universe.js"></script>
+<script defer src="./galaxy/galaxy.js"></script>
+<script defer src="./person/pers.js"></script>
+<script defer src="./ships/ship-cargo-a.js"></script>
+<script defer src="./ships/ship.js"></script>
+<script defer src="./js/game.js"></script>
 
 <!-- Классические скрипты: кладут GALAXY, StarA, PLANET, HELP в глобал -->
-<script src="./galaxy/model-trade-a.js"></script>
-<script src="./galaxy/star-A.js"></script>
+<script defer src="./galaxy/model-trade-a.js"></script>
+<script defer src="./galaxy/star-A.js"></script>
 <!-- 
-<script src="./galaxy/star-G.js"></script>
+<script defer src="./galaxy/star-G.js"></script>
  -->
-<script src="./galaxy/planet.js"></script>
-<script src="./galaxy/hyperfx.js"></script>
-<script src="./galaxy/skystar.js"></script>
-<script src="./station/station.js"></script>
-<script src="./station/station-trade.js"></script>
-<script src="./galaxy/enemy-a.js"></script>
+<script defer src="./galaxy/planet.js"></script>
+<script defer src="./galaxy/hyperfx.js"></script>
+<script defer src="./galaxy/skystar.js"></script>
+<script defer src="./station/station.js"></script>
+<script defer src="./station/station-trade.js"></script>
+<script defer src="./galaxy/enemy-a.js"></script>
 
 <!--   -->
-<script src="./ships/radar-holo.js"></script>
+<script defer src="./ships/radar-holo.js"></script>
 
-<script src="./ui/help.js"></script>
-<script src="./snd/g-sound-lib.js"></script>
+<script defer src="./ui/help.js"></script>
+<script defer src="./snd/g-sound-lib.js"></script>
+
+<!-- Собираем публичные имена классических скриптов в единый namespace GJ -->
+<script defer src="./js/core/gj-registry.js"></script>
 
 <!-- Единый центр звука: пульт размещается на выдвижной панели слева -->
-<script>
+<script type="module">
   window.SNDFON_CONFIG = {
     scale: 1,
     zIndex: 90,
@@ -319,12 +323,17 @@
   const sndHost = PANEL_L.addSection("ЗВУК", { id: "sndfon-host" });
   SNDFON.attachTo(sndHost);
 
+  if (window.GJ) {
+    window.GJ.export("SNDFON", SNDFON);
+    window.GJ.export("PANEL_L", PANEL_L);
+  }
+
   // Игра могла уже запустить музыку напрямую — подхватываем её состояние.
   SNDFON.sync();
 
   // На этой странице видимостью вкладки управляет центр (вместо MusFon1).
   document.addEventListener("visibilitychange", () => {
-    if (!window.SNDFON || SNDFON.mode === "off") return;
+    if (SNDFON.mode === "off") return;
     if (document.hidden) SNDFON.pause();
     else SNDFON.resume();
   });
@@ -342,6 +351,30 @@
     window.SkeletonUtils = SkeletonUtils;
 
     import { Meteors } from "./gen-props/meteors.js";
+
+    const GJ = window.GJ;
+    if (!GJ) throw new Error("GJ namespace не загружен");
+
+    const {
+      Game,
+      Galaxy,
+      EnemyA,
+      StarA,
+      Station,
+      PlanetsManager,
+      SKYSTAR,
+      HYPERFX,
+      ExplosionEffect,
+      RadarHolo,
+      TRADE,
+      HELP,
+      SNDS,
+      ModelTradeA,
+      Settings,
+      ProfileStore,
+      HeroesList,
+      GLB
+    } = GJ;
 
     //await new Promise(resolve => setTimeout(resolve, 3000));
 
@@ -445,7 +478,7 @@
 const DEFAULT_DEATH_SCARF = 3;
 function setDeathReason(reason) {
     const text  = (reason?.text ?? "").trim() || "ПРИЧИНА СМЕРТИ НЕИЗВЕСТНА";
-    const scarf = reason?.scarf ?? DEFAULT_DEATH_SCARF;
+    const scarf = Math.max(0, Math.floor(Number(reason?.scarf ?? DEFAULT_DEATH_SCARF) || 0));
     
     elDeathReason.textContent = `${text}`;
     elDeathScarf .textContent = `Штраф: ${scarf}`;
@@ -458,7 +491,7 @@ function setDeathReason(reason) {
     banner.classList.add("is-updated");
 
     /// Штраф за смерть ...
-    pers.credits -= scarf;
+    pers.credits = Math.max(0, (Number(pers.credits) || 0) - scarf);
 }
 
 /**
@@ -548,7 +581,7 @@ const HUD = (() => {
   return { setStatus, getStatus, toggle, reset, setSystem, getSystem, state };
 })();
 
-window.HUD = HUD;
+GJ.export("HUD", HUD);
 
 //HUD.setSystem("Alpha Centauri");
 
@@ -563,7 +596,7 @@ window.HUD = HUD;
     const SEED_UNIVERSE = "NGC-4889-Command"; // Или число
     
     const  game = new Game({ seedRoot: SEED_UNIVERSE });
-    window.GAME = game;
+    GJ.export("GAME", game);
 
     // ----------------------------------------------------
     //  Сцена / камера / рендерер
@@ -571,8 +604,8 @@ window.HUD = HUD;
     const scene      = new THREE.Scene();
     scene.background = new THREE.Color(0x000005);
 
-    const camera   = GAME.camera;
-    const renderer = GAME.renderer;
+    const camera   = game.camera;
+    const renderer = game.renderer;
 
     // Удобные алиасы (для читаемости кода ниже)
     const pers = game.pers;
@@ -586,7 +619,7 @@ window.HUD = HUD;
     // ----------------------------------------------------
     //  GLB модели
     // ----------------------------------------------------
-    const TEST = await window.GLB.test_1(scene, game.camera.position);
+    const TEST = await GLB.test_1(scene, game.camera.position);
 
     // ----------------------------------------------------
     //  Радар
@@ -596,9 +629,10 @@ window.HUD = HUD;
     // ----------------------------------------------------
     // Галактика.
     // ----------------------------------------------------
-    const seedGalaxy = GAME.pers.seedGalaxy;
-    window.   GALAXY = new Galaxy( seedGalaxy);
-              GALAXY . init();
+    const seedGalaxy = game.pers.seedGalaxy;
+    const GALAXY = GJ.export("GALAXY", new Galaxy(seedGalaxy));
+    GALAXY.init();
+    GALAXY.setShip(ship);
 
     GALAXY.setPlayerStar(pers.indexStar);
     pers.dataStar = GALAXY.getCurrentStar();
@@ -608,7 +642,7 @@ window.HUD = HUD;
     // Планеты.
     // ----------------------------------------------------
     const planetsManager  = new PlanetsManager(scene);
-    window.planetsManager = planetsManager;
+    GJ.export("planetsManager", planetsManager);
 
     // ----------------------------------------------------
     // HUD.
@@ -623,7 +657,7 @@ window.HUD = HUD;
         pers.credits = credits;
         elCredits.textContent = credits;
     });
-    window.ModelTrade = new ModelTradeA();
+    const ModelTrade = GJ.export("ModelTrade", new ModelTradeA());
 
     // ----------------------------------------------------
     // Взрыв.
@@ -777,7 +811,7 @@ window.HUD = HUD;
     //  Использует StarA и PLANET из ./galaxy/star.js и ./galaxy/planet.js
     // ------------------------------------------------------------------------:
     // массив хэндлов PLANET.generate(...)
-    const planets = window.planetsManager.planets;
+    const planets = planetsManager.planets;
     let currentStarHandle    = null;
     let currentStationHandle = null;
 
@@ -1224,8 +1258,8 @@ window.HUD = HUD;
         {   ship.fuel  = 100;
             pers.setPositionJump();
         }
-        if (window.SNDFON) SNDFON.cmd('start-music:calm');
-        else window.MusFon1.signal('calm');
+        if (GJ.get("SNDFON")) GJ.get("SNDFON").cmd('start-music:calm');
+        else GJ.get("MusFon1")?.signal('calm');
 
         EnemyA.clear();
         EnemyA.doAmount(1, 2);
@@ -1240,8 +1274,8 @@ window.HUD = HUD;
     function StartGame()
     {        resetCommon();
 
-        if (window.SNDFON) SNDFON.cmd('volume:' + Math.round(Settings.volMus * 100));
-        else window.MusFon1.setVolume(Settings.volMus);
+        if (GJ.get("SNDFON")) GJ.get("SNDFON").cmd('volume:' + Math.round(Settings.volMus * 100));
+        else GJ.get("MusFon1")?.setVolume(Settings.volMus);
 
         // Стартовая система
         buildSystemFromStar(pers.dataStar);
@@ -1251,8 +1285,6 @@ window.HUD = HUD;
         
         ship.speed = 0;
 
-        pers.set
-
         if(game.isDock)
         {
             HUD.setStatus("D", true, { pulse: false }); // зелёный
@@ -1260,8 +1292,6 @@ window.HUD = HUD;
 
             const star = GALAXY.getCurrentStar();
             ship.tradeOn(star, pers.credits);
-
-            pers.credits = 999;
         }
 
         checkDeath();
@@ -1442,7 +1472,7 @@ window.HUD = HUD;
 
         HUD.setStatus("D", true, { pulse: false }); // зелёный
 
-        kit.sounds.docking.play();
+        SNDS.docking.play();
 
         // Пополняем ресурсы
         ship.fuel   = 100;
@@ -1463,11 +1493,11 @@ window.HUD = HUD;
     // -------------------------------:
     function setOutDock()
     {
-        GAME.isDock = false;
+        game.isDock = false;
         console.log("🚩 UNDOCK: отстыковка от станции");
         HUD.setStatus("D", false); // серый
 
-        kit.sounds.dockout.play();
+        SNDS.dockout.play();
 
         if (TRADE.isOpen()) TRADE.close();
 
@@ -1483,7 +1513,7 @@ function updateRadar(dt) {
     const contacts = [];
 
     // Враги
-    if (window.EnemyA && EnemyA.list) {
+    if (EnemyA && EnemyA.list) {
         for (const e of EnemyA.list) {
             contacts.push({
                 id:   "en_" + e.mesh.id,
@@ -1726,11 +1756,11 @@ else
         if  ( plCol.killed)
         {
             killPlayer(plCol.reason);
-            if (window.SNDFON) SNDFON.cmd('start-music:death');
+            if (GJ.get("SNDFON")) GJ.get("SNDFON").cmd('start-music:death');
             else
             {
-                window.MusFon1.stop(0);
-                window.MusFon1.signal('death');
+                GJ.get("MusFon1")?.stop(0);
+                GJ.get("MusFon1")?.signal('death');
             }
         } else if (plCol.danger > 0)
         {
@@ -1747,8 +1777,8 @@ else
 
             if (starDanger > 0.99)
             {   killPlayer({text: "ПРИТЯНУТ ГРАВИТАЦИЕЙ ЗВЕЗДЫ", scarf: 300 });
-                if (window.SNDFON) SNDFON.cmd('start-music:death');
-                else window.MusFon1.signal('death');
+                if (GJ.get("SNDFON")) GJ.get("SNDFON").cmd('start-music:death');
+                else GJ.get("MusFon1")?.signal('death');
             }
             else if (starDanger > 0.1)
             {
@@ -1969,13 +1999,13 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
     }, { once: true });
 
     window.addEventListener("keydown", (e) =>
-    {   if (e.code === "KeyG" && !GAME.isDock)
-        {   GAME.ship.cargo.view();
+    {   if (e.code === "KeyG" && !game.isDock)
+        {   ship.cargo.view();
             return;
         }
 
         if (e.code !== "KeyO") return;
-        if (!GAME.isDock     ) return;
+        if (!game.isDock     ) return;
 
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2005,7 +2035,7 @@ function commitHeroRecord()
 {   const profile = ProfileStore.ensure();       // всегда есть
     if (!profile) return;
 
-    const score = GAME.pers.getScore();
+    const score = game.pers.getScore();
 
     console.log("🔍 commitHeroRecord().score: ", score);
 
@@ -2050,12 +2080,12 @@ function checkDeath()
         // Планеты
         worst = Math.max(worst, planetsManager.getMaxDanger(camera.position));
 
+        // Всё чисто — выходим, не сдвигая камеру
+        if (worst < 0.1) break;
+
         // Двигаемся в случайном направлении на step
         probe.set( dir.x, dir.y, dir.z ).normalize().multiplyScalar(step);
         camera.position.add(probe);
-
-        // Всё чисто — выходим
-        if (worst < 0.1) break;
     }
 
     camera.updateMatrixWorld();

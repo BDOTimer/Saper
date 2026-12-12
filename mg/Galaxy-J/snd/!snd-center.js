@@ -1967,4 +1967,7 @@ const AUTO_CFG = (typeof window !== 'undefined' &&
 export const SNDFON = new SoundFonCenter(AUTO_CFG);
 
 if (typeof window !== 'undefined')
+{
     window.SNDFON = SNDFON;
+    if (window.GJ) window.GJ.export("SNDFON", SNDFON);
+}

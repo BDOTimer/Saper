@@ -129,6 +129,11 @@ class Station
     // ---------------------------------------------------------------
     constructor(star, planetsManager, options = {})
     {
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const Settings = (GJ && GJ.get("Settings")) || (typeof window !== "undefined" ? window.Settings : null);
+        const UniverseJS = (GJ && GJ.get("UniverseJS")) || (typeof window !== "undefined" ? window.UniverseJS : null);
+        const GAME = (GJ && GJ.get("GAME")) || (typeof window !== "undefined" ? window.GAME : null);
+
         // --- Параметры / геометрия ---
         this.params = Station.getParams(star);
         this.group  = this._buildGroup(this.params);
@@ -146,7 +151,7 @@ class Station
             this.setRotation(options);
         }
         else
-        {   if(Settings.isTestDockToStation)
+        {   if(Settings && Settings.isTestDockToStation)
             {
                 this.setRotation({
                     rotation: { x: 0, y: Math.PI, z: 0 }
@@ -156,7 +161,7 @@ class Station
             }
             else
             {
-                const rot = UniverseJS.utils.RandVec3Rot(GAME.pers.seedStar);
+                const rot = UniverseJS.utils.RandVec3Rot(GAME?.pers?.seedStar);
                 this.setRotation({ rotation: rot });
 
                 this.#setPosition(planetsManager);
@@ -170,7 +175,7 @@ class Station
         // --- Применяем цвета входа/выхода ---
         this._applyDockingColors();
 
-        console.log("🚩 Station --> Имя перса: ", GAME.pers.name);
+        console.log("🚩 Station --> Имя перса: ", GAME?.pers?.name ?? "unknown");
     }
 
     // ---------------------------------------------------------------
@@ -469,7 +474,9 @@ class Station
 
     getLandingStatus(playerPos, playerQuat)
     {
-        if(GAME.isDock) return 0;
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const GAME = (GJ && GJ.get("GAME")) || (typeof window !== "undefined" ? window.GAME : null);
+        if(GAME && GAME.isDock) return 0;
 
         console.assert(playerPos );
         console.assert(playerQuat);
@@ -611,7 +618,11 @@ class Station
         ringTex.colorSpace = THREE.SRGBColorSpace;
 
         // Анизотропия — чтобы под углом не мылилось
-        ringTex.anisotropy = GAME.renderer.capabilities.getMaxAnisotropy();
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const GAME = (GJ && GJ.get("GAME")) || (typeof window !== "undefined" ? window.GAME : null);
+        ringTex.anisotropy = GAME && GAME.renderer
+            ? GAME.renderer.capabilities.getMaxAnisotropy()
+            : 1;
 
         const ringMat = new THREE.MeshStandardMaterial({
             map: ringTex,
@@ -629,6 +640,10 @@ class Station
 if (typeof module !== "undefined" && typeof module.exports !== "undefined")
 {
     module.exports = Station;
+}
+else if (window.GJ)
+{
+    window.GJ.export("Station", Station);
 }
 else
 {

@@ -17,6 +17,7 @@ class Galaxy
     #seed;
     #rng;
     #rngName;
+    #ship       = null;
     #stars      = [];
     #links      = [];
     #state      = {
@@ -125,7 +126,7 @@ static GOVERNMENTS = [
         ['👽', '💀']
     ];
 
-    #rndSign(){ return Galaxy.SIGNS[Galaxy.rnd(0, Galaxy.SIGNS.length)] }
+    #rndSign(){ return Galaxy.SIGNS[Galaxy.rnd(0, Galaxy.SIGNS.length - 1)] }
 
     static rnd(min, max)
     {   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -193,12 +194,13 @@ static GOVERNMENTS = [
         const N = this.starCount;
         const R = this.galaxyR;
 
-        const G = GAME.universe;
-        const U = UniverseJS.utils;
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const U = (GJ && GJ.get("UniverseJS")?.utils) || UniverseJS.utils;
+        const seedGalaxy = this.#seed;
 
         for (let i = 0; i < N; i++) {
             
-            const seedStar = G.getStarSeedSG(GAME.pers.seedGalaxy, i);
+            const seedStar = U.mix32(U.hashCombine(seedGalaxy, i));
             this.#rng      = U.mulberry32(seedStar);
             this.#rngName  = U.mulberry32(U.hashCombine(seedStar, 'name'));
             
@@ -359,11 +361,18 @@ static GOVERNMENTS = [
         this.#ensureDOM();
     }
 
+    setShip(ship) {
+        this.#ship = ship || null;
+    }
+
     close(){ this.setOpen(false); }
     setOpen(v) {
         
-        if(v) SNDS.winclose2.play();
-        else  SNDS.winclose2.play();
+        if (window.GJ && window.GJ.Audio) {
+            window.GJ.Audio.play(v ? "winopen" : "winclose");
+        } else if (typeof SNDS !== "undefined") {
+            (v ? SNDS.winopen : SNDS.winclose)?.play?.();
+        }
         
         this.#ensureDOM();
         this.#state.open = v;
@@ -767,7 +776,10 @@ static GOVERNMENTS = [
         // по умолчанию — «хватает на всю галактику»
         this.#state.fuelR = Infinity;
 
-        const ship = (typeof GAME !== "undefined" && GAME.ship) ? GAME.ship : null;
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const ship = this.#ship
+            || (GJ && GJ.get("GAME") && GJ.get("GAME").ship)
+            || (typeof GAME !== "undefined" && GAME ? GAME.ship : null);
         if ( !ship || !ship.TUNING){ console.error("⛔"); return; }
 
         const fuel        = ship.fuel;              // текущее топливо
@@ -903,6 +915,8 @@ static GOVERNMENTS = [
 // -----------------------------------------:
 if (typeof module !== "undefined" && module.exports) {
     module.exports = Galaxy;
+} else if (window.GJ) {
+    window.GJ.export("Galaxy", Galaxy);
 } else {
     window.Galaxy = Galaxy;
 }

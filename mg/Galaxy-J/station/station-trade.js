@@ -43,12 +43,16 @@ const TRADE = (() => {
   // --- Генерация ассортимента станции (без изменений с прошлого шага) ---
   function introStation() {
 
+    const GALAXY = (window.GJ && window.GJ.get("GALAXY")) || window.GALAXY;
+    if (!GALAXY) return;
     const star = GALAXY.getCurrentStar();
 
+    const UniverseJS = (window.GJ && window.GJ.get("UniverseJS")) || window.UniverseJS;
     const rng = UniverseJS.utils.mulberry32(star.seed);
     const r   = rng();
 
-    const model = window.ModelTrade;
+    const model = (window.GJ && window.GJ.get("ModelTrade")) || window.ModelTrade;
+    if (!model) return;
     const levelStation = model.levelStation;
     const src   = (model && Array.isArray(model.goods)) ? model.goods : [];
 
@@ -499,8 +503,11 @@ const TRADE = (() => {
   // --- Открытие / закрытие ---
   function setOpen(v)
   {
-    if(v) SNDS.winopen .play();
-    else  SNDS.winclose.play();
+    if (window.GJ && window.GJ.Audio) {
+      window.GJ.Audio.play(v ? "winopen" : "winclose");
+    } else if (typeof SNDS !== "undefined") {
+      (v ? SNDS.winopen : SNDS.winclose)?.play?.();
+    }
 
     ensureDOM();
     state.open = v;
@@ -613,4 +620,5 @@ const TRADE = (() => {
   };
 })();
 
-window.TRADE = TRADE; // доступ из любого скрипта (как window.CargoA)
+if (window.GJ) window.GJ.export("TRADE", TRADE);
+else window.TRADE = TRADE; // доступ из любого скрипта (как window.CargoA)

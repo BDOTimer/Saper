@@ -41,6 +41,8 @@ class Ship
         this.SHIELDMAX = options.SHIELDMAX ?? 100;
 
         // --- Трюм ---
+        const GJ = typeof window !== "undefined" ? window.GJ : null;
+        const CargoA = (GJ && GJ.get("CargoA")) || (typeof window !== "undefined" ? window.CargoA : null);
         this.cargo = new CargoA();
 
         // --- Ресурсы ---
@@ -78,7 +80,8 @@ class Ship
             fuel_hyper_min: 5,  // минимум, чтобы стартовать гиперпрыжок
         };
 
-        if(!Settings.isSpawnEnemies)
+        const Settings = (GJ && GJ.get("Settings")) || (typeof window !== "undefined" ? window.Settings : null);
+        if(Settings && !Settings.isSpawnEnemies)
         {   this.TUNING.fuel_rate  = 0;
         }
 
@@ -191,6 +194,9 @@ class Ship
     // Подключаемся к Trade
     tradeOn(star, credits)
     {
+      const GJ = typeof window !== "undefined" ? window.GJ : null;
+      const TRADE = (GJ && GJ.get("TRADE")) || (typeof window !== "undefined" ? window.TRADE : null);
+      if (!TRADE) return;
       TRADE.introStation();        // рынок под звезду (можно один раз при генерации системы)
       TRADE.dock(this.cargo, credits); // подключить отсек + открыть терминал
     }
@@ -198,6 +204,9 @@ class Ship
     // Отключаемся к Trade
     tradeOut()
     {
+      const GJ = typeof window !== "undefined" ? window.GJ : null;
+      const TRADE = (GJ && GJ.get("TRADE")) || (typeof window !== "undefined" ? window.TRADE : null);
+      if (!TRADE) return;
       this.credits = TRADE.getCredits();    // или через TRADE.setOnCreditsChanged(fn)
       TRADE.undock();                       // закрыть терминал + отключить отсек 
     }
@@ -205,6 +214,8 @@ class Ship
 
 if (typeof module !== 'undefined' && typeof module.exports !== 'undefined') {
     module.exports = Ship;
+} else if (window.GJ) {
+    window.GJ.export("Ship", Ship);
 } else {
     window.Ship = Ship;
 }
