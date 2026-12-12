@@ -226,15 +226,138 @@ let currentHandle = null;
 
 const gltfLoader = new GLTFLoader();
 
-let assetPrefix = "";
+let assetPrefix = "../";
+
+const STAR_OBJECTS = [
+  { name: "star-A.js", path: "galaxy/star-A.js", type: "star" },
+  { name: "star-G.js", path: "galaxy/star-G.js", type: "star" },
+];
+const scriptPromises = new Map();
+
+function loadScriptOnce(path) {
+  const src = resolveAsset(path);
+  if (scriptPromises.has(src)) return scriptPromises.get(src);
+  const p = new Promise(function (resolve, reject) {
+    const existing = Array.from(document.scripts).find(function (s) { return s.src === new URL(src, location.href).href; });
+    if (existing) { resolve(); return; }
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.onload = function () { resolve(); };
+    s.onerror = function () { reject(new Error("script load failed: " + src)); };
+    document.head.appendChild(s);
+  });
+  scriptPromises.set(src, p);
+  p.catch(function () {});
+  return p;
+}
+
+function makeStarADemo(cfg) {
+  if (typeof window.StarA === "undefined" || !window.StarA.generate) throw new Error("StarA not available");
+  const config = Object.assign({ id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55 }, cfg || {});
+  const group = new THREE.Group();
+  group.name = "StarA_demo";
+  const star = { id: config.id|0, name: config.name || "Alpha", tech: config.tech, danger: config.danger, hue: config.hue };
+  const h = window.StarA.generate(star, { position: new THREE.Vector3(0, 0, 0) });
+  h.root = new THREE.Group();
+  h.mesh.position.set(0, 0, 0);
+  h.corona.position.set(0, 0, 0);
+  h.light.position.set(0, 0, 0);
+  h.root.add(h.mesh);
+  h.root.add(h.corona);
+  h.root.add(h.light);
+  group.add(h.root);
+  return {
+    root: group, handles: [h], kind: "starA", config: config,
+    update: function (dt, time) { if (h && h.update) h.update(dt, time); },
+    dispose: function () { if (window.StarA && window.StarA.dispose) window.StarA.dispose(h); }
+  };
+}
+
+function makeStarGDemo() {
+  if (typeof window.StarG === "undefined") throw new Error("StarG not available");
+  const group = new THREE.Group();
+  group.name = "StarG_demo";
+  const inst = new window.StarG(scene, camera, { position: { x: 0, y: 0, z: 0 } });
+  if (inst.group && inst.group.parent) inst.group.parent.remove(inst.group);
+  group.add(inst.group);
+  const starDef = { id: 22, name: "Sol", x: 0, y: 0, r: 0, color: 0, tech: 10, danger: 0.5, hue: 0.58 };
+  inst.rebuild(starDef);
+  const ctrl = {
+    coreColor: "#" + inst.core.material.color.getHexString(),
+    haloColor: "#" + inst.halo.material.color.getHexString(),
+    lightColor: "#" + inst.light.color.getHexString(),
+    lightIntensity: inst.settings.lightIntensity,
+    coronaOpacity: inst.corona.material.opacity,
+    haloScale: inst.settings.haloScale,
+    pulseSpeed: inst.settings.pulseSpeed,
+    rotationSpeed: inst.settings.rotationSpeed,
+    size: inst.settings.size,
+  };
+  function applyCtrl() {
+    inst.core.material.color.set(ctrl.coreColor);
+    inst.corona.material.color.set(ctrl.haloColor);
+    inst.halo.material.color.set(ctrl.haloColor);
+    inst.light.color.set(ctrl.lightColor);
+    inst.light.intensity = ctrl.lightIntensity;
+    inst.settings.lightIntensity = ctrl.lightIntensity;
+    inst.corona.material.opacity = ctrl.coronaOpacity;
+    inst.settings.pulseSpeed = ctrl.pulseSpeed;
+    inst.settings.rotationSpeed = ctrl.rotationSpeed;
+    if (Math.abs(inst.settings.haloScale - ctrl.haloScale) > 0.001) {
+      inst.settings.haloScale = ctrl.haloScale;
+      inst.halo.scale.setScalar(ctrl.haloScale * inst.settings.size);
+    }
+    if (Math.abs(inst.settings.size - ctrl.size) > 0.001) {
+      inst.setSize(ctrl.size);
+      inst.settings.haloScale = ctrl.haloScale;
+      inst.halo.scale.setScalar(ctrl.haloScale * ctrl.size);
+    }
+  }
+  applyCtrl();
+  return {
+    root: group, instances: [inst], ctrl: ctrl, kind: "starG",
+    update: function (dt, time) {
+      // keep interactive params stable: let StarG pulse, but then re-apply key controls
+      if (inst && inst.update) inst.update(dt, time);
+      // reapply user-controlled values that update() overrides
+      inst.light.intensity = ctrl.lightIntensity;
+      inst.corona.material.opacity = ctrl.coronaOpacity;
+      inst.settings.pulseSpeed = ctrl.pulseSpeed;
+      inst.settings.rotationSpeed = ctrl.rotationSpeed;
+      inst.core.material.color.set(ctrl.coreColor);
+      inst.corona.material.color.set(ctrl.haloColor);
+      inst.halo.material.color.set(ctrl.haloColor);
+      inst.light.color.set(ctrl.lightColor);
+      if (inst.settings.haloScale !== ctrl.haloScale || inst.settings.size !== ctrl.size) {
+        // handled by applyStarCtrl on change
+      }
+    },
+    dispose: function () { if (inst && inst.dispose) inst.dispose(); }
+  };
+}
+
+async function getStarModel(def) {
+  if (!modelPromises.has(def.path)) {
+    const p = (async function () {
+      await loadScriptOnce(def.path);
+      if (def.name === "star-A.js") return makeStarADemo();
+      if (def.name === "star-G.js") return makeStarGDemo();
+      throw new Error("Unknown star: " + def.name);
+    })();
+    modelPromises.set(def.path, p);
+    p.catch(function () {});
+  }
+  return modelPromises.get(def.path);
+}
 
 function detectAssetPrefix() {
   return new Promise(function (resolve) {
-    const candidates = ["", "../", "../../"];
+    const candidates = ["../", "", "../../"];
     let i = 0;
     function next() {
       if (i >= candidates.length) {
-        resolve("");
+        resolve("../");
         return;
       }
       const p = candidates[i++];
@@ -435,7 +558,9 @@ function initScene() {
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
+  const time = performance.now() * 0.001;
   if (currentHandle && currentHandle.mixer) currentHandle.mixer.update(dt);
+  if (currentHandle && typeof currentHandle.update === "function") currentHandle.update(dt, time);
   if (pointLight) pointLight.position.copy(camera.position);
   if (starfield) starfield.rotation.y += dt * 0.004;
   controls.update();
@@ -475,7 +600,8 @@ async function discoverObjects() {
   const found = [];
   const seenPaths = new Set();
   const visited = new Set();
-  const queue = ["./", "./glb-models/", "./res/", "./ships/", "./gen-props/", "./person/"];
+  const base = assetPrefix || "../";
+  const queue = [base, base + "glb-models/", base + "res/", base + "ships/", base + "gen-props/", base + "person/", base + "galaxy/"];
   while (queue.length) {
     const dir = queue.shift();
     if (visited.has(dir)) continue;
@@ -488,7 +614,8 @@ async function discoverObjects() {
         queue.push(dir + e.href);
       } else {
         const name = e.href.substring(e.href.lastIndexOf("/") + 1);
-        const path = dir + name;
+        const fullPath = dir + name;
+        const path = (assetPrefix && fullPath.startsWith(assetPrefix)) ? fullPath.slice(assetPrefix.length) : fullPath;
         if (seenPaths.has(path)) continue;
         seenPaths.add(path);
         if (/\.glb$/i.test(name)) {
@@ -505,6 +632,7 @@ async function discoverObjects() {
 }
 
 function categoryOf(raw) {
+  if (raw.type === "star") return "Звёзды";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/station/i.test(raw.name)) return "Станции";
@@ -679,7 +807,7 @@ function addField(container, labelText, field, value, step, min) {
   container.appendChild(row);
 }
 
-function addColorField(container, labelText, value) {
+function addColorField(container, labelText, value, field) {
   const row = document.createElement("div");
   row.className = "ctx-row";
   const label = document.createElement("label");
@@ -689,7 +817,7 @@ function addColorField(container, labelText, value) {
   input.type = "color";
   input.value = value;
   input.dataset.obj = selectedId;
-  input.dataset.field = "color";
+  input.dataset.field = field || "color";
   row.appendChild(input);
   container.appendChild(row);
 }
@@ -715,18 +843,39 @@ function renderContextPanel() {
     addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
     addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
     addField(div, "Позиция Z", "posZ", st.pos.z, "any", 0.1);
-    addField(div, "Вращение X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
-    addField(div, "Вращение Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
-    addField(div, "Вращение Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
-    addColorField(div, "Цвет материала", st.color || "#ffffff");
+    addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
+  } else if (obj.type === "star") {
+    const h = handlesById.get(selectedId);
+    const ctrl = h && h.ctrl ? h.ctrl : null;
+    addField(div, "Масштаб (scale)", "scale", st.scale, "any", 0.01);
+    addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
+    addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
+    addField(div, "Позиция Z", "posZ", st.pos.z, "any", 0.1);
+    if (ctrl) {
+      if ("coreColor" in ctrl) addColorField(div, "Цвет ядра", ctrl.coreColor, "coreColor");
+      if ("coronaColor" in ctrl) addColorField(div, "Цвет короны", ctrl.coronaColor, "coronaColor");
+      if ("haloColor" in ctrl) addColorField(div, "Цвет ореола/короны", ctrl.haloColor, "haloColor");
+      if ("lightColor" in ctrl) addColorField(div, "Цвет света", ctrl.lightColor, "lightColor");
+      if ("lightIntensity" in ctrl) addField(div, "Интенсивность света", "starLightIntensity", ctrl.lightIntensity, "any", 0);
+      if ("coronaIntensity" in ctrl) addField(div, "Интенсивность короны", "coronaIntensity", ctrl.coronaIntensity, "any", 0);
+      if ("coronaOpacity" in ctrl) addField(div, "Прозрачность короны", "coronaOpacity", ctrl.coronaOpacity, "any", 0);
+      if ("haloScale" in ctrl) addField(div, "Масштаб ореола", "haloScale", ctrl.haloScale, "any", 0.1);
+      if ("pulseSpeed" in ctrl) addField(div, "Скорость пульсации", "pulseSpeed", ctrl.pulseSpeed, "any", 0);
+      if ("pulseAmp" in ctrl) addField(div, "Амплитуда пульсации", "pulseAmp", ctrl.pulseAmp, "any", 0);
+      if ("rotationSpeed" in ctrl) addField(div, "Скорость вращения", "rotationSpeed", ctrl.rotationSpeed, "any", 0);
+      if ("size" in ctrl) addField(div, "Размер", "starSize", ctrl.size, "any", 1);
+    }
   } else if (obj.type === "image") {
     addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
     addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
     addField(div, "Позиция Z", "posZ", st.pos.z, "any", 0.1);
-    addField(div, "Вращение X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
-    addField(div, "Вращение Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
-    addField(div, "Вращение Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
+    addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
   }
   const pathRow = document.createElement("div");
   pathRow.className = "ctx-row";
@@ -740,20 +889,87 @@ function renderContextPanel() {
   panel.appendChild(div);
 }
 
+function applyStarCtrl(handle) {
+  if (!handle || !handle.ctrl) return;
+  const ctrl = handle.ctrl;
+  if (handle.kind === "starA") {
+    const h = handle.handles && handle.handles[0];
+    if (!h) return;
+    if (h.mesh.material && h.mesh.material.uniforms) {
+      const u = h.mesh.material.uniforms;
+      if (u.uCoreColor) u.uCoreColor.value.set(ctrl.coreColor);
+      if (u.uCoronaColor) u.uCoronaColor.value.set(ctrl.coronaColor);
+      if (u.uPulseSpeed) u.uPulseSpeed.value = ctrl.pulseSpeed;
+      if (u.uPulseAmp) u.uPulseAmp.value = ctrl.pulseAmp;
+      if (u.uActivity) u.uActivity.value = Math.max(0.1, Math.min(2.5, ctrl.coronaIntensity / 2.5));
+    }
+    if (h.corona.material && h.corona.material.uniforms) {
+      const u2 = h.corona.material.uniforms;
+      if (u2.uColor) u2.uColor.value.set(ctrl.coronaColor);
+      if (u2.uIntensity) u2.uIntensity.value = Math.min(2.0, 0.2 + ctrl.coronaIntensity * 0.35);
+    }
+    if (h.light) { h.light.color.set(ctrl.lightColor); h.light.intensity = ctrl.lightIntensity; }
+    h.params.pulseSpeed = ctrl.pulseSpeed;
+    h.params.pulseAmp = ctrl.pulseAmp;
+    h.params.lightIntensity = ctrl.lightIntensity;
+  } else if (handle.kind === "starG") {
+    const inst = handle.instances && handle.instances[0];
+    if (!inst) return;
+    inst.core.material.color.set(ctrl.coreColor);
+    inst.corona.material.color.set(ctrl.haloColor);
+    inst.halo.material.color.set(ctrl.haloColor);
+    inst.light.color.set(ctrl.lightColor);
+    inst.settings.lightIntensity = ctrl.lightIntensity;
+    inst.settings.pulseSpeed = ctrl.pulseSpeed;
+    inst.settings.rotationSpeed = ctrl.rotationSpeed;
+    // coronaOpacity/haloScale/size applied on change only (update() animates some)
+    if (handle._lastSize !== ctrl.size) {
+      inst.setSize(ctrl.size);
+      handle._lastSize = ctrl.size;
+      handle._lastHaloScale = null;
+    }
+    if (handle._lastHaloScale !== ctrl.haloScale) {
+      inst.settings.haloScale = ctrl.haloScale;
+      inst.halo.scale.setScalar(ctrl.haloScale * inst.settings.size);
+      handle._lastHaloScale = ctrl.haloScale;
+    }
+    if (handle._lastCoronaOpacity !== ctrl.coronaOpacity) {
+      inst.corona.material.opacity = ctrl.coronaOpacity;
+      handle._lastCoronaOpacity = ctrl.coronaOpacity;
+    }
+  }
+}
+
 function applyFieldValue(input) {
   const id = input.dataset.obj;
   if (!id) return;
   const st = getSettings(id);
   const f = input.dataset.field;
-  if (f === "scale") st.scale = parseFloat(input.value) || 0;
-  else if (f === "posX") st.pos.x = parseFloat(input.value) || 0;
-  else if (f === "posY") st.pos.y = parseFloat(input.value) || 0;
-  else if (f === "posZ") st.pos.z = parseFloat(input.value) || 0;
-  else if (f === "rotX") st.rot.x = (parseFloat(input.value) || 0) * Math.PI / 180;
-  else if (f === "rotY") st.rot.y = (parseFloat(input.value) || 0) * Math.PI / 180;
-  else if (f === "rotZ") st.rot.z = (parseFloat(input.value) || 0) * Math.PI / 180;
+  const num = parseFloat(input.value);
+  if (f === "scale") st.scale = num || 0;
+  else if (f === "posX") st.pos.x = num || 0;
+  else if (f === "posY") st.pos.y = num || 0;
+  else if (f === "posZ") st.pos.z = num || 0;
+  else if (f === "rotX") st.rot.x = (num || 0) * Math.PI / 180;
+  else if (f === "rotY") st.rot.y = (num || 0) * Math.PI / 180;
+  else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
-  else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = parseFloat(input.value) || 0; }
+  else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
+  else {
+    const handle = handlesById.get(id);
+    if (handle && handle.ctrl) {
+      if (f === "coreColor" || f === "coronaColor" || f === "haloColor" || f === "lightColor") handle.ctrl[f] = input.value;
+      else if (f === "starLightIntensity") handle.ctrl.lightIntensity = num || 0;
+      else if (f === "coronaIntensity") handle.ctrl.coronaIntensity = num || 0;
+      else if (f === "coronaOpacity") handle.ctrl.coronaOpacity = num || 0;
+      else if (f === "haloScale") handle.ctrl.haloScale = num || 0;
+      else if (f === "pulseSpeed") handle.ctrl.pulseSpeed = num || 0;
+      else if (f === "pulseAmp") handle.ctrl.pulseAmp = num || 0;
+      else if (f === "rotationSpeed") handle.ctrl.rotationSpeed = num || 0;
+      else if (f === "starSize") handle.ctrl.size = num || 1;
+      applyStarCtrl(handle);
+    }
+  }
   if (currentHandle && currentHandle.id === id) applySettingsToScene(id);
 }
 
@@ -843,16 +1059,16 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model") {
-      const m = await getModel(obj.path);
+    if (obj.type === "model" || obj.type === "star") {
+      const m = obj.type === "star" ? await getStarModel(obj) : await getModel(obj.path);
       let handle = handlesById.get(id);
       if (!handle) {
         let mixer = null;
-        if (m.animations && m.animations.length > 0) {
+        if (obj.type === "model" && m.animations && m.animations.length > 0) {
           mixer = new THREE.AnimationMixer(m.inner);
           mixer.clipAction(m.animations[0]).play();
         }
-        handle = { obj: m.root, info: m, id: id, mixer: mixer };
+        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, dispose: m.dispose };
         handlesById.set(id, handle);
       }
       if (currentHandle) {
@@ -863,7 +1079,8 @@ async function selectObject(id) {
       applySettingsToScene(id);
       frameObject(handle.obj);
       setObjectStatus(obj, "loaded");
-      renderInfoPlaque(obj, m);
+      renderInfoPlaque(obj, (obj.type === "model") ? m : { size: new THREE.Vector3(1200,600,600), triangles: 0 });
+      renderContextPanel();
       hideSceneStatus();
     } else if (obj.type === "image") {
       const img = await getImage(obj.path);
@@ -931,9 +1148,13 @@ async function init() {
   initScene();
   if (location.protocol === "file:") bridgeFileProtocol();
   assetPrefix = await detectAssetPrefix();
+  if (assetPrefix && !assetPrefix.endsWith("/")) assetPrefix += "/";
   let raws = await discoverObjects();
   if (raws.length === 0) raws = FALLBACK_OBJECTS;
+  for (let i = 0; i < STAR_OBJECTS.length; i++) addObjectDef(STAR_OBJECTS[i]);
+  const starNames = new Set(STAR_OBJECTS.map(function (o) { return o.name; }));
   for (let i = 0; i < raws.length; i++) {
+    if (raws[i].type === "code" && starNames.has(raws[i].name)) continue;
     addObjectDef(raws[i]);
   }
   renderList();

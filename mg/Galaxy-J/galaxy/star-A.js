@@ -371,3 +371,5 @@ const StarA = (() => {
     },
   };
 })();
+
+if (typeof window !== 'undefined') { window.StarA = StarA; }
