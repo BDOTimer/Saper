@@ -1,0 +1,839 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Galaxy-J — View</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<style>
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { font-family: Arial, sans-serif; background: #0a0c12; color: #ddd; overflow: hidden; }
+#app { height: 100%; display: flex; flex-direction: column; }
+#topbar { height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #10131c; border-bottom: 1px solid #232838; }
+.brand { font-weight: 700; letter-spacing: 0.1em; }
+.topbar-actions button { margin-left: 8px; background: #1a2030; color: #cfd6e4; border: 1px solid #2c3550; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+#main { flex: 1; display: flex; min-height: 0; }
+#leftCol { width: 340px; min-width: 340px; display: flex; flex-direction: column; background: #0d1017; border-right: 1px solid #2c3550; }
+#searchBox { padding: 10px; }
+#searchInput { width: 100%; padding: 8px; background: #141a28; color: #eee; border: 1px solid #2c3550; border-radius: 6px; }
+#objectList { flex: 1; overflow-y: auto; padding: 0 10px 10px; }
+.cat-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.15em; color: #7d86a0; margin: 12px 4px 6px; }
+.obj-item { padding: 7px 10px; border-radius: 6px; cursor: pointer; color: #c9d2e6; }
+.obj-item:hover { background: #1a2236; }
+.obj-item.active { background: #2a3a5f; color: #fff; }
+.obj-item.error { color: #ff7b7b; }
+.obj-name { display: block; }
+.obj-err { display: block; font-size: 11px; color: #ff7b7b; }
+.spinner { display: inline-block; width: 10px; height: 10px; margin-left: 8px; border: 2px solid #3a4a6a; border-top-color: #4fc3f7; border-radius: 50%; vertical-align: middle; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#contextPanel { height: 230px; min-height: 150px; border-top: 1px solid #2c3550; overflow-y: auto; padding: 10px; }
+.panel-empty { color: #7d86a0; font-size: 13px; }
+.ctx-title { font-weight: 700; margin-bottom: 8px; word-break: break-all; }
+.ctx-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ctx-row label { flex: 0 0 140px; font-size: 12px; color: #9aa3bd; }
+.ctx-row input { flex: 1; background: #141a28; border: 1px solid #2c3550; color: #eee; border-radius: 4px; padding: 4px; min-width: 0; }
+#rightCol { flex: 1; position: relative; min-width: 0; }
+#sceneWrap { position: absolute; inset: 0; }
+#sceneWrap canvas { display: block; width: 100%; height: 100%; }
+#infoPlaque { position: absolute; top: 12px; left: 12px; background: rgba(8,10,16,.72); border: 1px solid #2c3550; border-radius: 8px; padding: 10px 14px; max-width: 280px; pointer-events: none; }
+#infoPlaque .plaque-name { font-weight: 700; margin-bottom: 4px; word-break: break-all; }
+#infoPlaque .plaque-row { font-size: 12px; color: #b8c2d8; margin-top: 2px; }
+#infoPlaque .plaque-empty { color: #7d86a0; }
+#sceneStatus { position: absolute; top: 12px; right: 12px; background: rgba(8,10,16,.72); padding: 6px 12px; border-radius: 6px; font-size: 12px; color: #9ad; display: none; }
+#sceneStatus.show { display: block; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <div class="brand">Galaxy-J Viewer</div>
+    <div class="topbar-actions">
+      <button id="btnResetCam" type="button">Сброс камеры</button>
+      <button id="btnGrid" type="button">Сетка: вкл</button>
+      <button id="btnAxes" type="button">Оси: вкл</button>
+    </div>
+  </div>
+  <div id="main">
+    <aside id="leftCol">
+      <div id="searchBox">
+        <input id="searchInput" type="text" placeholder="Поиск по имени…">
+      </div>
+      <div id="objectList"></div>
+      <div id="contextPanel"></div>
+    </aside>
+    <section id="rightCol">
+      <div id="sceneWrap">
+        <div id="infoPlaque"></div>
+        <div id="sceneStatus"></div>
+      </div>
+    </section>
+  </div>
+</div>
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const $ = (id) => document.getElementById(id);
+
+let scene;
+let camera;
+let renderer;
+let controls;
+let gridHelper = null;
+let axesHelper = null;
+let gridOn = true;
+let axesOn = true;
+let dirLight = null;
+let pointLight = null;
+let composer = null;
+let bloomPass = null;
+let starfield = null;
+const clock = new THREE.Clock();
+
+const objects = [];
+const objectById = new Map();
+const handlesById = new Map();
+const modelPromises = new Map();
+const imagePromises = new Map();
+const settingsById = new Map();
+let selectedId = null;
+let currentHandle = null;
+
+const gltfLoader = new GLTFLoader();
+
+let assetPrefix = "";
+
+function detectAssetPrefix() {
+  return new Promise(function (resolve) {
+    const candidates = ["", "../", "../../"];
+    let i = 0;
+    function next() {
+      if (i >= candidates.length) {
+        resolve("");
+        return;
+      }
+      const p = candidates[i++];
+      const img = new Image();
+      img.onload = function () { resolve(p); };
+      img.onerror = function () { next(); };
+      img.src = p + "res/favicon-64.png";
+    }
+    next();
+  });
+}
+
+function resolveAsset(path) {
+  if (/^(https?:|data:|\/)/.test(path) || path.indexOf("../") === 0) return path;
+  return assetPrefix + path;
+}
+
+function bridgeFileProtocol() {
+  const wrap = $("sceneWrap");
+  const note = document.createElement("div");
+  note.id = "fileNotice";
+  note.innerHTML =
+    '<b>Загрузка моделей заблокирована браузером (file://).</b><br>' +
+    "Запустите локальный сервер и откройте:<br>" +
+    '<code>no_cache_server.bat</code> → ' +
+    '<a href="http://localhost:8000/view.html" target="_blank">http://localhost:8000/view.html</a>';
+  note.style.cssText =
+    "position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:20;" +
+    "background:rgba(40,12,12,.92);border:1px solid #a33;color:#ffd0d0;" +
+    "padding:10px 14px;border-radius:8px;font-size:13px;max-width:520px;text-align:center;";
+  wrap.appendChild(note);
+}
+
+function ensureGridHelpers() {
+  if (!gridHelper) {
+    gridHelper = new THREE.GridHelper(20, 20, 0x556, 0x334);
+    gridHelper.position.y = -0.5;
+    scene.add(gridHelper);
+  }
+  if (!axesHelper) {
+    axesHelper = new THREE.AxesHelper(2);
+    scene.add(axesHelper);
+  }
+  if (gridHelper) gridHelper.visible = gridOn;
+  if (axesHelper) axesHelper.visible = axesOn;
+}
+
+function fitHelpersToBox(box) {
+  const size = box.getSize(new THREE.Vector3());
+  const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+  const s = Math.max(maxDim / 20, 0.0001);
+  if (gridHelper) {
+    gridHelper.scale.setScalar(s);
+    gridHelper.position.y = box.min.y;
+  }
+  if (axesHelper) {
+    axesHelper.scale.setScalar(s);
+    axesHelper.position.y = box.min.y;
+  }
+}
+
+function resizeView() {
+  const wrap = $("sceneWrap");
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  if (!renderer || w === 0 || h === 0) return;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  if (composer) composer.setSize(w, h);
+}
+
+function resetCamera() {
+  const wrap = $("sceneWrap");
+  const w = wrap.clientWidth;
+  const h = wrap.clientHeight;
+  if (w > 0 && h > 0) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  camera.position.set(0, 0, 8);
+  controls.target.set(0, 0, 0);
+  controls.update();
+}
+
+function frameObject(obj) {
+  const box = new THREE.Box3().setFromObject(obj);
+  if (box.isEmpty()) return;
+  fitHelpersToBox(box);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const radius = Math.max(size.length() / 2, 0.1);
+  const fovRad = THREE.MathUtils.degToRad(camera.fov);
+  let dist = radius / Math.tan(fovRad / 2) * 1.2;
+  if (!isFinite(dist) || dist < 0.1) dist = 5;
+  const dir = new THREE.Vector3(1, 0.55, 0.85).normalize();
+  camera.position.set(center.x + dir.x * dist, center.y + dir.y * dist, center.z + dir.z * dist);
+  controls.target.copy(center);
+  controls.update();
+}
+
+function mulberry32(seed) {
+  return function () {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function makeStarfield(seed) {
+  const rng = mulberry32(seed);
+  const count = 4000;
+  const radius = 4000;
+  const pos = new Float32Array(count * 3);
+  const col = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const u = rng() * 2 - 1;
+    const t = rng() * Math.PI * 2;
+    const s = Math.sqrt(1 - u * u);
+    pos[i * 3] = radius * s * Math.cos(t);
+    pos[i * 3 + 1] = radius * u;
+    pos[i * 3 + 2] = radius * s * Math.sin(t);
+    const h = (0.10 + (rng() - 0.5) * 0.20 + 1) % 1;
+    const sat = Math.min(1, Math.max(0, 0.8 + (rng() - 0.5) * 0.25));
+    const l = Math.min(1, 0.7 + rng() * 0.25);
+    const c = new THREE.Color().setHSL(h, sat, l);
+    col[i * 3] = c.r;
+    col[i * 3 + 1] = c.g;
+    col[i * 3 + 2] = c.b;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  const m = new THREE.PointsMaterial({
+    size: 2 * Math.min(window.devicePixelRatio, 2),
+    sizeAttenuation: false,
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.9,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const points = new THREE.Points(g, m);
+  points.frustumCulled = false;
+  return points;
+}
+
+function initScene() {
+  const wrap = $("sceneWrap");
+  const w = wrap.clientWidth || 1;
+  const h = wrap.clientHeight || 1;
+
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x000005);
+
+  camera = new THREE.PerspectiveCamera(75, w / h, 0.3, 20000);
+  camera.position.set(0, 0, 8);
+
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(w, h);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+  wrap.appendChild(renderer.domElement);
+
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+
+  // Свет как в игре: g-start-loop.html
+  dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
+  dirLight.position.set(1, 0.5, 0.7);
+  scene.add(dirLight);
+
+  pointLight = new THREE.PointLight(0xffffff, 3.0, 8000, 1.0);
+  scene.add(pointLight);
+
+  scene.add(new THREE.AmbientLight(0x334455, 0.6));
+
+  starfield = makeStarfield(12345);
+  scene.add(starfield);
+
+  // Постобработка + Bloom как в игре
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.9, 0.6, 0.15);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+
+  ensureGridHelpers();
+  window.addEventListener("resize", resizeView);
+  resizeView();
+  animate();
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if (currentHandle && currentHandle.mixer) currentHandle.mixer.update(dt);
+  if (pointLight) pointLight.position.copy(camera.position);
+  if (starfield) starfield.rotation.y += dt * 0.004;
+  controls.update();
+  if (composer) composer.render();
+  else renderer.render(scene, camera);
+}
+
+async function listDirEntries(url) {
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) return null;
+    const text = await res.text();
+    const entries = [];
+    const re = /href="([^"]+)"/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const h = m[1];
+      if (h.indexOf("://") === 0 || h.indexOf("#") === 0) continue;
+      entries.push({ href: h, isDir: /\/$/.test(h) });
+    }
+    if (entries.length === 0) {
+      const re2 = /href="([^"]+\.(glb|jpe?g|png|svg))"/g;
+      while ((m = re2.exec(text))) {
+        entries.push({ href: m[1], isDir: false });
+      }
+    }
+    return entries;
+  } catch (err) {
+    return null;
+  }
+}
+
+const FALLBACK_OBJECTS = [{"name":"enemy-a.js","path":"galaxy/enemy-a.js","type":"code"},{"name":"galaxy.js","path":"galaxy/galaxy.js","type":"code"},{"name":"hyperfx.js","path":"galaxy/hyperfx.js","type":"code"},{"name":"model-trade-a.js","path":"galaxy/model-trade-a.js","type":"code"},{"name":"planet.js","path":"galaxy/planet.js","type":"code"},{"name":"skystar.js","path":"galaxy/skystar.js","type":"code"},{"name":"star-A.js","path":"galaxy/star-A.js","type":"code"},{"name":"star-G.js","path":"galaxy/star-G.js","type":"code"},{"name":"universe.js","path":"galaxy/universe.js","type":"code"},{"name":"meteors.js","path":"gen-props/meteors.js","type":"code"},{"name":"meteor-1.jpg","path":"gen-props/t-meteor/meteor-1.jpg","type":"image"},{"name":"meteor-2.jpg","path":"gen-props/t-meteor/meteor-2.jpg","type":"image"},{"name":"meteor-3.jpg","path":"gen-props/t-meteor/meteor-3.jpg","type":"image"},{"name":"meteor-4.jpg","path":"gen-props/t-meteor/meteor-4.jpg","type":"image"},{"name":"meteor-5.jpg","path":"gen-props/t-meteor/meteor-5.jpg","type":"image"},{"name":"glb-factor.js","path":"glb-models/glb-factor.js","type":"code"},{"name":"shuttle-g1.glb","path":"glb-models/shuttle-g1.glb","type":"model"},{"name":"shuttle-g1.jpg","path":"glb-models/shuttle-g1.jpg","type":"image"},{"name":"sp-2ab.glb","path":"glb-models/sp-2ab.glb","type":"model"},{"name":"ss-1.glb","path":"glb-models/ss-1.glb","type":"model"},{"name":"ss-2r.glb","path":"glb-models/ss-2r.glb","type":"model"},{"name":"ss-2t.glb","path":"glb-models/ss-2t.glb","type":"model"},{"name":"ss-3.glb","path":"glb-models/ss-3.glb","type":"model"},{"name":"station-g1.glb","path":"glb-models/station-g1.glb","type":"model"},{"name":"station-g1.jpg","path":"glb-models/station-g1.jpg","type":"image"},{"name":"gj-registry.js","path":"js/core/gj-registry.js","type":"code"},{"name":"gj.js","path":"js/core/gj.js","type":"code"},{"name":"foos.js","path":"js/foos.js","type":"code"},{"name":"g-click-sound.js","path":"js/g-click-sound.js","type":"code"},{"name":"game.js","path":"js/game.js","type":"code"},{"name":"radio-overlay.js","path":"js/radio-overlay.js","type":"code"},{"name":"ui-cursor.js","path":"js/ui-cursor.js","type":"code"},{"name":"pers.js","path":"person/pers.js","type":"code"},{"name":"profile-store.js","path":"person/profile-store.js","type":"code"},{"name":"ui-input-name.js","path":"person/ui-input-name.js","type":"code"},{"name":"ui-profile-choice.js","path":"person/ui-profile-choice.js","type":"code"},{"name":"ui-test-1.js","path":"person/ui-test-1.js","type":"code"},{"name":"arrow-64.png","path":"res/cursor/arrow-64.png","type":"image"},{"name":"arrow_alpha.png","path":"res/cursor/arrow_alpha.png","type":"image"},{"name":"hand-64.png","path":"res/cursor/hand-64.png","type":"image"},{"name":"hand_alpha.png","path":"res/cursor/hand_alpha.png","type":"image"},{"name":"favicon-64.png","path":"res/favicon-64.png","type":"image"},{"name":"planet-1.jpg","path":"res/planet-1.jpg","type":"image"},{"name":"planet-2.jpg","path":"res/planet-2.jpg","type":"image"},{"name":"planet-3.jpg","path":"res/planet-3.jpg","type":"image"},{"name":"planet-4+1.jpg","path":"res/planet-4+1.jpg","type":"image"},{"name":"planet-4.jpg","path":"res/planet-4.jpg","type":"image"},{"name":"tor-1.jpg","path":"res/tor-1.jpg","type":"image"},{"name":"cockpit-1.svg","path":"ships/cockpit-1.svg","type":"image"},{"name":"cockpit-2.svg","path":"ships/cockpit-2.svg","type":"image"},{"name":"radar-holo.js","path":"ships/radar-holo.js","type":"code"},{"name":"ship-cargo-a.js","path":"ships/ship-cargo-a.js","type":"code"},{"name":"ship-update-a.js","path":"ships/ship-update-a.js","type":"code"},{"name":"ship.js","path":"ships/ship.js","type":"code"},{"name":"!snd-center.js","path":"snd/!snd-center.js","type":"code"},{"name":"g-mus-fon.js","path":"snd/g-mus-fon.js","type":"code"},{"name":"g-sound-lib.js","path":"snd/g-sound-lib.js","type":"code"},{"name":"station-trade.js","path":"station/station-trade.js","type":"code"},{"name":"station.js","path":"station/station.js","type":"code"},{"name":"help.js","path":"ui/help.js","type":"code"},{"name":"heroes-list.js","path":"ui/heroes-list.js","type":"code"},{"name":"m-note-1.js","path":"ui/m-note-1.js","type":"code"},{"name":"p-left.js","path":"ui/p-left.js","type":"code"},{"name":"settings.js","path":"ui/settings.js","type":"code"},{"name":"tune.js","path":"ui/tune.js","type":"code"}];
+
+async function discoverObjects() {
+  if (location.protocol === "file:") return [];
+  const found = [];
+  const seenPaths = new Set();
+  const visited = new Set();
+  const queue = ["./", "./glb-models/", "./res/", "./ships/", "./gen-props/", "./person/"];
+  while (queue.length) {
+    const dir = queue.shift();
+    if (visited.has(dir)) continue;
+    visited.add(dir);
+    const entries = await listDirEntries(dir);
+    if (!entries) continue;
+    for (const e of entries) {
+      if (visited.has(e.href)) continue;
+      if (e.isDir) {
+        queue.push(dir + e.href);
+      } else {
+        const name = e.href.substring(e.href.lastIndexOf("/") + 1);
+        const path = dir + name;
+        if (seenPaths.has(path)) continue;
+        seenPaths.add(path);
+        if (/\.glb$/i.test(name)) {
+          found.push({ name: name, path: path, type: "model" });
+        } else if (/\.(jpg|jpeg|png|svg)$/i.test(name)) {
+          found.push({ name: name, path: path, type: "image" });
+        } else if (/\.js$/i.test(name)) {
+          found.push({ name: name, path: path, type: "code" });
+        }
+      }
+    }
+  }
+  return found;
+}
+
+function categoryOf(raw) {
+  if (raw.type === "model") {
+    if (/shuttle/i.test(raw.name)) return "Корабли";
+    if (/station/i.test(raw.name)) return "Станции";
+    if (/^ss/i.test(raw.name)) return "Спутники";
+    if (/^sp/i.test(raw.name)) return "Спутники";
+    return "Модели";
+  }
+  if (raw.type === "code") return "Скрипты";
+  return "Изображения";
+}
+
+function addObjectDef(raw) {
+  const id = raw.path;
+  const def = { id: id, name: raw.name, path: raw.path, type: raw.type, category: categoryOf(raw), status: "pending" };
+  objects.push(def);
+  objectById.set(id, def);
+}
+
+function getSettings(id) {
+  if (!settingsById.has(id)) {
+    settingsById.set(id, { scale: 1, pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0 }, color: null });
+  }
+  return settingsById.get(id);
+}
+
+function setObjectStatus(obj, status) {
+  obj.status = status;
+  renderList();
+}
+
+function renderList() {
+  const listEl = $("objectList");
+  listEl.innerHTML = "";
+  const q = $("searchInput").value.trim().toLowerCase();
+  const visible = objects.filter(function (o) { return !q || o.name.toLowerCase().includes(q); });
+  if (visible.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "obj-err";
+    empty.textContent = "Ничего не найдено";
+    listEl.appendChild(empty);
+    return;
+  }
+  const groups = new Map();
+  for (let i = 0; i < visible.length; i++) {
+    const o = visible[i];
+    if (!groups.has(o.category)) groups.set(o.category, []);
+    groups.get(o.category).push(o);
+  }
+  const cats = Array.from(groups.keys());
+  for (let i = 0; i < cats.length; i++) {
+    const catEl = document.createElement("div");
+    catEl.className = "cat-title";
+    catEl.textContent = cats[i];
+    listEl.appendChild(catEl);
+    const arr = groups.get(cats[i]);
+    for (let j = 0; j < arr.length; j++) {
+      const o = arr[j];
+      const item = document.createElement("div");
+      item.className = "obj-item";
+      if (o.id === selectedId) item.classList.add("active");
+      if (o.status === "error") item.classList.add("error");
+      const nameEl = document.createElement("span");
+      nameEl.className = "obj-name";
+      nameEl.textContent = o.name;
+      item.appendChild(nameEl);
+      if (o.status === "loading") {
+        const sp = document.createElement("span");
+        sp.className = "spinner";
+        item.appendChild(sp);
+      }
+      if (o.status === "error") {
+        const errEl = document.createElement("span");
+        errEl.className = "obj-err";
+        errEl.textContent = "Ошибка загрузки";
+        item.appendChild(errEl);
+      }
+      item.addEventListener("click", function () { selectObject(o.id); });
+      listEl.appendChild(item);
+    }
+  }
+}
+
+function loadGltfAsset(path) {
+  if (typeof gltfLoader.loadAsync === "function") return gltfLoader.loadAsync(path);
+  return new Promise(function (resolve, reject) {
+    gltfLoader.load(path, resolve, undefined, reject);
+  });
+}
+
+// Базовые масштабы моделей — как в glb-models/glb-factor.js (ModelFactory.MODELS)
+const GAME_BASE_SCALE = [
+  { file: "shuttle-g1.glb", scale: 0.5 },
+  { file: "station-g1.glb", scale: 100 },
+  { file: "ss-1.glb", scale: 100 },
+];
+
+function baseScaleForPath(path) {
+  const name = String(path).split("/").pop();
+  for (let i = 0; i < GAME_BASE_SCALE.length; i++) {
+    if (GAME_BASE_SCALE[i].file === name) return GAME_BASE_SCALE[i].scale;
+  }
+  return 1;
+}
+
+async function loadGltfModel(path) {
+  const gltf = await loadGltfAsset(resolveAsset(path));
+  let triangles = 0;
+  gltf.scene.traverse(function (o) {
+    if (o.isMesh && o.geometry) {
+      const g = o.geometry;
+      if (g.index) triangles += g.index.count / 3;
+      else if (g.attributes.position) triangles += g.attributes.position.count / 3;
+    }
+  });
+
+  // Как в ModelFactory.createShip: масштаб → центрирование внутри wrapper
+  const inner = gltf.scene;
+  const baseScale = baseScaleForPath(path);
+  inner.position.set(0, 0, 0);
+  inner.rotation.set(0, 0, 0);
+  inner.scale.setScalar(baseScale);
+  inner.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(inner);
+  const center = box.getCenter(new THREE.Vector3());
+  inner.position.sub(center);
+
+  const wrapper = new THREE.Group();
+  wrapper.add(inner);
+  wrapper.userData.animations = gltf.animations;
+
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  return { root: wrapper, inner: inner, triangles: triangles, size: size, baseScale: baseScale, animations: gltf.animations };
+}
+
+function getModel(path) {
+  if (!modelPromises.has(path)) {
+    const p = loadGltfModel(path).catch(function (err) { throw err; });
+    modelPromises.set(path, p);
+    p.catch(function () {});
+  }
+  return modelPromises.get(path);
+}
+
+function getImage(path) {
+  if (!imagePromises.has(path)) {
+    const p = new Promise(function (resolve, reject) {
+      const img = new Image();
+      img.onload = function () { resolve(img); };
+      img.onerror = function () { reject(new Error("image load failed")); };
+      img.src = resolveAsset(path);
+    });
+    imagePromises.set(path, p);
+  }
+  return imagePromises.get(path);
+}
+
+function addField(container, labelText, field, value, step, min) {
+  const row = document.createElement("div");
+  row.className = "ctx-row";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  row.appendChild(label);
+  const input = document.createElement("input");
+  input.type = "number";
+  input.value = String(value);
+  input.step = step;
+  if (min !== undefined) input.min = min;
+  input.dataset.obj = selectedId;
+  input.dataset.field = field;
+  row.appendChild(input);
+  container.appendChild(row);
+}
+
+function addColorField(container, labelText, value) {
+  const row = document.createElement("div");
+  row.className = "ctx-row";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  row.appendChild(label);
+  const input = document.createElement("input");
+  input.type = "color";
+  input.value = value;
+  input.dataset.obj = selectedId;
+  input.dataset.field = "color";
+  row.appendChild(input);
+  container.appendChild(row);
+}
+
+function renderContextPanel() {
+  const panel = $("contextPanel");
+  if (!selectedId) {
+    panel.innerHTML = '<div class="panel-empty">Выберите объект, чтобы увидеть настройки.</div>';
+    return;
+  }
+  const obj = objectById.get(selectedId);
+  const st = getSettings(selectedId);
+  panel.innerHTML = "";
+  const div = document.createElement("div");
+  div.className = "ctx";
+  div.dataset.obj = selectedId;
+  const title = document.createElement("div");
+  title.className = "ctx-title";
+  title.textContent = obj.name;
+  div.appendChild(title);
+  if (obj.type === "model") {
+    addField(div, "Масштаб (scale)", "scale", st.scale, "any", 0.01);
+    addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
+    addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
+    addField(div, "Позиция Z", "posZ", st.pos.z, "any", 0.1);
+    addField(div, "Вращение X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
+    addField(div, "Вращение Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
+    addField(div, "Вращение Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
+    addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
+    addColorField(div, "Цвет материала", st.color || "#ffffff");
+  } else if (obj.type === "image") {
+    addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
+    addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
+    addField(div, "Позиция Z", "posZ", st.pos.z, "any", 0.1);
+    addField(div, "Вращение X (°)", "rotX", st.rot.x * 180 / Math.PI, "any", 0);
+    addField(div, "Вращение Y (°)", "rotY", st.rot.y * 180 / Math.PI, "any", 0);
+    addField(div, "Вращение Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
+  }
+  const pathRow = document.createElement("div");
+  pathRow.className = "ctx-row";
+  const pathLabel = document.createElement("label");
+  pathLabel.textContent = "Путь";
+  pathRow.appendChild(pathLabel);
+  const pathVal = document.createElement("span");
+  pathVal.textContent = obj.path;
+  pathRow.appendChild(pathVal);
+  div.appendChild(pathRow);
+  panel.appendChild(div);
+}
+
+function applyFieldValue(input) {
+  const id = input.dataset.obj;
+  if (!id) return;
+  const st = getSettings(id);
+  const f = input.dataset.field;
+  if (f === "scale") st.scale = parseFloat(input.value) || 0;
+  else if (f === "posX") st.pos.x = parseFloat(input.value) || 0;
+  else if (f === "posY") st.pos.y = parseFloat(input.value) || 0;
+  else if (f === "posZ") st.pos.z = parseFloat(input.value) || 0;
+  else if (f === "rotX") st.rot.x = (parseFloat(input.value) || 0) * Math.PI / 180;
+  else if (f === "rotY") st.rot.y = (parseFloat(input.value) || 0) * Math.PI / 180;
+  else if (f === "rotZ") st.rot.z = (parseFloat(input.value) || 0) * Math.PI / 180;
+  else if (f === "color") st.color = input.value;
+  else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = parseFloat(input.value) || 0; }
+  if (currentHandle && currentHandle.id === id) applySettingsToScene(id);
+}
+
+function applySettingsToScene(id) {
+  const handle = handlesById.get(id);
+  if (!handle || !currentHandle || currentHandle !== handle) return;
+  const obj = handle.obj;
+  const st = getSettings(id);
+  obj.position.set(st.pos.x, st.pos.y, st.pos.z);
+  obj.rotation.set(st.rot.x, st.rot.y, st.rot.z);
+  if (obj.isSprite !== true) {
+    obj.scale.setScalar(st.scale);
+  }
+  if (st.color) applyColorToObject(obj, st.color);
+}
+
+function applyColorToObject(obj, hex) {
+  obj.traverse(function (o) {
+    if (o.isMesh) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (let i = 0; i < mats.length; i++) {
+        const m = mats[i];
+        if (m && m.color) m.color.set(hex);
+      }
+    }
+  });
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, function (c) {
+    if (c === "&") return "&amp;";
+    if (c === "<") return "&lt;";
+    if (c === ">") return "&gt;";
+    if (c === "\"") return "&quot;";
+    if (c === "'") return "&#39;";
+    return c;
+  });
+}
+
+function renderInfoPlaque(obj, info) {
+  const el = $("infoPlaque");
+  if (!obj) {
+    el.innerHTML = '<div class="plaque-empty">Выберите объект</div>';
+    return;
+  }
+  let html = '<div class="plaque-name">' + escapeHtml(obj.name) + '</div>';
+  html += '<div class="plaque-row">Категория: ' + escapeHtml(obj.category) + '</div>';
+  if (obj.type === "code") {
+    html += '<div class="plaque-row">Тип: скрипт</div>';
+  }
+  if (info && info.triangles !== undefined) {
+    html += '<div class="plaque-row">Размер: ' + info.size.x.toFixed(2) + ' × ' + info.size.y.toFixed(2) + ' × ' + info.size.z.toFixed(2) + '</div>';
+    html += '<div class="plaque-row">Треугольники: ' + Math.round(info.triangles) + '</div>';
+  } else if (info && info.width !== undefined) {
+    html += '<div class="plaque-row">Размер: ' + info.width + ' × ' + info.height + '</div>';
+    html += '<div class="plaque-row">Треугольники: —</div>';
+  }
+  el.innerHTML = html;
+}
+
+function showSceneStatus(msg) {
+  const el = $("sceneStatus");
+  el.textContent = msg;
+  el.classList.add("show");
+}
+
+function hideSceneStatus() {
+  const el = $("sceneStatus");
+  el.classList.remove("show");
+  el.textContent = "";
+}
+
+async function selectObject(id) {
+  if (selectedId === id) {
+    deselect();
+    return;
+  }
+  selectedId = id;
+  const obj = objectById.get(id);
+  renderList();
+  renderContextPanel();
+  renderInfoPlaque(obj, null);
+  if (obj.type === "code") {
+    setObjectStatus(obj, "loaded");
+    return;
+  }
+  setObjectStatus(obj, "loading");
+  showSceneStatus("Загрузка: " + obj.name + "…");
+  try {
+    if (obj.type === "model") {
+      const m = await getModel(obj.path);
+      let handle = handlesById.get(id);
+      if (!handle) {
+        let mixer = null;
+        if (m.animations && m.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(m.inner);
+          mixer.clipAction(m.animations[0]).play();
+        }
+        handle = { obj: m.root, info: m, id: id, mixer: mixer };
+        handlesById.set(id, handle);
+      }
+      if (currentHandle) {
+        scene.remove(currentHandle.obj);
+      }
+      currentHandle = handle;
+      scene.add(handle.obj);
+      applySettingsToScene(id);
+      frameObject(handle.obj);
+      setObjectStatus(obj, "loaded");
+      renderInfoPlaque(obj, m);
+      hideSceneStatus();
+    } else if (obj.type === "image") {
+      const img = await getImage(obj.path);
+      let handle = handlesById.get(id);
+      if (!handle) {
+        const tex = new THREE.Texture();
+        tex.image = img;
+        const sprite = new THREE.Sprite(tex);
+        sprite.scale.set(img.naturalWidth, img.naturalHeight, 1);
+        handle = { obj: sprite, info: { width: img.naturalWidth, height: img.naturalHeight }, id: id };
+        handlesById.set(id, handle);
+      }
+      if (currentHandle) {
+        scene.remove(currentHandle.obj);
+      }
+      currentHandle = handle;
+      scene.add(handle.obj);
+      applySettingsToScene(id);
+      frameObject(handle.obj);
+      setObjectStatus(obj, "loaded");
+      renderInfoPlaque(obj, handle.info);
+      hideSceneStatus();
+    }
+  } catch (err) {
+    setObjectStatus(obj, "error");
+    showSceneStatus("Ошибка загрузки: " + obj.name);
+    if (currentHandle) {
+      scene.remove(currentHandle.obj);
+      currentHandle = null;
+    }
+  }
+}
+
+function deselect() {
+  selectedId = null;
+  if (currentHandle) {
+    scene.remove(currentHandle.obj);
+    currentHandle = null;
+  }
+  renderList();
+  renderContextPanel();
+  renderInfoPlaque(null, null);
+}
+
+$("contextPanel").addEventListener("input", function (e) {
+  const t = e.target;
+  if (t.dataset && t.dataset.field) applyFieldValue(t);
+});
+
+$("searchInput").addEventListener("input", renderList);
+
+$("btnResetCam").addEventListener("click", resetCamera);
+
+$("btnGrid").addEventListener("click", function () {
+  gridOn = !gridOn;
+  if (gridHelper) gridHelper.visible = gridOn;
+});
+
+$("btnAxes").addEventListener("click", function () {
+  axesOn = !axesOn;
+  if (axesHelper) axesHelper.visible = axesOn;
+});
+
+async function init() {
+  initScene();
+  if (location.protocol === "file:") bridgeFileProtocol();
+  assetPrefix = await detectAssetPrefix();
+  let raws = await discoverObjects();
+  if (raws.length === 0) raws = FALLBACK_OBJECTS;
+  for (let i = 0; i < raws.length; i++) {
+    addObjectDef(raws[i]);
+  }
+  renderList();
+  renderContextPanel();
+  renderInfoPlaque(null, null);
+}
+
+init().catch(function (err) {
+  console.error(err);
+  const list = $("objectList");
+  list.innerHTML = '<div class="cat-title">Ошибка</div><div class="obj-err">Не удалось получить список объектов.</div>';
+});
+</script>
+</body>
+</html>
