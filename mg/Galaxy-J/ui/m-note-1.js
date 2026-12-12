@@ -181,6 +181,33 @@
       "  box-shadow:0 0 18px rgba(168,255,120,.6);",
       "  outline:none;",
       "}",
+      ".mnote-actions{",
+      "  margin-top:18px;",
+      "  display:flex;",
+      "  justify-content:flex-end;",
+      "  gap:10px;",
+      "}",
+      ".mnote-btn{",
+      "  display:inline-block;",
+      "  background:rgba(168,255,120,0.15);",
+      "  border:2px solid #a8ff78;",
+      "  color:#a8ff78;",
+      "  border-radius:10px;",
+      "  font-family:inherit;",
+      "  font-weight:bold;",
+      "  letter-spacing:2px;",
+      "  text-decoration:none;",
+      "  padding:10px 18px;",
+      "  font-size:clamp(12px,3.2vw,15px);",
+      "  transition:all .2s ease;",
+      "  box-shadow:0 0 12px rgba(168,255,120,0.35);",
+      "}",
+      ".mnote-btn:hover, .mnote-btn:focus{",
+      "  background:rgba(168,255,120,0.28);",
+      "  color:#f4ffe8;",
+      "  box-shadow:0 0 20px rgba(168,255,120,0.7);",
+      "  outline:none;",
+      "}",
       "@media (max-width:480px){",
       "  .mnote-title{ letter-spacing:2px; }",
       "  .mnote-section .mnote-label{ letter-spacing:2px; }",
@@ -285,9 +312,18 @@
       playClick();
     });
 
+    var actions = document.createElement("div");
+    actions.className = "mnote-actions";
+    var viewBtn = document.createElement("a");
+    viewBtn.className = "mnote-btn";
+    viewBtn.href = "view/view.html";
+    viewBtn.textContent = "ПРОСМОТР ОБЪЕКТОВ";
+    actions.appendChild(viewBtn);
+
     panel.appendChild(closeBtn);
     panel.appendChild(titleEl);
     panel.appendChild(textEl);
+    panel.appendChild(actions);
     overlay.appendChild(panel);
 
     (document.body || document.documentElement).appendChild(overlay);
