@@ -1125,4 +1125,5 @@ class PlanetsManager
     }
 }
 
+window.PLANET = PLANET;
 window.PlanetsManager = PlanetsManager;

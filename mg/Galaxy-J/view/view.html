@@ -232,6 +232,7 @@ const STAR_OBJECTS = [
   { name: "star-A.js", path: "galaxy/star-A.js", type: "star" },
   { name: "star-G.js", path: "galaxy/star-G.js", type: "star" },
   { name: "planet.js", path: "galaxy/planet.js", type: "planet" },
+  { name: "station.js", path: "station/station.js", type: "station" },
 ];
 const scriptPromises = new Map();
 
@@ -292,10 +293,90 @@ function makeStarGDemo(cfg) {
   };
 }
 
+function makePlanetDemo(cfg) {
+  if (typeof window.PLANET === "undefined" || !window.PLANET.generate) throw new Error("PLANET not available");
+  const config = Object.assign({
+    variant: 1,
+    planetIndex: 0,
+    economy: "Agricultural",
+    tech: 8,
+    danger: 0.2,
+    population: 5000000000,
+    starId: 10,
+    starName: "Sol",
+    textureSize: 512,
+    seed: 0
+  }, cfg || {});
+
+  const star = {
+    id: config.starId|0,
+    name: config.starName || "Sol",
+    economy: config.economy || "Agricultural",
+    tech: Math.min(15, Math.max(1, Math.round(config.tech || 1))),
+    danger: Math.min(1, Math.max(0, Number(config.danger) || 0)),
+    population: Math.max(0, Number(config.population) || 0),
+    seed: (config.seed|0) || undefined
+  };
+
+  const group = new THREE.Group();
+  group.name = "Planet_demo";
+  const p = window.PLANET.generate(star, Math.max(0, Math.floor(config.planetIndex || 0)), {
+    position: new THREE.Vector3(0,0,0),
+    starPosition: new THREE.Vector3(5000, 500, 500),
+    textureSize: Math.max(64, Math.min(1024, Math.floor(config.textureSize || 512))),
+  });
+  if (p.mesh) group.add(p.mesh);
+  return {
+    root: group,
+    planet: p,
+    kind: "planet",
+    config: config,
+    update: function (dt) { if (p && p.update) p.update(dt); },
+    dispose: function () {
+      try { if (p && p.mesh && p.mesh.parent) p.mesh.parent.remove(p.mesh); } catch(e) {}
+      if (window.PLANET && window.PLANET.dispose) window.PLANET.dispose(p);
+    }
+  };
+}
+
+function makeStationDemo(cfg) {
+  const StationCtor = window.Station;
+  if (typeof StationCtor === "undefined") throw new Error("Station not available");
+  const config = Object.assign({ starId: 1, starName: "Alpha", tech: 8, rotY: 180 }, cfg || {});
+  const star = {
+    id: config.starId|0,
+    name: config.starName || "Alpha",
+    tech: Math.min(15, Math.max(1, Math.round(config.tech || 1))),
+  };
+  const group = new THREE.Group();
+  group.name = "Station_demo";
+  window.__GJ_ASSET_PREFIX__ = assetPrefix;
+  const st = new StationCtor(star, null, { rotation: { x: 0, y: (Number(config.rotY)||0) * Math.PI / 180, z: 0 } });
+  // station sets its own position in some cases; force center for viewer
+  st.group.position.set(0, 0, 0);
+  group.add(st.group);
+  return {
+    root: group,
+    station: st,
+    kind: "station",
+    config: config,
+    update: function (dt, time) { if (st && st.update) st.update(dt, time || 0); },
+    dispose: function () {
+      try { if (st && st.group && st.group.parent) st.group.parent.remove(st.group); } catch(e) {}
+      if (st && st.dispose) st.dispose();
+    }
+  };
+}
+
 async function getStarModel(def, cfg) {
   await loadScriptOnce(def.path);
   if (def.name === "star-A.js") return makeStarADemo(cfg);
   if (def.name === "star-G.js") return makeStarGDemo(cfg);
+  if (def.name === "planet.js") return makePlanetDemo(cfg);
+  if (def.name === "station.js") {
+    if (typeof window.Station === "undefined" && typeof Station !== "undefined") window.Station = Station;
+    return makeStationDemo(cfg);
+  }
   throw new Error("Unknown star: " + def.name);
 }
 
@@ -581,6 +662,8 @@ async function discoverObjects() {
 
 function categoryOf(raw) {
   if (raw.type === "star") return "Звёзды";
+  if (raw.type === "planet") return "Планеты";
+  if (raw.type === "station") return "Станции";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/station/i.test(raw.name)) return "Станции";
@@ -773,9 +856,15 @@ function addHint(container, text) {
 function getStarConfig(id, obj) {
   const st = getSettings(id);
   if (!st.starCfg) {
-    st.starCfg = (obj && obj.name === "star-G.js")
-      ? { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 }
-      : { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55 };
+    if (obj && obj.name === "planet.js") {
+      st.starCfg = { starId: 10, starName: "Sol", economy: "Agricultural", tech: 8, danger: 0.2, population: 5000000000, planetIndex: 0, textureSize: 512, seed: 0 };
+    } else if (obj && obj.name === "station.js") {
+      st.starCfg = { starId: 1, starName: "Alpha", tech: 8, rotY: 180 };
+    } else if (obj && obj.name === "star-G.js") {
+      st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 };
+    } else {
+      st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55 };
+    }
   }
   return st.starCfg;
 }
@@ -821,15 +910,33 @@ function renderContextPanel() {
     addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
-  } else if (obj.type === "star") {
+  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station") {
     const h = handlesById.get(selectedId);
     const cfg = (h && h.config) ? h.config : getStarConfig(selectedId, obj);
-    addField(div, "ID (seed)", "starId", cfg.id, "1", 0);
-    addField(div, "Имя (seed)", "starName", cfg.name, "any", undefined, "text");
-    addField(div, "Hue (0..1)", "starHue", cfg.hue, "0.01", 0);
-    addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
-    addField(div, "Danger (0..1)", "starDanger", cfg.danger, "0.05", 0);
-    addHint(div, "Изменение пересоздаёт звезду (как в игре).");
+    if (obj.type === "planet") {
+      addField(div, "ID звезды (seed)", "starId", cfg.starId, "1", 0);
+      addField(div, "Имя звезды", "starName", cfg.starName, "any", undefined, "text");
+      addField(div, "Economy", "economy", cfg.economy, "any", undefined, "text");
+      addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
+      addField(div, "Danger (0..1)", "starDanger", cfg.danger, "0.05", 0);
+      addField(div, "Population", "population", cfg.population, "1000000", 0);
+      addField(div, "Planet index", "planetIndex", cfg.planetIndex, "1", 0);
+      addField(div, "Texture size", "textureSize", cfg.textureSize, "64", 64);
+      addHint(div, "Изменение пересоздаёт планету (как в игре).");
+    } else if (obj.type === "station") {
+      addField(div, "ID (seed)", "starId", cfg.starId, "1", 0);
+      addField(div, "Имя (seed)", "starName", cfg.starName, "any", undefined, "text");
+      addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
+      addField(div, "Поворот Y (°)", "rotYdeg", cfg.rotY, "5", -360);
+      addHint(div, "Изменение пересоздаёт станцию (как в игре).");
+    } else {
+      addField(div, "ID (seed)", "starId", cfg.id, "1", 0);
+      addField(div, "Имя (seed)", "starName", cfg.name, "any", undefined, "text");
+      addField(div, "Hue (0..1)", "starHue", cfg.hue, "0.01", 0);
+      addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
+      addField(div, "Danger (0..1)", "starDanger", cfg.danger, "0.05", 0);
+      addHint(div, "Изменение пересоздаёт звезду (как в игре).");
+    }
   } else if (obj.type === "image") {
     addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
     addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
@@ -904,13 +1011,12 @@ function applyStarCtrl(handle) {
 async function rebuildStarObject(id) {
   const obj = objectById.get(id);
   const handle = handlesById.get(id);
-  if (!obj || !handle || obj.type !== "star") return;
+  if (!obj || !handle || !["star","planet","station"].includes(obj.type)) return;
   try {
     if (currentHandle === handle) { scene.remove(handle.obj); currentHandle = null; }
     if (handle.dispose) handle.dispose();
   } catch (e) { console.warn(e); }
   handlesById.delete(id);
-  // reload by re-selecting same object
   selectedId = null;
   await selectObject(id);
 }
@@ -930,14 +1036,31 @@ function applyFieldValue(input) {
   else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
   else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
-  else if (f === "starId" || f === "starName" || f === "starHue" || f === "starTech" || f === "starDanger") {
+  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg"].includes(f)) {
     const obj = objectById.get(id);
     const cfg = getStarConfig(id, obj);
-    if (f === "starId") cfg.id = Math.max(0, Math.floor(num || 0));
-    if (f === "starName") cfg.name = input.value || "Star";
-    if (f === "starHue") cfg.hue = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
-    if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
-    if (f === "starDanger") cfg.danger = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+    if (obj.type === "planet") {
+      if (f === "starId") cfg.starId = Math.max(0, Math.floor(num || 0));
+      if (f === "starName") cfg.starName = input.value || "Sol";
+      if (f === "economy") cfg.economy = input.value || "Agricultural";
+      if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
+      if (f === "starDanger") cfg.danger = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+      if (f === "population") cfg.population = Math.max(0, Math.floor(isFinite(num) ? num : 0));
+      if (f === "planetIndex") cfg.planetIndex = Math.max(0, Math.floor(isFinite(num) ? num : 0));
+      if (f === "textureSize") cfg.textureSize = Math.max(64, Math.min(1024, Math.floor(isFinite(num) ? num : 512)));
+      if (f === "seed") cfg.seed = Math.floor(isFinite(num) ? num : 0);
+    } else if (obj.type === "station") {
+      if (f === "starId") cfg.starId = Math.max(0, Math.floor(num || 0));
+      if (f === "starName") cfg.starName = input.value || "Alpha";
+      if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
+      if (f === "rotYdeg") cfg.rotY = isFinite(num) ? num : 0;
+    } else {
+      if (f === "starId") cfg.id = Math.max(0, Math.floor(num || 0));
+      if (f === "starName") cfg.name = input.value || "Star";
+      if (f === "starHue") cfg.hue = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+      if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
+      if (f === "starDanger") cfg.danger = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+    }
     rebuildStarObject(id);
     return;
   }
@@ -1030,11 +1153,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star") {
+        if (obj.type === "star" || obj.type === "planet") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
@@ -1055,7 +1178,8 @@ async function selectObject(id) {
       applySettingsToScene(id);
       frameObject(handle.obj);
       setObjectStatus(obj, "loaded");
-      renderInfoPlaque(obj, (obj.type === "model") ? (m || handle.info) : { size: new THREE.Vector3(1200,600,600), triangles: 0 });
+      const info = (obj.type === "model") ? (m || handle.info) : { size: new THREE.Vector3(1200,600,600), triangles: 0 };
+      renderInfoPlaque(obj, info);
       renderContextPanel();
       hideSceneStatus();
     } else if (obj.type === "image") {
@@ -1081,6 +1205,7 @@ async function selectObject(id) {
       hideSceneStatus();
     }
   } catch (err) {
+    console.error("[viewer] load failed:", obj && obj.name, err);
     setObjectStatus(obj, "error");
     showSceneStatus("Ошибка загрузки: " + obj.name);
     if (currentHandle) {

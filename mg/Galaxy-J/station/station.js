@@ -161,10 +161,13 @@ class Station
             }
             else
             {
-                const rot = UniverseJS.utils.RandVec3Rot(GAME?.pers?.seedStar);
+                const rot = (UniverseJS && UniverseJS.utils && UniverseJS.utils.RandVec3Rot)
+                    ? UniverseJS.utils.RandVec3Rot(GAME?.pers?.seedStar)
+                    : { x: 0, y: Math.PI, z: 0 };
                 this.setRotation({ rotation: rot });
 
-                this.#setPosition(planetsManager);
+                if (planetsManager) this.#setPosition(planetsManager);
+                else this.group.position.set(0, 0, 0);
 
             //  console.log(rot);
             }
@@ -605,7 +608,8 @@ class Station
 
     #getTextureTor()
     {
-        const ringTex = new THREE.TextureLoader().load("./res/tor-1.jpg");
+        const prefix = (typeof window !== "undefined" && window.__GJ_ASSET_PREFIX__ != null) ? window.__GJ_ASSET_PREFIX__ : "./";
+        const ringTex = new THREE.TextureLoader().load(prefix + "res/tor-1.jpg");
 
         // Оборачивание — повторяем по кругу
         ringTex.wrapS = THREE.RepeatWrapping;
@@ -649,3 +653,5 @@ else
 {
     window.Station = Station;
 }
+
+if (typeof window !== "undefined") { window.Station = Station; window.PlanetsManager = PlanetsManager; }
