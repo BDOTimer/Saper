@@ -59,11 +59,76 @@ const HELP = (() => {
   const state = {
     open: false,
     root: null,
+    scroll: null,
   };
+
+  function ensureStyle() {
+    if (document.getElementById("help-overlay-style")) return;
+
+    const style = document.createElement("style");
+    style.id = "help-overlay-style";
+    style.textContent = `
+      #help-paper {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+      }
+      #help-paper::-webkit-scrollbar {
+        width: 0;
+        height: 0;
+      }
+      #help-scroll-track {
+        position: absolute;
+        top: 24px;
+        bottom: 24px;
+        right: 16px;
+        width: 8px;
+        display: none;
+        pointer-events: none;
+        border: 1px solid rgba(51, 255, 136, 0.28);
+        border-radius: 4px;
+        background: linear-gradient(180deg,
+          rgba(0, 40, 20, 0.35) 0%,
+          rgba(0, 20, 10, 0.65) 100%);
+        box-shadow:
+          inset 0 0 8px rgba(0, 255, 136, 0.12),
+          0 0 6px rgba(0, 255, 136, 0.08);
+      }
+      #help-scroll-thumb {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 40px;
+        border-radius: 3px;
+        background: linear-gradient(180deg,
+          #a8ffd0 0%,
+          #33ff88 38%,
+          #00aa55 100%);
+        box-shadow:
+          0 0 10px rgba(0, 255, 136, 0.9),
+          0 0 4px rgba(168, 255, 208, 0.9);
+        will-change: transform;
+      }
+      #help-scroll-track::before,
+      #help-scroll-track::after {
+        content: "";
+        position: absolute;
+        left: -2px;
+        right: -2px;
+        height: 1px;
+        background: rgba(51, 255, 136, 0.35);
+      }
+      #help-scroll-track::before { top: -5px; }
+      #help-scroll-track::after { bottom: -5px; }
+    `;
+    document.head.appendChild(style);
+  }
 
   // --- DOM ---
   function ensureDOM() {
     if (state.root) return;
+
+    ensureStyle();
 
     // затемняющий фон + центрирование
     const root = document.createElement("div");
@@ -83,6 +148,7 @@ const HELP = (() => {
 
     // «бумага» — панель со справкой
     const paper = document.createElement("div");
+    paper.id = "help-paper";
     paper.style.cssText = `
       position: relative;
       padding: 44px 64px 40px 64px;
@@ -198,10 +264,62 @@ const HELP = (() => {
     `;
     paper.appendChild(hint);
 
-    root.appendChild(paper);
+    const frame = document.createElement("div");
+    frame.style.cssText = `
+      position: relative;
+      display: flex;
+      max-width: 92vmin;
+      max-height: 88vmin;
+    `;
+
+    const track = document.createElement("div");
+    track.id = "help-scroll-track";
+
+    const thumb = document.createElement("div");
+    thumb.id = "help-scroll-thumb";
+    track.appendChild(thumb);
+
+    frame.appendChild(paper);
+    frame.appendChild(track);
+    root.appendChild(frame);
     document.body.appendChild(root);
 
+    state.scroll = { paper, track, thumb };
+    paper.addEventListener("scroll", updateScrollIndicator, { passive: true });
+
+    if (typeof ResizeObserver !== "undefined") {
+      state.scroll.observer = new ResizeObserver(updateScrollIndicator);
+      state.scroll.observer.observe(paper);
+    }
+
     state.root = root;
+  }
+
+  function updateScrollIndicator() {
+    if (!state.scroll) return;
+
+    const { paper, track, thumb } = state.scroll;
+    const maxScroll = paper.scrollHeight - paper.clientHeight;
+
+    if (maxScroll <= 1) {
+      track.style.display = "none";
+      return;
+    }
+
+    track.style.display = "block";
+
+    const trackHeight = track.clientHeight;
+    const thumbHeight = Math.max(
+      24,
+      Math.round(trackHeight * (paper.clientHeight / paper.scrollHeight))
+    );
+    const maxThumbTop = Math.max(0, trackHeight - thumbHeight);
+    const thumbTop = maxScroll > 0
+      ? (paper.scrollTop / maxScroll) * maxThumbTop
+      : 0;
+
+    thumb.style.height = `${thumbHeight}px`;
+    thumb.style.transform = `translateY(${Math.round(thumbTop)}px)`;
   }
 
   // --- Переключение ---
@@ -216,6 +334,10 @@ const HELP = (() => {
     ensureDOM();
     state.open = v;
     state.root.style.display = v ? "flex" : "none";
+
+    if (v) {
+      requestAnimationFrame(updateScrollIndicator);
+    }
   }
   const toggle = () =>   setOpen(!state.open);
   const close  = () => { setOpen(false); }

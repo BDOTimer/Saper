@@ -512,7 +512,7 @@ js/
 - `station/station.js`: `Settings/UniverseJS/GAME` через `GJ`; безопасный `anisotropy`.
 - `station/station-trade.js`: `GALAXY/UniverseJS/ModelTrade` через `GJ`; звуки через `GJ.Audio`; экспорт в `GJ`.
 - `galaxy/enemy-a.js`: `Settings/GAME` через `GJ`; звук взрыва через `GJ.Audio`; экспорт в `GJ`.
-- `ui/help.js`: открытие/закрытие разными звуками; экспорт `HELP`.
+- `ui/help.js`: открытие/закрытие разными звуками; кастомный зелёный индикатор прокрутки (трек + светящийся ползунок, скрывается без overflow); экспорт `HELP`.
 - `js/game.js`: исправлен `console.assert`; убран магический `999`; имя профиля применяется даже при отсутствии save; `ProfileStore/ED/UniverseJS/Pers/Ship` через `GJ`; исправлены экспорты (`Game.CameraFar`, `window.CameraFar`).
 - `js/g-click-sound.js`: fallback для `document.currentScript`; экспорт `AudioManager` в `GJ`.
 - `snd/g-sound-lib.js`, `snd/g-mus-fon.js`, `snd/!snd-center.js`, `ui/p-left.js`: регистрация в `GJ`.
@@ -522,7 +522,7 @@ js/
 - `g-start-loop.html`: 128 звёзд, `GAME/GALAXY/HUD/SNDS/SNDFON/TRADE/HELP/planetsManager` доступны; 404 только favicon (исправлено); исключений нет.
 - `g-menu.html`: `GJ`, `AudioManager`, `UIInputName`, `HeroesList`, `SNDFON`, `music`; клик «НАСТРОЙКИ» не падает; ошибок нет.
 - `test.html`: `HELP`/`TRADE`/`SNDS` доступны; страница рисует canvas; ошибок нет.
-- `G` (груз), `F1` (справка), панель `GALAXY`, сохранение кредитов и перезагрузка — работают.
+- `G` (груз), `F1` (справка + зелёный индикатор прокрутки), панель `GALAXY`, сохранение кредитов и перезагрузка — работают.
 
 ### Осталось
 
