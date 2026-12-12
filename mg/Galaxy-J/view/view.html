@@ -3,6 +3,12 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link
+      rel="icon"
+      type="image/png"
+      href="../res/favicon-64.png"
+      sizes="64x64"
+    />
 <title>Galaxy-J — View</title>
 <script type="importmap">
 {
@@ -233,6 +239,7 @@ const STAR_OBJECTS = [
   { name: "star-G.js", path: "galaxy/star-G.js", type: "star" },
   { name: "planet.js", path: "galaxy/planet.js", type: "planet" },
   { name: "station.js", path: "station/station.js", type: "station" },
+  { name: "meteors.js", path: "gen-props/meteors.js", type: "meteor" },
 ];
 const scriptPromises = new Map();
 
@@ -368,6 +375,123 @@ function makeStationDemo(cfg) {
   };
 }
 
+
+function makeRng(seed) {
+  let s = (seed|0) >>> 0;
+  return function() {
+    s |= 0; s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function meteorWeld(geo) {
+  geo.deleteAttribute("normal");
+  geo.deleteAttribute("uv");
+  // simple weld by position key (small count so ok)
+  const pos = geo.attributes.position;
+  const map = new Map();
+  const newPos = [];
+  const index = [];
+  const key = (x,y,z)=> (x.toFixed(4)+","+y.toFixed(4)+","+z.toFixed(4));
+  for (let i=0;i<pos.count;i++){
+    const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i); const k=key(x,y,z);
+    let idx = map.get(k);
+    if (idx===undefined){ idx=newPos.length/3; map.set(k,idx); newPos.push(x,y,z); }
+    index.push(idx);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(newPos,3));
+  g.setIndex(index);
+  g.computeVertexNormals();
+  return g;
+}
+function meteorDistort(geo, amount, rnd) {
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    v.multiplyScalar(1 + (rnd() * 2 - 1) * amount);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere(); return geo;
+}
+function meteorScaleShape(geo, x, y, z) { geo.scale(x,y,z); geo.computeVertexNormals(); geo.computeBoundingSphere(); return geo; }
+function meteorBoulder(size,rnd){ return meteorDistort(meteorWeld(new THREE.IcosahedronGeometry(size,1)),0.22,rnd); }
+function meteorShard(size,rnd){ const geo=meteorWeld(new THREE.OctahedronGeometry(size,1)); meteorScaleShape(geo,0.6,1.7,0.8); return meteorDistort(geo,0.14,rnd); }
+function meteorChunk(size,rnd){ return meteorDistort(meteorWeld(new THREE.DodecahedronGeometry(size,0)),0.3,rnd); }
+function meteorPotato(size,rnd){
+  const geo=meteorWeld(new THREE.SphereGeometry(size,12,9));
+  const pos=geo.attributes.position; const v=new THREE.Vector3(); const n=new THREE.Vector3(); const waves=[];
+  for(let i=0;i<3;i++){ waves.push({dir:new THREE.Vector3(rnd()-0.5,rnd()-0.5,rnd()-0.5).normalize(), freq:1.2+rnd()*2.2, phase:rnd()*Math.PI*2, amp:0.08+rnd()*0.1}); }
+  for(let i=0;i<pos.count;i++){ v.fromBufferAttribute(pos,i); n.copy(v).normalize(); let d=0; for(const w of waves) d += w.amp*Math.sin(n.dot(w.dir)*w.freq+w.phase); v.multiplyScalar(1+d); pos.setXYZ(i,v.x,v.y,v.z); }
+  pos.needsUpdate=true; geo.computeVertexNormals(); geo.computeBoundingSphere(); return geo;
+}
+function meteorDoubleLobe(size,rnd){
+  const a=meteorDistort(meteorWeld(new THREE.IcosahedronGeometry(size*0.62,0)),0.16,rnd);
+  const b=meteorDistort(meteorWeld(new THREE.IcosahedronGeometry(size*0.56,0)),0.18,rnd);
+  a.translate(-size*0.5,0,0); b.translate(size*0.52,0,0);
+  // merge manually
+  const ga=a.index?a.toNonIndexed():a; const gb=b.index?b.toNonIndexed():b;
+  const pa=ga.attributes.position; const pb=gb.attributes.position;
+  const arr=new Float32Array(pa.count*3+pb.count*3);
+  arr.set(pa.array,0); arr.set(pb.array,pa.count*3);
+  const g=new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr,3));
+  g.computeVertexNormals(); g.computeBoundingSphere(); return g;
+}
+const METEOR_BUILDERS=[meteorBoulder,meteorShard,meteorChunk,meteorPotato,meteorDoubleLobe];
+function meteorWithSphericalUV(geo){
+  const src = geo.index ? geo.toNonIndexed() : geo;
+  const pos = src.attributes.position;
+  const uv = new Float32Array(pos.count * 2);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const len = v.length() || 1;
+    uv[i * 2] = 0.5 + Math.atan2(v.z, v.x) / (Math.PI * 2);
+    uv[i * 2 + 1] = 0.5 - Math.asin(THREE.MathUtils.clamp(v.y / len, -1, 1)) / Math.PI;
+  }
+  for (let t = 0; t < pos.count; t += 3) {
+    const u0 = uv[t * 2], u1 = uv[(t + 1) * 2], u2 = uv[(t + 2) * 2];
+    if (Math.max(u0, u1, u2) - Math.min(u0, u1, u2) > 0.5) {
+      if (u0 < 0.5) uv[t * 2] += 1;
+      if (u1 < 0.5) uv[(t + 1) * 2] += 1;
+      if (u2 < 0.5) uv[(t + 2) * 2] += 1;
+    }
+  }
+  src.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+  src.computeBoundingSphere();
+  return src;
+}
+
+function makeMeteorDemo(cfg) {
+  const config = Object.assign({ seed: 1, shape: 0, size: 10, texture: "meteor-1.jpg", rotSpeed: 1.0 }, cfg || {});
+  const seed = (config.seed|0) || 1;
+  const rnd = makeRng(seed);
+  const shape = Math.max(0, Math.min(METEOR_BUILDERS.length-1, Math.floor(Number(config.shape)||0)));
+  const size = Math.max(1, Math.min(80, Number(config.size)||10));
+  const texName = String(config.texture || "meteor-1.jpg");
+  const group = new THREE.Group();
+  group.name = "Meteor_demo";
+  const geo = meteorWithSphericalUV(METEOR_BUILDERS[shape](size, rnd));
+  geo.computeBoundingSphere();
+  const tex = new THREE.TextureLoader().load(resolveAsset("gen-props/t-meteor/" + texName));
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, metalness: 0.1, flatShading: true, emissive: 0x221100, emissiveIntensity: 0.3 });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.set(rnd()*Math.PI*2, rnd()*Math.PI*2, rnd()*Math.PI*2);
+  const spin = new THREE.Vector3((rnd()-0.5)*2, (rnd()-0.5)*2, (rnd()-0.5)*2);
+  const rotSpeed = Number(config.rotSpeed)||1.0;
+  group.add(mesh);
+  return {
+    root: group, mesh: mesh, kind: "meteor", config: config,
+    update: function(dt) { mesh.rotation.x += spin.x*dt*rotSpeed; mesh.rotation.y += spin.y*dt*rotSpeed; mesh.rotation.z += spin.z*dt*rotSpeed; },
+    dispose: function() { try{ geo.dispose(); mat.dispose(); if (tex.dispose) tex.dispose(); } catch(e) {} }
+  };
+}
+
 async function getStarModel(def, cfg) {
   await loadScriptOnce(def.path);
   if (def.name === "star-A.js") return makeStarADemo(cfg);
@@ -376,6 +500,9 @@ async function getStarModel(def, cfg) {
   if (def.name === "station.js") {
     if (typeof window.Station === "undefined" && typeof Station !== "undefined") window.Station = Station;
     return makeStationDemo(cfg);
+  }
+  if (def.name === "meteors.js") {
+    return makeMeteorDemo(cfg);
   }
   throw new Error("Unknown star: " + def.name);
 }
@@ -664,6 +791,7 @@ function categoryOf(raw) {
   if (raw.type === "star") return "Звёзды";
   if (raw.type === "planet") return "Планеты";
   if (raw.type === "station") return "Станции";
+  if (raw.type === "meteor") return "Метеоры";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/station/i.test(raw.name)) return "Станции";
@@ -860,6 +988,8 @@ function getStarConfig(id, obj) {
       st.starCfg = { starId: 10, starName: "Sol", economy: "Agricultural", tech: 8, danger: 0.2, population: 5000000000, planetIndex: 0, textureSize: 512, seed: 0 };
     } else if (obj && obj.name === "station.js") {
       st.starCfg = { starId: 1, starName: "Alpha", tech: 8, rotY: 180 };
+    } else if (obj && obj.name === "meteors.js") {
+      st.starCfg = { seed: 1, shape: 0, size: 10, texture: "meteor-1.jpg", rotSpeed: 1.0 };
     } else if (obj && obj.name === "star-G.js") {
       st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 };
     } else {
@@ -910,10 +1040,17 @@ function renderContextPanel() {
     addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
-  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station") {
+  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
     const h = handlesById.get(selectedId);
     const cfg = (h && h.config) ? h.config : getStarConfig(selectedId, obj);
-    if (obj.type === "planet") {
+    if (obj.type === "meteor") {
+      addField(div, "Seed", "meteorSeed", cfg.seed, "1", 0);
+      addField(div, "Форма (0-4)", "meteorShape", cfg.shape, "1", 0);
+      addField(div, "Размер", "meteorSize", cfg.size, "1", 1);
+      addField(div, "Текстура (meteor-1..5.jpg)", "meteorTexture", cfg.texture, "any", undefined, "text");
+      addField(div, "Скорость вращения", "meteorRotSpeed", cfg.rotSpeed, "0.1", 0);
+      addHint(div, "Изменение пересоздаёт метеор.");
+    } else if (obj.type === "planet") {
       addField(div, "ID звезды (seed)", "starId", cfg.starId, "1", 0);
       addField(div, "Имя звезды", "starName", cfg.starName, "any", undefined, "text");
       addField(div, "Economy", "economy", cfg.economy, "any", undefined, "text");
@@ -1011,7 +1148,7 @@ function applyStarCtrl(handle) {
 async function rebuildStarObject(id) {
   const obj = objectById.get(id);
   const handle = handlesById.get(id);
-  if (!obj || !handle || !["star","planet","station"].includes(obj.type)) return;
+  if (!obj || !handle || !["star","planet","station","meteor"].includes(obj.type)) return;
   try {
     if (currentHandle === handle) { scene.remove(handle.obj); currentHandle = null; }
     if (handle.dispose) handle.dispose();
@@ -1036,10 +1173,16 @@ function applyFieldValue(input) {
   else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
   else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
-  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg"].includes(f)) {
+  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed"].includes(f)) {
     const obj = objectById.get(id);
     const cfg = getStarConfig(id, obj);
-    if (obj.type === "planet") {
+    if (obj.type === "meteor") {
+      if (f === "meteorSeed") cfg.seed = Math.floor(isFinite(num) ? num : 1);
+      if (f === "meteorShape") cfg.shape = Math.max(0, Math.min(4, Math.floor(isFinite(num) ? num : 0)));
+      if (f === "meteorSize") cfg.size = Math.max(1, Math.min(80, isFinite(num) ? num : 10));
+      if (f === "meteorTexture") cfg.texture = input.value || "meteor-1.jpg";
+      if (f === "meteorRotSpeed") cfg.rotSpeed = Math.max(0, isFinite(num) ? num : 0);
+    } else if (obj.type === "planet") {
       if (f === "starId") cfg.starId = Math.max(0, Math.floor(num || 0));
       if (f === "starName") cfg.starName = input.value || "Sol";
       if (f === "economy") cfg.economy = input.value || "Agricultural";
@@ -1153,11 +1296,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star" || obj.type === "planet") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star" || obj.type === "planet") {
+        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
