@@ -351,6 +351,7 @@
     window.SkeletonUtils = SkeletonUtils;
 
     import { Meteors } from "./gen-props/meteors.js";
+    import { Dust } from "./gen-props/dust.js";
 
     const GJ = window.GJ;
     if (!GJ) throw new Error("GJ namespace не загружен");
@@ -944,39 +945,14 @@ GJ.export("HUD", HUD);
     }
 
     // ------------------------------------------------------------------
-    //  Космическая пыль
+    //  Космическая пыль (gen-props/dust.js)
     // ------------------------------------------------------------------
-    const DUST_COUNT  = 3000;
-    const DUST_RADIUS = 800;
-
-    function makeDust() {
-      const positions = new Float32Array(DUST_COUNT * 3);
-      for (let i = 0; i < DUST_COUNT; i++) {
-        positions[i * 3 + 0] =
-          camera.position.x + (Math.random() - 0.5) * DUST_RADIUS * 2;
-        positions[i * 3 + 1] =
-          camera.position.y + (Math.random() - 0.5) * DUST_RADIUS * 2;
-        positions[i * 3 + 2] =
-          camera.position.z + (Math.random() - 0.5) * DUST_RADIUS * 2;
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      const mat = new THREE.PointsMaterial({
-        color: 0xaaccff,
-        size: 2.0,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0.8,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const points = new THREE.Points(geo, mat);
-      points.frustumCulled = false;
-      return points;
-    }
-
-    const dust = makeDust();
-    scene.add(dust);
+    const dustField = new Dust({
+      scene,
+      center: camera.position,
+      count: 3000,
+      radius: 800,
+    });
 
     // ------------------------------------------------------------------
     //  Метеоры
@@ -1318,17 +1294,7 @@ GJ.export("HUD", HUD);
     }
 
     function reseedDustAndMeteors()
-    {   const posAttr = dust.geometry.attributes.position;
-        for (let i = 0; i < DUST_COUNT; i++) {
-          posAttr.setXYZ(
-            i,
-            camera.position.x + (Math.random() - 0.5) * DUST_RADIUS * 2,
-            camera.position.y + (Math.random() - 0.5) * DUST_RADIUS * 2,
-            camera.position.z + (Math.random() - 0.5) * DUST_RADIUS * 2,
-          );
-        }
-        posAttr.needsUpdate = true;
-
+    {   dustField.reseed(camera.position);
         meteorsField.reseed(camera.position);
     }
 
@@ -1685,39 +1651,10 @@ else
           .multiplyScalar((ship.speed - 5) * dt * DUST_FOLLOW);
 
         // Пыль
-        {
-          const attr = dust.geometry.attributes.position;
-          const arr = attr.array;
-          const H = DUST_RADIUS;
-          const cx = camera.position.x;
-          const cy = camera.position.y;
-          const cz = camera.position.z;
-
-          for (let i = 0; i < DUST_COUNT; i++) {
-            const ix = i * 3;
-            arr[ix + 0] += dustDrift.x;
-            arr[ix + 1] += dustDrift.y;
-            arr[ix + 2] += dustDrift.z;
-
-            const dx = arr[ix + 0] - cx;
-            const dy = arr[ix + 1] - cy;
-            const dz = arr[ix + 2] - cz;
-            if (dx >  H) arr[ix + 0] -= H * 2;
-            if (dx < -H) arr[ix + 0] += H * 2;
-            if (dy >  H) arr[ix + 1] -= H * 2;
-            if (dy < -H) arr[ix + 1] += H * 2;
-            if (dz >  H) arr[ix + 2] -= H * 2;
-            if (dz < -H) arr[ix + 2] += H * 2;
-          }
-          attr.needsUpdate = true;
-
-          const speedFactor = Math.min(
-            1,
-            Math.abs(ship.speed) / ship.maxSpeed,
-          );
-          dust.material.opacity = 0.35 + speedFactor * 0.65;
-          dust.material.size = 1.2 + speedFactor * 2.0;
-        }
+        dustField.update(dt, dustDrift, camera.position);
+        dustField.setSpeedFactor(
+          Math.min(1, Math.abs(ship.speed) / ship.maxSpeed),
+        );
 
         // Метеоры
         meteorsField.update(dt, dustDrift, camera.position);
