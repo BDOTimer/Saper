@@ -253,6 +253,7 @@ const STAR_OBJECTS = [
   { name: "planet.js", path: "galaxy/planet.js", type: "planet" },
   { name: "station.js", path: "station/station.js", type: "station" },
   { name: "meteors.js", path: "gen-props/meteors.js", type: "meteor" },
+  { name: "enemy-a.js", path: "galaxy/enemy-a.js", type: "enemy" },
 ];
 const scriptPromises = new Map();
 
@@ -396,6 +397,35 @@ function makeStationDemo(cfg) {
 }
 
 
+function makeEnemyADemo(cfg) {
+  const EnemyCtor = window.EnemyA;
+  if (typeof EnemyCtor === "undefined") throw new Error("EnemyA not available");
+  const config = Object.assign({ seed: 1, speed: 30, descIndex: 0 }, cfg || {});
+  const seed = (config.seed | 0) || 1;
+  const rnd = makeRng(seed);
+
+  EnemyCtor.init(scene, camera);
+  const group = new THREE.Group();
+  group.name = "EnemyA_demo";
+  const enemy = new EnemyCtor(new THREE.Vector3(0, 0, 0));
+  if (enemy.mesh.parent) enemy.mesh.parent.remove(enemy.mesh);
+  enemy.mesh.position.set(0, 0, 0);
+  enemy.mesh.rotation.set(0, rnd() * Math.PI * 2, 0);
+  enemy.mesh.userData.speed = Math.max(1, Math.min(200, Number(config.speed) || 30));
+  group.add(enemy.mesh);
+
+  return {
+    root: group,
+    enemy: enemy,
+    kind: "enemy",
+    config: config,
+    update: function (dt) { enemy.mesh.rotation.y += dt * 0.4; },
+    dispose: function () {
+      try { enemy.dispose(); } catch (e) {}
+    }
+  };
+}
+
 function makeRng(seed) {
   let s = (seed|0) >>> 0;
   return function() {
@@ -531,6 +561,10 @@ async function getStarModel(def, cfg) {
   if (def.name === "station.js") {
     if (!window.Station) throw new Error("station.js: window.Station не экспортирован");
     return makeStationDemo(cfg);
+  }
+  if (def.name === "enemy-a.js") {
+    if (!window.EnemyA) throw new Error("enemy-a.js: window.EnemyA не экспортирован");
+    return makeEnemyADemo(cfg);
   }
   throw new Error("Unknown star: " + def.name);
 }
@@ -867,6 +901,7 @@ function categoryOf(raw) {
   if (raw.type === "planet") return "Планеты";
   if (raw.type === "station") return "Станции";
   if (raw.type === "meteor") return "Метеоры";
+  if (raw.type === "enemy") return "Враги";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/station/i.test(raw.name)) return "Станции";
@@ -1066,6 +1101,8 @@ function getStarConfig(id, obj) {
       st.starCfg = { starId: 1, starName: "Alpha", tech: 8, rotY: 180 };
     } else if (obj && obj.name === "meteors.js") {
       st.starCfg = { seed: 1, shape: 0, size: 10, texture: "meteor-1.jpg", rotSpeed: 1.0 };
+    } else if (obj && obj.name === "enemy-a.js") {
+      st.starCfg = { seed: 1, speed: 30, descIndex: 0 };
     } else if (obj && obj.name === "star-G.js") {
       st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 };
     } else {
@@ -1116,10 +1153,19 @@ function renderContextPanel() {
     addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
-  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
+  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy") {
     const h = handlesById.get(selectedId);
     const cfg = (h && h.config) ? h.config : getStarConfig(selectedId, obj);
-    if (obj.type === "meteor") {
+    if (obj.type === "enemy") {
+      addField(div, "Seed", "enemySeed", cfg.seed, "1", 0);
+      addField(div, "Скорость", "enemySpeed", cfg.speed, "1", 1);
+      addField(div, "Описание (0-11)", "enemyDesc", cfg.descIndex, "1", 0);
+      const descList = (window.EnemyA && window.EnemyA.description) || [];
+      const di = Math.max(0, Math.min(descList.length - 1, cfg.descIndex | 0));
+      const d = descList[di];
+      if (d) addHint(div, "«" + d[0] + "» — " + d[1]);
+      addHint(div, "Изменение пересоздаёт врага.");
+    } else if (obj.type === "meteor") {
       addField(div, "Seed", "meteorSeed", cfg.seed, "1", 0);
       addField(div, "Форма (0-4)", "meteorShape", cfg.shape, "1", 0);
       addField(div, "Размер", "meteorSize", cfg.size, "1", 1);
@@ -1235,7 +1281,7 @@ function scheduleRebuild(id) {
 async function rebuildStarObject(id) {
   const obj = objectById.get(id);
   const handle = handlesById.get(id);
-  if (!obj || !handle || !["star","planet","station","meteor"].includes(obj.type)) return;
+  if (!obj || !handle || !["star","planet","station","meteor","enemy"].includes(obj.type)) return;
   try {
     if (currentHandle === handle) { scene.remove(handle.obj); currentHandle = null; }
     if (handle.dispose) handle.dispose();
@@ -1260,10 +1306,14 @@ function applyFieldValue(input) {
   else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
   else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
-  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed"].includes(f)) {
+  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed","enemySeed","enemySpeed","enemyDesc"].includes(f)) {
     const obj = objectById.get(id);
     const cfg = getStarConfig(id, obj);
-    if (obj.type === "meteor") {
+    if (obj.type === "enemy") {
+      if (f === "enemySeed") cfg.seed = Math.max(0, Math.floor(isFinite(num) ? num : 1));
+      if (f === "enemySpeed") cfg.speed = Math.max(1, Math.min(200, isFinite(num) ? num : 30));
+      if (f === "enemyDesc") cfg.descIndex = Math.max(0, Math.min(11, Math.floor(isFinite(num) ? num : 0)));
+    } else if (obj.type === "meteor") {
       if (f === "meteorSeed") cfg.seed = Math.floor(isFinite(num) ? num : 1);
       if (f === "meteorShape") cfg.shape = Math.max(0, Math.min(4, Math.floor(isFinite(num) ? num : 0)));
       if (f === "meteorSize") cfg.size = Math.max(1, Math.min(80, isFinite(num) ? num : 10));
@@ -1384,11 +1434,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor") {
+        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
