@@ -316,7 +316,7 @@
     actions.className = "mnote-actions";
     var viewBtn = document.createElement("a");
     viewBtn.className = "mnote-btn";
-    viewBtn.href = "view/view.html";
+    viewBtn.href = "viewer/viewer.html";
     viewBtn.textContent = "ПРОСМОТР ОБЪЕКТОВ";
     actions.appendChild(viewBtn);
 

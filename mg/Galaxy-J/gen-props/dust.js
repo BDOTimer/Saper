@@ -1,6 +1,6 @@
 // gen-props/dust.js
 // Космическая пыль: облако точек вокруг центра, дрейф + бесшовное заворачивание.
-// Используется в g-start-loop.html и в view/view.html.
+// Используется в g-start-loop.html и в viewer/viewer.html.
 
 import * as THREE from "three";
 
