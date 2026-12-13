@@ -66,7 +66,7 @@ export class Dust {
     center = null,
     count = 3000,
     radius = 800,
-    color = 0xaaccff,
+    color = 0xccaaaa,
     size = 2.0,
     opacity = 0.8,
     seed = null,
