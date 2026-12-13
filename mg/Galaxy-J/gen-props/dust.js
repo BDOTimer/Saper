@@ -22,6 +22,15 @@ function toVec3(v, fallback) {
 
 const ZERO = { x: 0, y: 0, z: 0 };
 
+// Оттенки пыли: от слегка голубоватого через нейтральный к жёлтому/красноватому.
+const DUST_TINTS = [
+  [0.70, 0.82, 1.00],
+  [0.84, 0.90, 1.00],
+  [0.97, 0.97, 0.97],
+  [1.00, 0.94, 0.76],
+  [1.00, 0.82, 0.72],
+];
+
 // Круглая частица с альфа-каналом (64x64), убирает квадратные точки.
 const PARTICLE_URL = new URL("./dust-particle.png", import.meta.url).href;
 
@@ -66,8 +75,8 @@ export class Dust {
     center = null,
     count = 3000,
     radius = 800,
-    color = 0xccaaaa,
-    size = 2.0,
+    color = 0xffffff,
+    size = 4.0,
     opacity = 0.8,
     seed = null,
   } = {}) {
@@ -81,12 +90,17 @@ export class Dust {
     const positions = new Float32Array(this.count * 3);
     this._fill(positions, c);
 
+    const colors = new Float32Array(this.count * 3);
+    this._fillColors(colors);
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeBoundingSphere();
 
     const mat = new THREE.PointsMaterial({
       color,
+      vertexColors: true,
       size,
       sizeAttenuation: true,
       transparent: true,
@@ -113,12 +127,28 @@ export class Dust {
     }
   }
 
+  _fillColors(arr) {
+    for (let i = 0; i < this.count; i++) {
+      const tint = DUST_TINTS[Math.floor(this._rng() * DUST_TINTS.length)] || DUST_TINTS[2];
+      const k = 0.85 + this._rng() * 0.15;
+      const ix = i * 3;
+      arr[ix + 0] = tint[0] * k;
+      arr[ix + 1] = tint[1] * k;
+      arr[ix + 2] = tint[2] * k;
+    }
+  }
+
   // Полностью перераспределить пыль вокруг центра (как при респавне).
   reseed(center = null) {
     const c = toVec3(center, this.points ? this.points.position : ZERO);
     const attr = this.points.geometry.attributes.position;
     this._fill(attr.array, c);
     attr.needsUpdate = true;
+    const colorAttr = this.points.geometry.attributes.color;
+    if (colorAttr) {
+      this._fillColors(colorAttr.array);
+      colorAttr.needsUpdate = true;
+    }
     this.points.geometry.computeBoundingSphere();
   }
 
@@ -157,7 +187,7 @@ export class Dust {
     if (!this.points) return;
     const sf = Math.min(1, Math.max(0, Number(speedFactor) || 0));
     this.points.material.opacity = 0.35 + sf * 0.65;
-    this.points.material.size = 1.2 + sf * 2.0;
+    this.points.material.size = 2.4 + sf * 4.0;
   }
 
   dispose() {
