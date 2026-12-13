@@ -654,4 +654,4 @@ else
     window.Station = Station;
 }
 
-if (typeof window !== "undefined") { window.Station = Station; window.PlanetsManager = PlanetsManager; }
+if (typeof window !== "undefined") { window.Station = Station; }

@@ -94,6 +94,18 @@
     box-shadow: 0 0 26px rgba(168,255,120,0.9);
   }
   .menu-link { margin-right: 6px; }
+  .topbar-actions button.toggle-off {
+    opacity: 0.35;
+    border-color: rgba(168,255,120,0.35);
+    color: rgba(168,255,120,0.55);
+    background: rgba(168,255,120,0.04);
+    box-shadow: none;
+  }
+  .topbar-actions button.toggle-off:hover,
+  .topbar-actions button.toggle-off:focus {
+    opacity: 0.8;
+    box-shadow: 0 0 12px rgba(168,255,120,0.3);
+  }
 
   #main { flex: 1; display: flex; min-height: 0; }
   #leftCol {
@@ -229,6 +241,7 @@ const imagePromises = new Map();
 const settingsById = new Map();
 let selectedId = null;
 let currentHandle = null;
+let selectToken = 0;
 
 const gltfLoader = new GLTFLoader();
 
@@ -245,19 +258,25 @@ const scriptPromises = new Map();
 
 function loadScriptOnce(path) {
   const src = resolveAsset(path);
-  if (scriptPromises.has(src)) return scriptPromises.get(src);
+  const abs = new URL(src, location.href).href;
+  if (scriptPromises.has(abs)) return scriptPromises.get(abs);
   const p = new Promise(function (resolve, reject) {
-    const existing = Array.from(document.scripts).find(function (s) { return s.src === new URL(src, location.href).href; });
-    if (existing) { resolve(); return; }
+    const existing = Array.from(document.scripts).find(function (s) { return s.src === abs; });
+    if (existing) {
+      if (existing.dataset && existing.dataset.gjLoaded === "1") { resolve(); return; }
+      existing.addEventListener("load", function () { resolve(); }, { once: true });
+      existing.addEventListener("error", function () { reject(new Error("script load failed: " + src)); }, { once: true });
+      return;
+    }
     const s = document.createElement("script");
     s.src = src;
     s.async = true;
-    s.onload = function () { resolve(); };
+    s.onload = function () { s.dataset.gjLoaded = "1"; resolve(); };
     s.onerror = function () { reject(new Error("script load failed: " + src)); };
     document.head.appendChild(s);
   });
-  scriptPromises.set(src, p);
-  p.catch(function () {});
+  scriptPromises.set(abs, p);
+  p.catch(function () { scriptPromises.delete(abs); });
   return p;
 }
 
@@ -293,6 +312,7 @@ function makeStarGDemo(cfg) {
   group.add(inst.group);
   const starDef = { id: config.id|0, name: config.name || "Sol", x: 0, y: 0, r: 0, color: 0, tech: config.tech, danger: config.danger, hue: config.hue };
   inst.rebuild(starDef);
+  if (inst.halo) inst.halo.userData.isHalo = true;
   return {
     root: group, instances: [inst], kind: "starG", config: config,
     update: function (dt, time) { if (inst && inst.update) inst.update(dt, time); },
@@ -493,16 +513,24 @@ function makeMeteorDemo(cfg) {
 }
 
 async function getStarModel(def, cfg) {
+  // meteors.js — ES-модуль (import three): в viewer используем встроенную генерацию
+  if (def.name === "meteors.js") return makeMeteorDemo(cfg);
   await loadScriptOnce(def.path);
-  if (def.name === "star-A.js") return makeStarADemo(cfg);
-  if (def.name === "star-G.js") return makeStarGDemo(cfg);
-  if (def.name === "planet.js") return makePlanetDemo(cfg);
-  if (def.name === "station.js") {
-    if (typeof window.Station === "undefined" && typeof Station !== "undefined") window.Station = Station;
-    return makeStationDemo(cfg);
+  if (def.name === "star-A.js") {
+    if (!window.StarA || !window.StarA.generate) throw new Error("star-A.js: window.StarA не экспортирован");
+    return makeStarADemo(cfg);
   }
-  if (def.name === "meteors.js") {
-    return makeMeteorDemo(cfg);
+  if (def.name === "star-G.js") {
+    if (!window.StarG) throw new Error("star-G.js: window.StarG не экспортирован");
+    return makeStarGDemo(cfg);
+  }
+  if (def.name === "planet.js") {
+    if (!window.PLANET || !window.PLANET.generate) throw new Error("planet.js: window.PLANET не экспортирован");
+    return makePlanetDemo(cfg);
+  }
+  if (def.name === "station.js") {
+    if (!window.Station) throw new Error("station.js: window.Station не экспортирован");
+    return makeStationDemo(cfg);
   }
   throw new Error("Unknown star: " + def.name);
 }
@@ -547,31 +575,53 @@ function bridgeFileProtocol() {
   wrap.appendChild(note);
 }
 
+function syncToggleButtons() {
+  const gb = $("btnGrid");
+  const ab = $("btnAxes");
+  if (gb) {
+    gb.classList.toggle("toggle-off", !gridOn);
+    gb.setAttribute("aria-pressed", gridOn ? "true" : "false");
+  }
+  if (ab) {
+    ab.classList.toggle("toggle-off", !axesOn);
+    ab.setAttribute("aria-pressed", axesOn ? "true" : "false");
+  }
+}
+
 function ensureGridHelpers() {
   if (!gridHelper) {
-    gridHelper = new THREE.GridHelper(20, 20, 0x556, 0x334);
-    gridHelper.position.y = -0.5;
+    // светло-голубая сетка в плоскости y = 0
+    gridHelper = new THREE.GridHelper(20, 20, 0x9fd9ff, 0x4f88b8);
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.65;
+    gridHelper.material.depthWrite = false;
+    gridHelper.position.set(0, 0, 0);
     scene.add(gridHelper);
   }
   if (!axesHelper) {
-    axesHelper = new THREE.AxesHelper(2);
+    axesHelper = new THREE.AxesHelper(1);
+    axesHelper.position.set(0, 0, 0);
     scene.add(axesHelper);
   }
-  if (gridHelper) gridHelper.visible = gridOn;
-  if (axesHelper) axesHelper.visible = axesOn;
+  gridHelper.visible = gridOn;
+  axesHelper.visible = axesOn;
+  syncToggleButtons();
 }
 
 function fitHelpersToBox(box) {
   const size = box.getSize(new THREE.Vector3());
   const maxDim = Math.max(size.x, size.y, size.z, 0.001);
-  const s = Math.max(maxDim / 20, 0.0001);
+  // GridHelper(20) растягиваем примерно на 1.6 габарита объекта,
+  // оси — на половину габарита. Центр всегда {0,0,0}, плоскость сетки y = 0.
+  const gridScale = Math.max(maxDim / 12, 0.0001);
+  const axesScale = Math.max(maxDim / 2, 0.0001);
   if (gridHelper) {
-    gridHelper.scale.setScalar(s);
-    gridHelper.position.y = box.min.y;
+    gridHelper.scale.setScalar(gridScale);
+    gridHelper.position.set(0, 0, 0);
   }
   if (axesHelper) {
-    axesHelper.scale.setScalar(s);
-    axesHelper.position.y = box.min.y;
+    axesHelper.scale.setScalar(axesScale);
+    axesHelper.position.set(0, 0, 0);
   }
 }
 
@@ -613,6 +663,31 @@ function frameObject(obj) {
   camera.position.set(center.x + dir.x * dist, center.y + dir.y * dist, center.z + dir.z * dist);
   controls.target.copy(center);
   controls.update();
+}
+
+function computeObjectInfo(root) {
+  let triangles = 0;
+  root.traverse(function (o) {
+    if (!o.isMesh || !o.geometry || (o.userData && o.userData.isHalo)) return;
+    const g = o.geometry;
+    if (g.index) triangles += g.index.count / 3;
+    else if (g.attributes && g.attributes.position) triangles += g.attributes.position.count / 3;
+  });
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const tmp = new THREE.Box3();
+  let hasBox = false;
+  root.traverse(function (o) {
+    if (!o.isMesh || !o.geometry || (o.userData && o.userData.isHalo)) return;
+    const g = o.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    if (!g.boundingBox) return;
+    tmp.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+    box.union(tmp);
+    hasBox = true;
+  });
+  const size = hasBox ? box.getSize(new THREE.Vector3()) : new THREE.Vector3(0, 0, 0);
+  return { size: size, triangles: triangles };
 }
 
 function mulberry32(seed) {
@@ -694,6 +769,7 @@ function initScene() {
   scene.add(pointLight);
 
   scene.add(new THREE.AmbientLight(0x334455, 0.6));
+  scene.add(new THREE.HemisphereLight(0x9fd9ff, 0x1a2233, 0.55));
 
   starfield = makeStarfield(12345);
   scene.add(starfield);
@@ -701,7 +777,7 @@ function initScene() {
   // Постобработка + Bloom как в игре
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.9, 0.6, 0.15);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.55, 0.5, 0.5);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
 
@@ -778,9 +854,8 @@ async function discoverObjects() {
           found.push({ name: name, path: path, type: "model" });
         } else if (/\.(jpg|jpeg|png|svg)$/i.test(name)) {
           found.push({ name: name, path: path, type: "image" });
-        } else if (/\.js$/i.test(name)) {
-          found.push({ name: name, path: path, type: "code" });
         }
+        // *.js в общий список не попадают: отображаются только объекты из STAR_OBJECTS
       }
     }
   }
@@ -931,7 +1006,7 @@ function getModel(path) {
   if (!modelPromises.has(path)) {
     const p = loadGltfModel(path).catch(function (err) { throw err; });
     modelPromises.set(path, p);
-    p.catch(function () {});
+    p.catch(function () { modelPromises.delete(path); });
   }
   return modelPromises.get(path);
 }
@@ -945,6 +1020,7 @@ function getImage(path) {
       img.src = resolveAsset(path);
     });
     imagePromises.set(path, p);
+    p.catch(function () { imagePromises.delete(path); });
   }
   return imagePromises.get(path);
 }
@@ -1145,6 +1221,17 @@ function applyStarCtrl(handle) {
   }
 }
 
+const rebuildTimers = new Map();
+
+function scheduleRebuild(id) {
+  const prev = rebuildTimers.get(id);
+  if (prev) clearTimeout(prev);
+  rebuildTimers.set(id, setTimeout(function () {
+    rebuildTimers.delete(id);
+    rebuildStarObject(id).catch(function (err) { console.error("[viewer] rebuild failed:", err); });
+  }, 250));
+}
+
 async function rebuildStarObject(id) {
   const obj = objectById.get(id);
   const handle = handlesById.get(id);
@@ -1204,7 +1291,7 @@ function applyFieldValue(input) {
       if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
       if (f === "starDanger") cfg.danger = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
     }
-    rebuildStarObject(id);
+    scheduleRebuild(id);
     return;
   }
   if (currentHandle && currentHandle.id === id) applySettingsToScene(id);
@@ -1284,6 +1371,7 @@ async function selectObject(id) {
     deselect();
     return;
   }
+  const token = ++selectToken;
   selectedId = id;
   const obj = objectById.get(id);
   renderList();
@@ -1313,6 +1401,7 @@ async function selectObject(id) {
         handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles };
         handlesById.set(id, handle);
       }
+      if (token !== selectToken) return;
       if (currentHandle) {
         scene.remove(currentHandle.obj);
       }
@@ -1320,13 +1409,15 @@ async function selectObject(id) {
       scene.add(handle.obj);
       applySettingsToScene(id);
       frameObject(handle.obj);
+      if (token !== selectToken) return;
       setObjectStatus(obj, "loaded");
-      const info = (obj.type === "model") ? (m || handle.info) : { size: new THREE.Vector3(1200,600,600), triangles: 0 };
+      const info = (obj.type === "model") ? (m || handle.info) : computeObjectInfo(handle.obj);
       renderInfoPlaque(obj, info);
       renderContextPanel();
       hideSceneStatus();
     } else if (obj.type === "image") {
       const img = await getImage(obj.path);
+      if (token !== selectToken) return;
       let handle = handlesById.get(id);
       if (!handle) {
         const tex = new THREE.Texture();
@@ -1348,6 +1439,7 @@ async function selectObject(id) {
       hideSceneStatus();
     }
   } catch (err) {
+    if (token !== selectToken) return;
     console.error("[viewer] load failed:", obj && obj.name, err);
     setObjectStatus(obj, "error");
     showSceneStatus("Ошибка загрузки: " + obj.name);
@@ -1360,6 +1452,7 @@ async function selectObject(id) {
 
 function deselect() {
   selectedId = null;
+  selectToken++;
   if (currentHandle) {
     scene.remove(currentHandle.obj);
     currentHandle = null;
@@ -1381,11 +1474,13 @@ $("btnResetCam").addEventListener("click", resetCamera);
 $("btnGrid").addEventListener("click", function () {
   gridOn = !gridOn;
   if (gridHelper) gridHelper.visible = gridOn;
+  syncToggleButtons();
 });
 
 $("btnAxes").addEventListener("click", function () {
   axesOn = !axesOn;
   if (axesHelper) axesHelper.visible = axesOn;
+  syncToggleButtons();
 });
 
 async function init() {
@@ -1393,17 +1488,47 @@ async function init() {
   if (location.protocol === "file:") bridgeFileProtocol();
   assetPrefix = await detectAssetPrefix();
   if (assetPrefix && !assetPrefix.endsWith("/")) assetPrefix += "/";
-  let raws = await discoverObjects();
-  if (raws.length === 0) raws = FALLBACK_OBJECTS;
+
+  // Процедурные объекты доступны сразу — список не ждёт обхода каталогов
   for (let i = 0; i < STAR_OBJECTS.length; i++) addObjectDef(STAR_OBJECTS[i]);
-  const starNames = new Set(STAR_OBJECTS.map(function (o) { return o.name; }));
-  for (let i = 0; i < raws.length; i++) {
-    if (raws[i].type === "code" && starNames.has(raws[i].name)) continue;
-    addObjectDef(raws[i]);
-  }
   renderList();
   renderContextPanel();
   renderInfoPlaque(null, null);
+
+  let auto = autoSelectFromUrl();
+  if (auto) selectObject(auto.id);
+
+  // Каталог glb/изображений подгружаем в фоне
+  try {
+    let raws = await discoverObjects();
+    if (raws.length === 0) raws = FALLBACK_OBJECTS;
+    const starNames = new Set(STAR_OBJECTS.map(function (o) { return o.name; }));
+    let added = 0;
+    for (let i = 0; i < raws.length; i++) {
+      if (raws[i].type === "code") continue;
+      if (starNames.has(raws[i].name)) continue;
+      if (objectById.has(raws[i].path)) continue;
+      addObjectDef(raws[i]);
+      added++;
+    }
+    if (added) renderList();
+    if (!auto) {
+      auto = autoSelectFromUrl();
+      if (auto) selectObject(auto.id);
+    }
+  } catch (err) {
+    console.warn("[viewer] discover failed:", err);
+  }
+}
+
+function autoSelectFromUrl() {
+  const params = new URLSearchParams(location.search);
+  const want = params.get("obj") || decodeURIComponent((location.hash || "").replace(/^#/, ""));
+  if (!want) return null;
+  const q = want.toLowerCase();
+  return objects.find(function (o) {
+    return o.path.toLowerCase() === q || o.name.toLowerCase() === q;
+  }) || null;
 }
 
 init().catch(function (err) {
