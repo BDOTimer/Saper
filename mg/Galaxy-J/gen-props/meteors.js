@@ -96,13 +96,26 @@ function potato(size) {
   return geo;
 }
 
-// 5. Contact binary: two lumpy lobes merged into a dumbbell.
+// 5. Fancy cluster: several distorted lobes in a bent, knobby chain.
 function doubleLobe(size) {
-  const a = distort(weld(new THREE.IcosahedronGeometry(size * 0.62, 0)), 0.16);
-  const b = distort(weld(new THREE.IcosahedronGeometry(size * 0.56, 0)), 0.18);
-  a.translate(-size * 0.5, 0, 0);
-  b.translate(size * 0.52, 0, 0);
-  const geo = mergeGeometries([a, b], false);
+  const lobes = [
+    { x: -0.52, y: -0.06, z: 0.00, r: 0.62, d: 0.20 },
+    { x: 0.02, y: 0.16, z: 0.10, r: 0.48, d: 0.24 },
+    { x: 0.48, y: 0.02, z: -0.12, r: 0.42, d: 0.26 },
+    { x: -0.06, y: 0.52, z: 0.14, r: 0.26, d: 0.30 },
+  ];
+  const parts = lobes.map((l) => {
+    const geo = distort(weld(new THREE.IcosahedronGeometry(size * l.r, 0)), l.d);
+    scaleShape(
+      geo,
+      1 + (Math.random() - 0.5) * 0.45,
+      0.92 + Math.random() * 0.30,
+      1 + (Math.random() - 0.5) * 0.45,
+    );
+    geo.translate(size * l.x, size * l.y, size * l.z);
+    return geo;
+  });
+  const geo = mergeGeometries(parts, false);
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
   return geo;
