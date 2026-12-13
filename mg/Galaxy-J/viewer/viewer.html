@@ -1293,8 +1293,41 @@ function stepNumericInput(input, direction) {
   if (next === value) return;
 
   input.value = String(next);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
 }
+
+const DZIN2_SRC = new URL("../snd/dzin-2.mp3", location.href).href;
+const DZIN1_SRC = new URL("../snd/dzin-1.mp3", location.href).href;
+const dzin2Pool = Array.from({ length: 3 }, function () {
+  const a = new Audio(DZIN2_SRC);
+  a.preload = "auto";
+  a.volume = 0.35;
+  return a;
+});
+const dzin1Audio = new Audio(DZIN1_SRC);
+dzin1Audio.preload = "auto";
+dzin1Audio.volume = 0.5;
+
+function playDzin2() {
+  const a = dzin2Pool[0];
+  try {
+    a.currentTime = 0;
+    const p = a.play();
+    if (p) p.catch(function () {});
+  } catch (e) {}
+}
+
+function playDzin1() {
+  try {
+    dzin1Audio.currentTime = 0;
+    const p = dzin1Audio.play();
+    if (p) p.catch(function () {});
+  } catch (e) {}
+}
+
+document.addEventListener("pointerdown", function (e) {
+  const t = e.target;
+  if (t && t.closest && (t.closest(".obj-item") || (t.closest("button") && !t.closest(".ctx-step")))) playDzin2();
+});
 
 function makeStepButton(input, field, text, direction, label) {
   const btn = document.createElement("button");
@@ -1652,6 +1685,7 @@ function applyFieldValue(input) {
   const st = getSettings(id);
   const f = input.dataset.field;
   const num = parseFloat(input.value);
+  if (input.type === "number") playDzin1();
   if (f === "scale") st.scale = isFinite(num) ? num : 0;
   else if (f === "posX") st.pos.x = num || 0;
   else if (f === "posY") st.pos.y = num || 0;
@@ -1955,7 +1989,10 @@ function deselect() {
 $("contextPanel").addEventListener("input", function (e) {
   const t = e.target;
   if (t.dataset && t.dataset.field) {
-    if (t.type === "number") return;
+    if (t.type === "number") {
+      playDzin1();
+      return;
+    }
     applyFieldValue(t);
   }
 });
