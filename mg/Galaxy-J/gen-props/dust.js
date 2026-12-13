@@ -22,6 +22,44 @@ function toVec3(v, fallback) {
 
 const ZERO = { x: 0, y: 0, z: 0 };
 
+// Круглая частица с альфа-каналом (64x64), убирает квадратные точки.
+const PARTICLE_URL = new URL("./dust-particle.png", import.meta.url).href;
+
+let particleTexture = null;
+let particleTextureLoading = false;
+let particleTextureFailed = false;
+const pendingMaterials = new Set();
+
+function applyParticleTexture(mat) {
+  if (!mat || particleTextureFailed) return;
+  if (particleTexture) {
+    mat.map = particleTexture;
+    mat.needsUpdate = true;
+    return;
+  }
+  pendingMaterials.add(mat);
+  if (particleTextureLoading) return;
+  particleTextureLoading = true;
+  new THREE.TextureLoader().load(
+    PARTICLE_URL,
+    function (tex) {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.magFilter = THREE.LinearFilter;
+      particleTexture = tex;
+      pendingMaterials.forEach(function (m) {
+        m.map = tex;
+        m.needsUpdate = true;
+      });
+      pendingMaterials.clear();
+    },
+    undefined,
+    function () {
+      particleTextureFailed = true;
+      pendingMaterials.clear();
+    },
+  );
+}
+
 export class Dust {
   constructor({
     scene = null,
@@ -56,6 +94,8 @@ export class Dust {
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     });
+
+    applyParticleTexture(mat);
 
     this.points = new THREE.Points(geo, mat);
     this.points.name = "Dust";
@@ -124,6 +164,7 @@ export class Dust {
     if (!this.points) return;
     if (this.points.parent) this.points.parent.remove(this.points);
     this.points.geometry?.dispose?.();
+    pendingMaterials.delete(this.points.material);
     this.points.material?.dispose?.();
     this.points = null;
   }
