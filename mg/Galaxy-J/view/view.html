@@ -937,7 +937,7 @@ async function discoverObjects() {
         seenPaths.add(path);
         if (/\.glb$/i.test(name)) {
           found.push({ name: name, path: path, type: "model" });
-        } else if (/\.(jpg|jpeg|png|svg)$/i.test(name)) {
+        } else if (/\.svg$/i.test(name)) {
           found.push({ name: name, path: path, type: "image" });
         }
         // *.js в общий список не попадают: отображаются только объекты из STAR_OBJECTS
@@ -1098,14 +1098,78 @@ function getModel(path) {
   return modelPromises.get(path);
 }
 
+function loadImageElement(src) {
+  return new Promise(function (resolve, reject) {
+    const img = new Image();
+    img.onload = function () { resolve(img); };
+    img.onerror = function () { reject(new Error("image load failed: " + src)); };
+    img.src = src;
+  });
+}
+
 function getImage(path) {
   if (!imagePromises.has(path)) {
-    const p = new Promise(function (resolve, reject) {
-      const img = new Image();
-      img.onload = function () { resolve(img); };
-      img.onerror = function () { reject(new Error("image load failed")); };
-      img.src = resolveAsset(path);
+    const p = loadImageElement(resolveAsset(path)).then(function (img) {
+      return {
+        img: img,
+        width: img.naturalWidth || 512,
+        height: img.naturalHeight || 512,
+      };
     });
+    imagePromises.set(path, p);
+    p.catch(function () { imagePromises.delete(path); });
+  }
+  return imagePromises.get(path);
+}
+
+async function fetchSvgImage(path) {
+  const url = resolveAsset(path);
+  let text = null;
+  try {
+    const res = await fetch(url, { cache: "no-store" });
+    if (res.ok) text = await res.text();
+  } catch (err) {
+    text = null;
+  }
+
+  if (text == null) {
+    const img = await loadImageElement(url);
+    return { img: img, width: img.naturalWidth || 512, height: img.naturalHeight || 512 };
+  }
+
+  let w = 512;
+  let h = 512;
+  const vb = /viewBox\s*=\s*["']\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([-\d.]+)[\s,]+([-\d.]+)\s*["']/i.exec(text);
+  if (vb) {
+    const vw = parseFloat(vb[3]);
+    const vh = parseFloat(vb[4]);
+    if (vw > 0 && vh > 0) {
+      h = 512;
+      w = Math.max(1, Math.round(h * vw / vh));
+      if (w > 2048) {
+        w = 2048;
+        h = Math.max(1, Math.round(2048 * vh / vw));
+      }
+    }
+  }
+
+  // Явные размеры делают растеризацию SVG предсказуемой (у файлов бывает только viewBox)
+  if (!/<svg[^>]*\swidth\s*=/i.test(text)) text = text.replace(/<svg\b/i, '<svg width="' + w + '"');
+  if (!/<svg[^>]*\sheight\s*=/i.test(text)) text = text.replace(/<svg\b/i, '<svg height="' + h + '"');
+
+  const blob = new Blob([text], { type: "image/svg+xml" });
+  const blobUrl = URL.createObjectURL(blob);
+  try {
+    const img = await loadImageElement(blobUrl);
+    return { img: img, width: img.naturalWidth || w, height: img.naturalHeight || h };
+  } finally {
+    URL.revokeObjectURL(blobUrl);
+  }
+}
+
+function getSvgImage(path) {
+  if (!imagePromises.has(path)) {
+    const p = fetchSvgImage(path);
     imagePromises.set(path, p);
     p.catch(function () { imagePromises.delete(path); });
   }
@@ -1536,15 +1600,27 @@ async function selectObject(id) {
       renderContextPanel();
       hideSceneStatus();
     } else if (obj.type === "image") {
-      const img = await getImage(obj.path);
+      const isSvg = /\.svg$/i.test(obj.path);
+      const imgInfo = isSvg ? await getSvgImage(obj.path) : await getImage(obj.path);
       if (token !== selectToken) return;
       let handle = handlesById.get(id);
       if (!handle) {
-        const tex = new THREE.Texture();
-        tex.image = img;
-        const sprite = new THREE.Sprite(tex);
-        sprite.scale.set(img.naturalWidth, img.naturalHeight, 1);
-        handle = { obj: sprite, info: { width: img.naturalWidth, height: img.naturalHeight }, id: id };
+        const tex = new THREE.Texture(imgInfo.img);
+        tex.needsUpdate = true;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+        const sprite = new THREE.Sprite(mat);
+        const iw = imgInfo.width || 512;
+        const ih = imgInfo.height || 512;
+        const k = 600 / Math.max(iw, ih);
+        sprite.scale.set(iw * k, ih * k, 1);
+        handle = {
+          obj: sprite,
+          info: { width: iw, height: ih },
+          id: id,
+          dispose: function () { tex.dispose(); mat.dispose(); }
+        };
         handlesById.set(id, handle);
       }
       if (currentHandle) {
@@ -1626,6 +1702,7 @@ async function init() {
     let added = 0;
     for (let i = 0; i < raws.length; i++) {
       if (raws[i].type === "code") continue;
+      if (raws[i].type === "image" && /\.(jpe?g|png)$/i.test(raws[i].name)) continue;
       if (starNames.has(raws[i].name)) continue;
       if (objectById.has(raws[i].path)) continue;
       addObjectDef(raws[i]);
