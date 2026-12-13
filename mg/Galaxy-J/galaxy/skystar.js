@@ -6,6 +6,10 @@
  *  - индивидуальный размер каждой звезды (1px … N px)
  *  - 5 форм: disc, glow, star, diamond, sparkle
  *  - варьируемый цвет по HSL
+ *
+ * API:
+ *  - new SKYSTAR.SkyStar(seed, options) -> экземпляр с полями points, update, setPixelRatio, dispose
+ *  - SKYSTAR.makeStarfield(seed, options) -> THREE.Points (совместимо с игрой)
  */
 (function (global) {
   "use strict";
@@ -212,104 +216,142 @@
   };
 
   // ------------------------------------------------------------------
-  //  Создание звёздного неба
+  //  Класс звёздного неба
   // ------------------------------------------------------------------
-  function makeStarfield(seed, options) {
-    const THREE = global.THREE;
-    if (!THREE) throw new Error("SKYSTAR: window.THREE не найден");
+  class SkyStar {
+    constructor(seed, options) {
+      const THREE = global.THREE;
+      if (!THREE) throw new Error("SkyStar: window.THREE не найден");
 
-    const opts = Object.assign({}, STARFIELD_DEFAULTS, options || {});
-    const rng = mulberry32(seed);
+      const opts = Object.assign({}, STARFIELD_DEFAULTS, options || {});
+      const rng = mulberry32(seed);
 
-    const n = opts.count;
-    const pos   = new Float32Array(n * 3);
-    const col   = new Float32Array(n * 3);
-    const sizes = new Float32Array(n);
-    const shape = new Float32Array(n);
-    const phase = new Float32Array(n);
+      const n = opts.count;
+      const pos   = new Float32Array(n * 3);
+      const col   = new Float32Array(n * 3);
+      const sizes = new Float32Array(n);
+      const shape = new Float32Array(n);
+      const phase = new Float32Array(n);
 
-    for (let i = 0; i < n; i++) {
-      // --- позиция на сфере ---
-      const u = rng() * 2 - 1;
-      const t = rng() * Math.PI * 2;
-      const s = Math.sqrt(1 - u * u);
-      pos[i * 3 + 0] = opts.radius * s * Math.cos(t);
-      pos[i * 3 + 1] = opts.radius * u;
-      pos[i * 3 + 2] = opts.radius * s * Math.sin(t);
+      for (let i = 0; i < n; i++) {
+        // --- позиция на сфере ---
+        const u = rng() * 2 - 1;
+        const t = rng() * Math.PI * 2;
+        const s = Math.sqrt(1 - u * u);
+        pos[i * 3 + 0] = opts.radius * s * Math.cos(t);
+        pos[i * 3 + 1] = opts.radius * u;
+        pos[i * 3 + 2] = opts.radius * s * Math.sin(t);
 
-      // --- размер: bias к маленьким (sizePow > 1) ---
-      const rr = Math.pow(rng(), opts.sizePow);
-      sizes[i] = opts.sizeMin + rr * (opts.sizeMax - opts.sizeMin);
+        // --- размер: bias к маленьким (sizePow > 1) ---
+        const rr = Math.pow(rng(), opts.sizePow);
+        sizes[i] = opts.sizeMin + rr * (opts.sizeMax - opts.sizeMin);
 
-      // --- форма ---
-      const shapeName = pickWeighted(opts.shapeWeights, rng());
-      shape[i] = SHAPE_INDEX[shapeName] || 1;
+        // --- форма ---
+        const shapeName = pickWeighted(opts.shapeWeights, rng());
+        shape[i] = SHAPE_INDEX[shapeName] || 1;
 
-      // --- фаза мерцания ---
-      phase[i] = rng();
+        // --- фаза мерцания ---
+        phase[i] = rng();
 
-      // --- цвет (HSL -> RGB) ---
-      const h = (opts.hueBase + (rng() - 0.5) * opts.hueRange + 1.0) % 1.0;
-      const s2 = Math.min(
-        1,
-        Math.max(0, opts.saturation + (rng() - 0.5) * opts.saturationJitter),
-      );
-      const l = Math.min(
-        1,
-        opts.lightnessMin + rng() * opts.lightnessRange,
-      );
-      const c = new THREE.Color().setHSL(h, s2, l);
-      col[i * 3 + 0] = c.r;
-      col[i * 3 + 1] = c.g;
-      col[i * 3 + 2] = c.b;
+        // --- цвет (HSL -> RGB) ---
+        const h = (opts.hueBase + (rng() - 0.5) * opts.hueRange + 1.0) % 1.0;
+        const s2 = Math.min(
+          1,
+          Math.max(0, opts.saturation + (rng() - 0.5) * opts.saturationJitter),
+        );
+        const l = Math.min(
+          1,
+          opts.lightnessMin + rng() * opts.lightnessRange,
+        );
+        const c = new THREE.Color().setHSL(h, s2, l);
+        col[i * 3 + 0] = c.r;
+        col[i * 3 + 1] = c.g;
+        col[i * 3 + 2] = c.b;
+      }
+
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("color",    new THREE.BufferAttribute(col, 3));
+      g.setAttribute("aSize",    new THREE.BufferAttribute(sizes, 1));
+      g.setAttribute("aShape",   new THREE.BufferAttribute(shape, 1));
+      g.setAttribute("aPhase",   new THREE.BufferAttribute(phase, 1));
+
+      const m = new THREE.ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: FRAG,
+        uniforms: {
+          uPixelRatio:     { value: Math.min(global.devicePixelRatio || 1, 2) },
+          uTime:           { value: 0 },
+          uOpacity:        { value: opts.opacity },
+          uTwinkle:        { value: opts.twinkle ? 1 : 0 },
+          uTwinkleAmount:  { value: opts.twinkleAmount },
+          uTwinkleSpeed:   { value: opts.twinkleSpeed },
+          uStarPoints:     { value: opts.starPoints },
+          uStarSharpness:  { value: opts.starSharpness },
+        },
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        vertexColors: true,
+      });
+
+      const points = new THREE.Points(g, m);
+      points.frustumCulled = false;
+
+      const self = this;
+
+      // Обновление времени (для мерцания) — вызывается из animate()
+      points.userData.update = function (dt, time) {
+        self.update(dt, time);
+      };
+
+      // Пересчёт pixel ratio при resize
+      points.userData.setPixelRatio = function (pr) {
+        self.setPixelRatio(pr);
+      };
+
+      this.options = opts;
+      this.geometry = g;
+      this.material = m;
+      this.points = points;
+      this._time = 0;
     }
 
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    g.setAttribute("color",    new THREE.BufferAttribute(col, 3));
-    g.setAttribute("aSize",    new THREE.BufferAttribute(sizes, 1));
-    g.setAttribute("aShape",   new THREE.BufferAttribute(shape, 1));
-    g.setAttribute("aPhase",   new THREE.BufferAttribute(phase, 1));
+    // dt — дельта секунд, time — абсолютное время (если передано).
+    update(dt, time) {
+      if (!this.material) return;
+      this._time += typeof dt === "number" && isFinite(dt) ? dt : 0;
+      const t =
+        typeof time === "number" && isFinite(time) ? time : this._time;
+      this.material.uniforms.uTime.value = t;
+    }
 
-    const m = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: FRAG,
-      uniforms: {
-        uPixelRatio:     { value: Math.min(global.devicePixelRatio || 1, 2) },
-        uTime:           { value: 0 },
-        uOpacity:        { value: opts.opacity },
-        uTwinkle:        { value: opts.twinkle ? 1 : 0 },
-        uTwinkleAmount:  { value: opts.twinkleAmount },
-        uTwinkleSpeed:   { value: opts.twinkleSpeed },
-        uStarPoints:     { value: opts.starPoints },
-        uStarSharpness:  { value: opts.starSharpness },
-      },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexColors: true,
-    });
+    setPixelRatio(pr) {
+      if (!this.material) return;
+      const value = Number(pr) || 1;
+      this.material.uniforms.uPixelRatio.value = Math.min(value, 2);
+    }
 
-    const points = new THREE.Points(g, m);
-    points.frustumCulled = false;
+    dispose() {
+      if (this.points && this.points.parent) this.points.parent.remove(this.points);
+      if (this.geometry) this.geometry.dispose();
+      if (this.material) this.material.dispose();
+      this.points = null;
+      this.geometry = null;
+      this.material = null;
+    }
+  }
 
-    // Обновление времени (для мерцания) — вызывается из animate()
-    points.userData.update = function (dt, time) {
-      m.uniforms.uTime.value = time;
-    };
-
-    // Пересчёт pixel ratio при resize
-    points.userData.setPixelRatio = function (pr) {
-      m.uniforms.uPixelRatio.value = Math.min(pr, 2);
-    };
-
-    return points;
+  // Совместимый с игрой фабричный хелпер.
+  function makeStarfield(seed, options) {
+    return new SkyStar(seed, options).points;
   }
 
   // ------------------------------------------------------------------
   //  Публичный API
   // ------------------------------------------------------------------
   global.SKYSTAR = {
+    SkyStar,
     makeStarfield,
     mulberry32,
     STARFIELD_DEFAULTS,

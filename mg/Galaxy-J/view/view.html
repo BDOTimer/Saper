@@ -255,6 +255,7 @@ const STAR_OBJECTS = [
   { name: "meteors.js", path: "gen-props/meteors.js", type: "meteor" },
   { name: "enemy-a.js", path: "galaxy/enemy-a.js", type: "enemy" },
   { name: "dust.js", path: "gen-props/dust.js", type: "dust" },
+  { name: "skystar.js", path: "galaxy/skystar.js", type: "skystar" },
 ];
 const scriptPromises = new Map();
 
@@ -592,6 +593,7 @@ async function getStarModel(def, cfg) {
   // ES-модули не грузим как обычные скрипты
   if (def.name === "meteors.js") return makeMeteorDemo(cfg);
   if (def.name === "dust.js") return makeDustDemo(cfg);
+  if (def.name === "skystar.js") return makeSkyStarDemo(cfg);
   await loadScriptOnce(def.path);
   if (def.name === "star-A.js") {
     if (!window.StarA || !window.StarA.generate) throw new Error("star-A.js: window.StarA не экспортирован");
@@ -718,6 +720,9 @@ function resizeView() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   if (composer) composer.setSize(w, h);
+  if (starfield && starfield.userData && starfield.userData.setPixelRatio) {
+    starfield.userData.setPixelRatio(window.devicePixelRatio || 1);
+  }
 }
 
 function resetCamera() {
@@ -775,52 +780,42 @@ function computeObjectInfo(root) {
   return { size: size, triangles: triangles, points: points };
 }
 
-function mulberry32(seed) {
-  return function () {
-    seed |= 0;
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-function makeStarfield(seed) {
-  const rng = mulberry32(seed);
-  const count = 4000;
-  const radius = 4000;
-  const pos = new Float32Array(count * 3);
-  const col = new Float32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    const u = rng() * 2 - 1;
-    const t = rng() * Math.PI * 2;
-    const s = Math.sqrt(1 - u * u);
-    pos[i * 3] = radius * s * Math.cos(t);
-    pos[i * 3 + 1] = radius * u;
-    pos[i * 3 + 2] = radius * s * Math.sin(t);
-    const h = (0.10 + (rng() - 0.5) * 0.20 + 1) % 1;
-    const sat = Math.min(1, Math.max(0, 0.8 + (rng() - 0.5) * 0.25));
-    const l = Math.min(1, 0.7 + rng() * 0.25);
-    const c = new THREE.Color().setHSL(h, sat, l);
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  const m = new THREE.PointsMaterial({
-    size: 2 * Math.min(window.devicePixelRatio, 2),
-    sizeAttenuation: false,
-    vertexColors: true,
-    transparent: true,
+async function makeSkyStarDemo(cfg) {
+  const config = Object.assign({
+    seed: 12345,
+    count: 4000,
+    radius: 1500,
+    sizeMin: 1,
+    sizeMax: 8,
     opacity: 0.9,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
+    hueBase: 0.1,
+    hueRange: 0.2,
+  }, cfg || {});
+  await loadScriptOnce("galaxy/skystar.js");
+  const api = window.SKYSTAR;
+  if (!api || typeof api.SkyStar !== "function") {
+    throw new Error("skystar.js: SKYSTAR.SkyStar не найден");
+  }
+  const sky = new api.SkyStar(config.seed, {
+    count: Math.max(100, Math.min(20000, Math.floor(config.count) || 4000)),
+    radius: Math.max(100, Math.min(15000, Number(config.radius) || 1500)),
+    sizeMin: Math.max(0.5, Math.min(20, Number(config.sizeMin) || 1)),
+    sizeMax: Math.max(0.5, Math.min(30, Number(config.sizeMax) || 8)),
+    opacity: Math.max(0.05, Math.min(1, Number(config.opacity) || 0.9)),
+    hueBase: Math.max(0, Math.min(1, Number(config.hueBase) || 0)),
+    hueRange: Math.max(0, Math.min(1, Number(config.hueRange) || 0)),
   });
-  const points = new THREE.Points(g, m);
-  points.frustumCulled = false;
-  return points;
+  sky.setPixelRatio(window.devicePixelRatio || 1);
+  const group = new THREE.Group();
+  group.name = "SkyStar_demo";
+  group.add(sky.points);
+  return {
+    root: group,
+    kind: "skystar",
+    config: config,
+    update: function (dt, time) { sky.update(dt, time); },
+    dispose: function () { sky.dispose(); }
+  };
 }
 
 function initScene() {
@@ -856,8 +851,30 @@ function initScene() {
   scene.add(new THREE.AmbientLight(0x334455, 0.6));
   scene.add(new THREE.HemisphereLight(0x9fd9ff, 0x1a2233, 0.55));
 
-  starfield = makeStarfield(12345);
-  scene.add(starfield);
+  loadScriptOnce("galaxy/skystar.js")
+    .then(function () {
+      const api = window.SKYSTAR;
+      if (!api || typeof api.makeStarfield !== "function") return;
+      starfield = api.makeStarfield(12345, {
+        count: 4000,
+        radius: 4000,
+        sizeMax: 8,
+        opacity: 0.9,
+        starPoints: 6,
+        hueBase: 0.1,
+        hueRange: 0.2,
+        saturation: 0.8,
+        saturationJitter: 0.25,
+        lightnessMin: 0.7,
+        lightnessRange: 0.25,
+        shapeWeights: { star: 40, sparkle: 20, disc: 40 }
+      });
+      starfield.userData.setPixelRatio(window.devicePixelRatio || 1);
+      scene.add(starfield);
+    })
+    .catch(function (err) {
+      console.warn("[viewer] background skystar:", err);
+    });
 
   // Постобработка + Bloom как в игре
   composer = new EffectComposer(renderer);
@@ -879,6 +896,7 @@ function animate() {
   if (currentHandle && currentHandle.mixer) currentHandle.mixer.update(dt);
   if (currentHandle && typeof currentHandle.update === "function") currentHandle.update(dt, time);
   if (pointLight) pointLight.position.copy(camera.position);
+  if (starfield && starfield.userData && starfield.userData.update) starfield.userData.update(dt, time);
   if (starfield) starfield.rotation.y += dt * 0.004;
   controls.update();
   if (composer) composer.render();
@@ -954,6 +972,7 @@ function categoryOf(raw) {
   if (raw.type === "meteor") return "Метеоры";
   if (raw.type === "enemy") return "Враги";
   if (raw.type === "dust") return "Пыль";
+  if (raw.type === "skystar") return "Небо";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/station/i.test(raw.name)) return "Станции";
@@ -1221,6 +1240,8 @@ function getStarConfig(id, obj) {
       st.starCfg = { seed: 1, speed: 30, descIndex: 0 };
     } else if (obj && obj.name === "dust.js") {
       st.starCfg = { count: 3000, radius: 150, size: 5, opacity: 0.8, seed: 1, drift: 30 };
+    } else if (obj && obj.name === "skystar.js") {
+      st.starCfg = { seed: 12345, count: 4000, radius: 1500, sizeMin: 1, sizeMax: 8, opacity: 0.9, hueBase: 0.1, hueRange: 0.2 };
     } else if (obj && obj.name === "star-G.js") {
       st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 };
     } else {
@@ -1271,7 +1292,7 @@ function renderContextPanel() {
     addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
-  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust") {
+  } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
     const h = handlesById.get(selectedId);
     const cfg = (h && h.config) ? h.config : getStarConfig(selectedId, obj);
     if (obj.type === "dust") {
@@ -1282,6 +1303,16 @@ function renderContextPanel() {
       addField(div, "Дрейф (ед/сек)", "dustDrift", cfg.drift, "1", 0);
       addField(div, "Seed", "dustSeed", cfg.seed, "1", 0);
       addHint(div, "Изменение пересоздаёт облако пыли.");
+    } else if (obj.type === "skystar") {
+      addField(div, "Seed", "skystarSeed", cfg.seed, "1", 0);
+      addField(div, "Количество", "skystarCount", cfg.count, "100", 100);
+      addField(div, "Радиус", "skystarRadius", cfg.radius, "10", 10);
+      addField(div, "Мин. размер", "skystarSizeMin", cfg.sizeMin, "0.1", 0.5);
+      addField(div, "Макс. размер", "skystarSizeMax", cfg.sizeMax, "0.1", 0.5);
+      addField(div, "Прозрачность (0..1)", "skystarOpacity", cfg.opacity, "0.05", 0.05);
+      addField(div, "Оттенок (0..1)", "skystarHue", cfg.hueBase, "0.01", 0.01);
+      addField(div, "Разброс оттенка", "skystarHueRange", cfg.hueRange, "0.01", 0.01);
+      addHint(div, "Формы, мерцание и цвета — как в игре (galaxy/skystar.js).");
     } else if (obj.type === "enemy") {
       addField(div, "Seed", "enemySeed", cfg.seed, "1", 0);
       addField(div, "Скорость", "enemySpeed", cfg.speed, "1", 1);
@@ -1407,7 +1438,7 @@ function scheduleRebuild(id) {
 async function rebuildStarObject(id) {
   const obj = objectById.get(id);
   const handle = handlesById.get(id);
-  if (!obj || !handle || !["star","planet","station","meteor","enemy","dust"].includes(obj.type)) return;
+  if (!obj || !handle || !["star","planet","station","meteor","enemy","dust","skystar"].includes(obj.type)) return;
   try {
     if (currentHandle === handle) { scene.remove(handle.obj); currentHandle = null; }
     if (handle.dispose) handle.dispose();
@@ -1432,7 +1463,7 @@ function applyFieldValue(input) {
   else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
   else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
-  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed","enemySeed","enemySpeed","enemyDesc","dustCount","dustRadius","dustSize","dustOpacity","dustDrift","dustSeed"].includes(f)) {
+  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed","enemySeed","enemySpeed","enemyDesc","dustCount","dustRadius","dustSize","dustOpacity","dustDrift","dustSeed","skystarSeed","skystarCount","skystarRadius","skystarSizeMin","skystarSizeMax","skystarOpacity","skystarHue","skystarHueRange"].includes(f)) {
     const obj = objectById.get(id);
     const cfg = getStarConfig(id, obj);
     if (obj.type === "dust") {
@@ -1442,6 +1473,15 @@ function applyFieldValue(input) {
       if (f === "dustOpacity") cfg.opacity = Math.max(0.05, Math.min(1, isFinite(num) ? num : 0.8));
       if (f === "dustDrift") cfg.drift = Math.max(0, Math.min(500, isFinite(num) ? num : 30));
       if (f === "dustSeed") cfg.seed = Math.max(0, Math.floor(isFinite(num) ? num : 1));
+    } else if (obj.type === "skystar") {
+      if (f === "skystarSeed") cfg.seed = Math.max(0, Math.floor(isFinite(num) ? num : 12345));
+      if (f === "skystarCount") cfg.count = Math.max(100, Math.min(20000, Math.floor(isFinite(num) ? num : 4000)));
+      if (f === "skystarRadius") cfg.radius = Math.max(100, Math.min(15000, isFinite(num) ? num : 1500));
+      if (f === "skystarSizeMin") cfg.sizeMin = Math.max(0.5, Math.min(20, isFinite(num) ? num : 1));
+      if (f === "skystarSizeMax") cfg.sizeMax = Math.max(0.5, Math.min(30, isFinite(num) ? num : 8));
+      if (f === "skystarOpacity") cfg.opacity = Math.max(0.05, Math.min(1, isFinite(num) ? num : 0.9));
+      if (f === "skystarHue") cfg.hueBase = Math.min(1, Math.max(0, isFinite(num) ? num : 0.1));
+      if (f === "skystarHueRange") cfg.hueRange = Math.min(1, Math.max(0, isFinite(num) ? num : 0.2));
     } else if (obj.type === "enemy") {
       if (f === "enemySeed") cfg.seed = Math.max(0, Math.floor(isFinite(num) ? num : 1));
       if (f === "enemySpeed") cfg.speed = Math.max(1, Math.min(200, isFinite(num) ? num : 30));
@@ -1568,11 +1608,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust") {
+        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
@@ -1591,8 +1631,17 @@ async function selectObject(id) {
       }
       currentHandle = handle;
       scene.add(handle.obj);
+      if (starfield) starfield.visible = obj.type !== "skystar";
       applySettingsToScene(id);
-      frameObject(handle.obj);
+      if (obj.type === "skystar") {
+        if (gridHelper) gridHelper.visible = false;
+        if (axesHelper) axesHelper.visible = false;
+        resetCamera();
+      } else {
+        if (gridHelper) gridHelper.visible = gridOn;
+        if (axesHelper) axesHelper.visible = axesOn;
+        frameObject(handle.obj);
+      }
       if (token !== selectToken) return;
       setObjectStatus(obj, "loaded");
       const info = (obj.type === "model") ? (m || handle.info) : computeObjectInfo(handle.obj);
@@ -1653,6 +1702,9 @@ function deselect() {
     scene.remove(currentHandle.obj);
     currentHandle = null;
   }
+  if (starfield) starfield.visible = true;
+  if (gridHelper) gridHelper.visible = gridOn;
+  if (axesHelper) axesHelper.visible = axesOn;
   renderList();
   renderContextPanel();
   renderInfoPlaque(null, null);
