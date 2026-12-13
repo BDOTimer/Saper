@@ -78,6 +78,62 @@ const StarA = (() => {
     };
   }
 
+  // --- Переопределения параметров (просмотрщик / тюнинг отображения) ---
+  function applyOverrides(params, overrides) {
+    if (!overrides || typeof overrides !== "object") return params;
+
+    function num(key, min, max) {
+      const v = overrides[key];
+      if (typeof v !== "number" || !isFinite(v)) return undefined;
+      return Math.min(max, Math.max(min, v));
+    }
+
+    let coreChanged = false;
+    let radiusChanged = false;
+
+    const radius = num("radius", 1, 5000);
+    if (radius !== undefined) { params.radius = radius; radiusChanged = true; }
+
+    const coreHue = num("coreHue", 0, 1);
+    if (coreHue !== undefined) { params.coreHue = coreHue; coreChanged = true; }
+    const coreSat = num("coreSat", 0, 1);
+    if (coreSat !== undefined) { params.coreSat = coreSat; coreChanged = true; }
+    const coreLum = num("coreLum", 0, 1);
+    if (coreLum !== undefined) { params.coreLum = coreLum; coreChanged = true; }
+
+    const coronaHue = num("coronaHue", 0, 1);
+    if (coronaHue !== undefined) params.coronaHue = coronaHue;
+    const coronaSat = num("coronaSat", 0, 1);
+    if (coronaSat !== undefined) params.coronaSat = coronaSat;
+    const coronaLum = num("coronaLum", 0, 1);
+    if (coronaLum !== undefined) params.coronaLum = coronaLum;
+
+    const coronaScale = num("coronaScale", 1.01, 20);
+    if (coronaScale !== undefined) params.coronaScale = coronaScale;
+    const coronaIntensity = num("coronaIntensity", 0, 10);
+    if (coronaIntensity !== undefined) params.coronaIntensity = coronaIntensity;
+
+    const pulseSpeed = num("pulseSpeed", 0.001, 50);
+    if (pulseSpeed !== undefined) params.pulseSpeed = pulseSpeed;
+    const pulseAmp = num("pulseAmp", 0, 1);
+    if (pulseAmp !== undefined) params.pulseAmp = pulseAmp;
+
+    const lightIntensity = num("lightIntensity", 0, 100);
+    if (lightIntensity !== undefined) params.lightIntensity = lightIntensity;
+
+    if (radiusChanged && overrides.lightDistance === undefined) {
+      params.lightDistance = params.radius * 200;
+    }
+    const lightDistance = num("lightDistance", 1, 1e9);
+    if (lightDistance !== undefined) params.lightDistance = lightDistance;
+
+    if (coreChanged) {
+      params.lightColor = new THREE.Color().setHSL(params.coreHue, params.coreSat, params.coreLum);
+    }
+
+    return params;
+  }
+
   // --- Шейдер поверхности звезды ---
   const starVert = /* glsl */ `
     varying vec3 vPos;
@@ -305,12 +361,12 @@ const StarA = (() => {
 
   // --- Публичное API ---
   return {
-    getParams(star) {
-      return computeParams(star);
+    getParams(star, opts = {}) {
+      return applyOverrides(computeParams(star), opts.overrides);
     },
 
     generate(star, opts = {}) {
-      const params = computeParams(star);
+      const params = applyOverrides(computeParams(star), opts.overrides);
       const mesh   = makeMesh(params);
       const corona = makeHalo(params); // Используем новый шейдер гало
 

@@ -285,11 +285,11 @@ function loadScriptOnce(path) {
 
 function makeStarADemo(cfg) {
   if (typeof window.StarA === "undefined" || !window.StarA.generate) throw new Error("StarA not available");
-  const config = Object.assign({ id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55 }, cfg || {});
+  const config = Object.assign({ id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} }, cfg || {});
   const group = new THREE.Group();
   group.name = "StarA_demo";
   const star = { id: config.id|0, name: config.name || "Alpha", tech: config.tech, danger: config.danger, hue: config.hue };
-  const h = window.StarA.generate(star, { position: new THREE.Vector3(0, 0, 0) });
+  const h = window.StarA.generate(star, { position: new THREE.Vector3(0, 0, 0), overrides: config.overrides || {} });
   h.root = new THREE.Group();
   h.mesh.position.set(0, 0, 0);
   h.corona.position.set(0, 0, 0);
@@ -307,7 +307,7 @@ function makeStarADemo(cfg) {
 
 function makeStarGDemo(cfg) {
   if (typeof window.StarG === "undefined") throw new Error("StarG not available");
-  const config = Object.assign({ id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 }, cfg || {});
+  const config = Object.assign({ id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58, overrides: {} }, cfg || {});
   const group = new THREE.Group();
   group.name = "StarG_demo";
   const inst = new window.StarG(scene, camera, { position: { x: 0, y: 0, z: 0 } });
@@ -315,6 +315,33 @@ function makeStarGDemo(cfg) {
   group.add(inst.group);
   const starDef = { id: config.id|0, name: config.name || "Sol", x: 0, y: 0, r: 0, color: 0, tech: config.tech, danger: config.danger, hue: config.hue };
   inst.rebuild(starDef);
+
+  const ov = config.overrides || {};
+  const ovNum = function (key, min, max) {
+    const v = ov[key];
+    if (typeof v === "number" && isFinite(v)) return Math.min(max, Math.max(min, v));
+    return undefined;
+  };
+  const size = ovNum("size", 5, 5000);
+  if (size !== undefined) {
+    inst.setSize(size);
+    if (ov.lightDistance === undefined) inst.settings.lightDistance = inst.light.distance;
+  }
+  if (ov.coreColor) inst.setColor(ov.coreColor);
+  if (ov.haloColor) inst.setHaloColor(ov.haloColor);
+  const haloOpacity = ovNum("haloOpacity", 0, 1);
+  if (haloOpacity !== undefined) inst.halo.material.opacity = haloOpacity;
+  const haloScale = ovNum("haloScale", 1, 200);
+  if (haloScale !== undefined) inst.setHaloScale(haloScale);
+  const pulseSpeed = ovNum("pulseSpeed", 0, 10);
+  if (pulseSpeed !== undefined) inst.setPulseSpeed(pulseSpeed);
+  const rotationSpeed = ovNum("rotationSpeed", 0, 5);
+  if (rotationSpeed !== undefined) inst.setRotationSpeed(rotationSpeed);
+  const lightIntensity = ovNum("lightIntensity", 0, 100);
+  if (lightIntensity !== undefined) inst.setLightIntensity(lightIntensity);
+  const lightDistance = ovNum("lightDistance", 1, 1e9);
+  if (lightDistance !== undefined) inst.setLightDistance(lightDistance);
+
   if (inst.halo) inst.halo.userData.isHalo = true;
   return {
     root: group, instances: [inst], kind: "starG", config: config,
@@ -1263,10 +1290,12 @@ function getStarConfig(id, obj) {
       st.starCfg = { count: 3000, radius: 150, size: 5, opacity: 0.8, seed: 1, drift: 30 };
     } else if (obj && obj.name === "skystar.js") {
       st.starCfg = { seed: 12345, count: 4000, radius: 1500, sizeMin: 1, sizeMax: 8, opacity: 0.9, hueBase: 0.1, hueRange: 0.2 };
+    } else if (obj && obj.name === "star-A.js") {
+      st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     } else if (obj && obj.name === "star-G.js") {
-      st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58 };
+      st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58, overrides: {} };
     } else {
-      st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55 };
+      st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     }
   }
   return st.starCfg;
@@ -1366,6 +1395,73 @@ function renderContextPanel() {
       addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
       addField(div, "Поворот Y (°)", "rotYdeg", cfg.rotY, "5", -360);
       addHint(div, "Изменение пересоздаёт станцию (как в игре).");
+    } else if (obj.name === "star-A.js") {
+      const ov = cfg.overrides || {};
+      const hh = h && h.handles && h.handles[0];
+      let p = hh && hh.params ? hh.params : null;
+      if (!p && window.StarA && window.StarA.getParams) {
+        try {
+          p = window.StarA.getParams(
+            { id: cfg.id|0, name: cfg.name || "Alpha", tech: cfg.tech, danger: cfg.danger, hue: cfg.hue },
+            { overrides: ov }
+          );
+        } catch (e) { p = null; }
+      }
+      const val = function (key, fallback) {
+        const v = ov[key] !== undefined ? ov[key] : (p && p[key] !== undefined ? p[key] : fallback);
+        return (typeof v === "number" && isFinite(v)) ? Math.round(v * 1000) / 1000 : v;
+      };
+      addField(div, "ID (seed)", "starId", cfg.id, "1", 0);
+      addField(div, "Имя (seed)", "starName", cfg.name, "any", undefined, "text");
+      addField(div, "Hue (0..1)", "starHue", cfg.hue, "0.01", 0);
+      addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
+      addField(div, "Danger (0..1)", "starDanger", cfg.danger, "0.05", 0);
+      addHint(div, "Геометрия");
+      addField(div, "Радиус", "saRadius", val("radius", 120), "1", 1);
+      addField(div, "Масштаб короны", "saCoronaScale", val("coronaScale", 2.5), "0.05", 1.01);
+      addHint(div, "Цвет ядра (HSL)");
+      addField(div, "Ядро: оттенок", "saCoreHue", val("coreHue", cfg.hue), "0.01", 0);
+      addField(div, "Ядро: насыщенность", "saCoreSat", val("coreSat", 0.8), "0.01", 0);
+      addField(div, "Ядро: яркость", "saCoreLum", val("coreLum", 0.47), "0.01", 0);
+      addHint(div, "Цвет короны (HSL)");
+      addField(div, "Корона: оттенок", "saCoronaHue", val("coronaHue", 0.05), "0.01", 0);
+      addField(div, "Корона: насыщенность", "saCoronaSat", val("coronaSat", 0.72), "0.01", 0);
+      addField(div, "Корона: яркость", "saCoronaLum", val("coronaLum", 0.57), "0.01", 0);
+      addHint(div, "Свечение и свет");
+      addField(div, "Интенсивность короны", "saCoronaIntensity", val("coronaIntensity", 1.5), "0.05", 0);
+      addField(div, "Скорость пульса", "saPulseSpeed", val("pulseSpeed", 1.5), "0.01", 0.01);
+      addField(div, "Амплитуда пульса", "saPulseAmp", val("pulseAmp", 0.04), "0.005", 0);
+      addField(div, "Свет: интенсивность", "saLightIntensity", val("lightIntensity", 2), "0.05", 0);
+      addField(div, "Свет: дистанция", "saLightDistance", val("lightDistance", 24000), "100", 1);
+      addHint(div, "Ручные значения сохраняются и накладываются на авто-параметры.");
+    } else if (obj.name === "star-G.js") {
+      const ov = cfg.overrides || {};
+      const inst = h && h.instances && h.instances[0];
+      const s = inst && inst.settings ? inst.settings : null;
+      const val = function (key, fallback) {
+        const v = ov[key] !== undefined ? ov[key] : (s && s[key] !== undefined ? s[key] : fallback);
+        return (typeof v === "number" && isFinite(v)) ? Math.round(v * 1000) / 1000 : v;
+      };
+      const coreHex = ov.coreColor || (inst && inst.core ? "#" + inst.core.material.color.getHexString() : "#c04050");
+      const haloHex = ov.haloColor || (inst && inst.halo ? "#" + inst.halo.material.color.getHexString() : "#c0a050");
+      const haloOpacity = ov.haloOpacity !== undefined ? ov.haloOpacity : (inst && inst.halo ? inst.halo.material.opacity : 0.9);
+      addField(div, "ID (seed)", "starId", cfg.id, "1", 0);
+      addField(div, "Имя (seed)", "starName", cfg.name, "any", undefined, "text");
+      addField(div, "Hue (0..1)", "starHue", cfg.hue, "0.01", 0);
+      addField(div, "Tech (1..15)", "starTech", cfg.tech, "1", 1);
+      addField(div, "Danger (0..1)", "starDanger", cfg.danger, "0.05", 0);
+      addHint(div, "Геометрия и цвета");
+      addField(div, "Радиус", "sgSize", val("size", 50), "1", 5);
+      addField(div, "Размер гало (× радиус)", "sgHaloScale", val("haloScale", 20), "0.5", 1);
+      addColorField(div, "Цвет ядра", coreHex, "sgCoreColor");
+      addColorField(div, "Цвет гало", haloHex, "sgHaloColor");
+      addField(div, "Прозрачность гало", "sgHaloOpacity", haloOpacity, "0.05", 0);
+      addHint(div, "Анимация и свет");
+      addField(div, "Скорость пульса", "sgPulseSpeed", val("pulseSpeed", 0.3), "0.01", 0);
+      addField(div, "Скорость вращения", "sgRotationSpeed", val("rotationSpeed", 0.05), "0.01", 0);
+      addField(div, "Свет: интенсивность", "sgLightIntensity", val("lightIntensity", 3), "0.1", 0);
+      addField(div, "Свет: дистанция", "sgLightDistance", val("lightDistance", 5000), "100", 0);
+      addHint(div, "Ручные значения сохраняются и накладываются на авто-параметры.");
     } else {
       addField(div, "ID (seed)", "starId", cfg.id, "1", 0);
       addField(div, "Имя (seed)", "starName", cfg.name, "any", undefined, "text");
@@ -1484,7 +1580,7 @@ function applyFieldValue(input) {
   else if (f === "rotZ") st.rot.z = (num || 0) * Math.PI / 180;
   else if (f === "color") st.color = input.value;
   else if (f === "lightIntensity") { if (dirLight) dirLight.intensity = num || 0; }
-  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed","enemySeed","enemySpeed","enemyDesc","dustCount","dustRadius","dustSize","dustOpacity","dustDrift","dustSeed","skystarSeed","skystarCount","skystarRadius","skystarSizeMin","skystarSizeMax","skystarOpacity","skystarHue","skystarHueRange"].includes(f)) {
+  else if (["starId","starName","starHue","starTech","starDanger","economy","population","planetIndex","textureSize","seed","rotYdeg","meteorSeed","meteorShape","meteorSize","meteorTexture","meteorRotSpeed","enemySeed","enemySpeed","enemyDesc","dustCount","dustRadius","dustSize","dustOpacity","dustDrift","dustSeed","skystarSeed","skystarCount","skystarRadius","skystarSizeMin","skystarSizeMax","skystarOpacity","skystarHue","skystarHueRange","saRadius","saCoronaScale","saCoreHue","saCoreSat","saCoreLum","saCoronaHue","saCoronaSat","saCoronaLum","saCoronaIntensity","saPulseSpeed","saPulseAmp","saLightIntensity","saLightDistance","sgSize","sgHaloScale","sgHaloOpacity","sgCoreColor","sgHaloColor","sgPulseSpeed","sgRotationSpeed","sgLightIntensity","sgLightDistance"].includes(f)) {
     const obj = objectById.get(id);
     const cfg = getStarConfig(id, obj);
     if (obj.type === "dust") {
@@ -1528,6 +1624,43 @@ function applyFieldValue(input) {
       if (f === "starName") cfg.starName = input.value || "Alpha";
       if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
       if (f === "rotYdeg") cfg.rotY = isFinite(num) ? num : 0;
+    } else if (obj.type === "star") {
+      if (f === "starId") cfg.id = Math.max(0, Math.floor(num || 0));
+      if (f === "starName") cfg.name = input.value || "Star";
+      if (f === "starHue") cfg.hue = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+      if (f === "starTech") cfg.tech = Math.min(15, Math.max(1, Math.round(isFinite(num) ? num : 1)));
+      if (f === "starDanger") cfg.danger = Math.min(1, Math.max(0, isFinite(num) ? num : 0));
+
+      if (!cfg.overrides) cfg.overrides = {};
+      const ov = cfg.overrides;
+      const clamp = function (min, max, def) {
+        return Math.min(max, Math.max(min, isFinite(num) ? num : def));
+      };
+      if (obj.name === "star-A.js") {
+        if (f === "saRadius") ov.radius = clamp(1, 5000, 120);
+        if (f === "saCoronaScale") ov.coronaScale = clamp(1.01, 20, 2.5);
+        if (f === "saCoreHue") ov.coreHue = clamp(0, 1, isFinite(cfg.hue) ? cfg.hue : 0.5);
+        if (f === "saCoreSat") ov.coreSat = clamp(0, 1, 0.8);
+        if (f === "saCoreLum") ov.coreLum = clamp(0, 1, 0.47);
+        if (f === "saCoronaHue") ov.coronaHue = clamp(0, 1, ((isFinite(cfg.hue) ? cfg.hue : 0.5) + 0.5) % 1);
+        if (f === "saCoronaSat") ov.coronaSat = clamp(0, 1, 0.72);
+        if (f === "saCoronaLum") ov.coronaLum = clamp(0, 1, 0.57);
+        if (f === "saCoronaIntensity") ov.coronaIntensity = clamp(0, 10, 1.5);
+        if (f === "saPulseSpeed") ov.pulseSpeed = clamp(0.01, 50, 1.0);
+        if (f === "saPulseAmp") ov.pulseAmp = clamp(0, 1, 0.05);
+        if (f === "saLightIntensity") ov.lightIntensity = clamp(0, 100, 2.0);
+        if (f === "saLightDistance") ov.lightDistance = clamp(1, 1e9, 24000);
+      } else if (obj.name === "star-G.js") {
+        if (f === "sgSize") ov.size = clamp(5, 5000, 50);
+        if (f === "sgHaloScale") ov.haloScale = clamp(1, 200, 20);
+        if (f === "sgHaloOpacity") ov.haloOpacity = clamp(0, 1, 0.9);
+        if (f === "sgCoreColor") ov.coreColor = input.value || "#c04050";
+        if (f === "sgHaloColor") ov.haloColor = input.value || "#c0a050";
+        if (f === "sgPulseSpeed") ov.pulseSpeed = clamp(0, 10, 0.3);
+        if (f === "sgRotationSpeed") ov.rotationSpeed = clamp(0, 5, 0.05);
+        if (f === "sgLightIntensity") ov.lightIntensity = clamp(0, 100, 3.0);
+        if (f === "sgLightDistance") ov.lightDistance = clamp(1, 1e9, 5000);
+      }
     } else {
       if (f === "starId") cfg.id = Math.max(0, Math.floor(num || 0));
       if (f === "starName") cfg.name = input.value || "Star";
