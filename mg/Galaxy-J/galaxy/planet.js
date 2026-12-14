@@ -2,6 +2,9 @@
 // Зависимости: THREE должен быть доступен глобально (window.THREE).
 
 const PLANET = (() => {
+  // Единый масштаб космоса (galaxy/cosmos.js). В viewer его может не быть.
+  const SCALE = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+
   // ---------------------------------------------------------------
   //  RNG
   // ---------------------------------------------------------------
@@ -339,14 +342,19 @@ function computeParams1(star, planetIndex, opts = {})
     // ---------------------------------------------------------------
     //  Размер планеты
     // ---------------------------------------------------------------
+    const epic      = !!opts.epic;
     const pop       = Math.max(0, star.population || 0);
     const popFactor = Math.min(1, Math.log10(pop + 1) / 10);
-    const radius    = 50 + popFactor * 170 + rng() * 200;
+    const heroMin   = SCALE ? SCALE.HERO_RADIUS_MIN : 4600;
+    const heroMax   = SCALE ? SCALE.HERO_RADIUS_MAX : 5800;
+    const radius    = epic
+      ? heroMin + rng() * (heroMax - heroMin)
+      : 50 + popFactor * 170 + rng() * 200;
 
     // ---------------------------------------------------------------
     //  Атмосфера
     // ---------------------------------------------------------------
-    const hasAtmosphere = klass !== "rocky-dark" && rng() > 0.25;
+    const hasAtmosphere = epic ? true : klass !== "rocky-dark" && rng() > 0.25;
 
     // Оттенок атмосферы зависит от класса + случайный сдвиг,
     // но НЕ совпадает с цветом воды (иначе сливается)
@@ -362,13 +370,15 @@ function computeParams1(star, planetIndex, opts = {})
       0.5 + rng() * 0.4,
       0.55 + rng() * 0.2,
     );
-    const atmosphereScale     = 1.04 + rng() * 0.04;
-    const atmosphereIntensity = hasAtmosphere ? 0.4 + tech * 0.03 : 0;
+    const atmosphereScale     = (epic ? 1.025 + rng() * 0.015 : 1.04 + rng() * 0.04);
+    const atmosphereIntensity = hasAtmosphere
+      ? (epic ? 0.85 + tech * 0.02 : 0.4 + tech * 0.03)
+      : 0;
 
     // ---------------------------------------------------------------
     //  Кольца
     // ---------------------------------------------------------------
-    const hasRings  = rng() > 0.78 && radius > 200;
+    const hasRings  = !epic && rng() > 0.78 && radius > 200;
     const ringInner = radius * 1.6 + rng() * 20;
     const ringOuter = ringInner + 40 + rng() * 80;
 
@@ -385,9 +395,12 @@ function computeParams1(star, planetIndex, opts = {})
     // ---------------------------------------------------------------
     //  Прочие параметры
     // ---------------------------------------------------------------
-    const spinSpeed         = 0.02 + rng() * 0.06;
-    const dangerRangeFactor = 2 + rng() * 2;
+    const spinSpeed         = epic ? 0.045 + rng() * 0.025 : 0.02 + rng() * 0.06;
+    const dangerRangeFactor = epic ? 1.2 : 2 + rng() * 2;
     const noiseSeed         = (seed >>> 0) % 10000;
+    // Огни городов — только у героической планеты, и то сдержанно:
+    // ночная сторона должна читаться как тёмная, а не как звёздное поле.
+    const cityLights        = epic ? 0.6 : 0.0;
 
     // Уникальный сид для текстуры
     const texSeed = (
@@ -407,6 +420,7 @@ function computeParams1(star, planetIndex, opts = {})
       hasAtmosphere, atmosphereColor, atmosphereScale, atmosphereIntensity,
       hasRings, ringInner, ringOuter, ringColor, ringTilt,
       spinSpeed, noiseSeed, texSeed, textureSize, dangerRangeFactor,
+      epic, cityLights,
     };
   }
 
@@ -527,6 +541,13 @@ function computeParams1(star, planetIndex, opts = {})
     uniform float uAtmosphereIntensity;
     uniform vec3  uLightDir;
     uniform vec3  uLightColor;
+    uniform float uCityLights;
+
+    float hash21(vec2 p) {
+      p = fract(p * vec2(123.34, 456.21));
+      p += dot(p, p + 45.32);
+      return fract(p.x * p.y);
+    }
 
     void main() {
       // Карта высот: красный канал
@@ -555,41 +576,47 @@ function computeParams1(star, planetIndex, opts = {})
         color = mix(uColorHigh, vec3(0.9, 0.95, 1.0), t * 0.5);
       }
 
-      // Полярные шапки
-      float iceCap = smoothstep(0.7, 0.95, lat + elev * 0.3);
-      color = mix(color, vec3(0.95, 0.98, 1.0), iceCap);
+      // Полярные шапки: компактнее и не белоснежные, чтобы не «выжигать»
+      // половину диска и не прятать рельеф.
+      float iceCap = smoothstep(0.82, 0.97, lat + elev * 0.22);
+      color = mix(color, vec3(0.72, 0.80, 0.86), iceCap);
 
-      // Освещение (PBR-lite)
       vec3 N = normalize(vWorldNormal);
       vec3 L = normalize(uLightDir);
       vec3 V = normalize(cameraPosition - vWorldPos);
 
+      // Свет приходит строго от звезды: N·L. Ночь почти без засветки.
       float NdotL = dot(N, L);
-      float diff = smoothstep(-0.1, 0.3, NdotL);
+      float lit = smoothstep(-0.08, 0.16, NdotL);
+      float diffuse = max(NdotL, 0.0);
 
       float spec = 0.0;
       if (elev < waterLevel) {
         vec3 H = normalize(L + V);
-        spec = pow(max(dot(N, H), 0.0), 64.0) * 0.8;
+        spec = pow(max(dot(N, H), 0.0), 84.0) * 0.18;
       }
+
+      float city = 0.0;
+      if (elev > waterLevel + 0.015) {
+        vec2 cityCell = floor(vUv * vec2(900.0, 450.0));
+        city = smoothstep(0.9975, 1.0, hash21(cityCell));
+      }
+
+      float nightMask = 1.0 - smoothstep(-0.18, 0.04, NdotL);
+
+      // Дневная сторона: мягкий ламбертовский свет, максимум ~0.75 от альбедо —
+      // текстура читается, а планета не уходит в белый и не блумит как звезда.
+      vec3 dayColor = color * (0.035 + diffuse * 0.72) * uLightColor + spec * uLightColor;
+
+      // Ночная сторона: почти чёрная. Только редкие огни городов на суше.
+      vec3 nightColor = color * 0.006 + uColorWater * 0.005;
+      nightColor += vec3(1.0, 0.72, 0.36) * city * nightMask * uCityLights * 1.2;
 
       float rim = 1.0 - max(dot(N, V), 0.0);
       rim = pow(rim, 3.0) * uAtmosphereIntensity;
+      vec3 rimColor = uAtmosphereColor * rim * (0.04 + 0.96 * smoothstep(-0.1, 0.4, NdotL));
 
-      //vec3 nightColor = vec3(0.01, 0.02, 0.05);
-      //vec3 dayColor = color * (0.08 + diff * uLightColor) + spec * uLightColor;
-
-      ///-----------------|
-      /// ...             |
-      ///-----------------:
-      vec3 dayColor = color * 0.05;
-      vec3 nightColor = dayColor;
-      
-      float dayNightMix = smoothstep(-0.2, 0.1, NdotL);
-      vec3 finalColor = mix(nightColor, dayColor, dayNightMix);
-
-      vec3 rimColor = uAtmosphereColor * rim * (0.5 + 0.5 * smoothstep(-0.2, 0.5, NdotL));
-      finalColor += rimColor;
+      vec3 finalColor = mix(nightColor, dayColor, lit) + rimColor;
 
       gl_FragColor = vec4(finalColor, 1.0);
     }
@@ -625,13 +652,14 @@ function computeParams1(star, planetIndex, opts = {})
       float rim = 1.0 - max(dot(N, V), 0.0);
       rim = pow(rim, 2.5);
 
+      // Атмосфера светится только дневным лимбом. Ночью — практически чёрная.
       float sunAlignment = max(dot(N, L), 0.0);
-      float sunScatter = pow(sunAlignment, 2.0) * 0.5 + 0.5;
+      float sunScatter = 0.03 + pow(sunAlignment, 1.5);
 
       float alpha = rim * uIntensity * sunScatter;
-      vec3 color = uAtmosphereColor * alpha * 1.5;
+      vec3 color = uAtmosphereColor * alpha * 1.15;
 
-      gl_FragColor = vec4(color, alpha * 0.8);
+      gl_FragColor = vec4(color, alpha * 0.75);
     }
   `;
 
@@ -676,7 +704,8 @@ function computeParams1(star, planetIndex, opts = {})
 
       vec3 N = normalize(vWorldNormal);
       vec3 L = normalize(uLightDir);
-      float diff = max(dot(N, L), 0.0) * 0.8 + 0.2;
+      // Кольца, как и планета, освещены только звездой (ночная сторона темнеет).
+      float diff = max(dot(N, L), 0.0) * 0.75 + 0.04;
 
       vec3 color = uRingColor * diff;
       gl_FragColor = vec4(color, alpha * 0.7);
@@ -700,6 +729,7 @@ function computeParams1(star, planetIndex, opts = {})
         uAtmosphereIntensity:{ value: params.atmosphereIntensity },
         uLightDir:           { value: lightDir },
         uLightColor:         { value: lightColor },
+        uCityLights:         { value: params.cityLights ?? 0.3 },
       },
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -877,7 +907,35 @@ class PlanetsManager
     #scene   = null;  // ссылка на сцену THREE
     #starPos = null;  // позиция текущей звезды (THREE.Vector3)
 
+    // Космический масштаб:
+    //   #arrivalDir — направление ОТ звезды К точке выхода из гиперпрыжка;
+    //   #revealScale — текущий визуальный масштаб планет (0..1), растёт при подлёте.
+    #arrivalDir  = null;
+    #revealScale = 0;
+    // «Система проявлена»: после первого полного раскрытия планеты больше не
+    // сжимаются и не исчезают, даже если улететь от звезды или облететь планету
+    // с ночной стороны. Сбрасывается только при новом кадре прибытия.
+    #revealed    = false;
+
     get planets(){ return this.#planets; }
+    get revealScale(){ return this.#revealScale; }
+
+    /// Направление от звезды к точке выхода. Нужно EPIC.frameArrival().
+    getArrivalDirection()
+    {   return this.#arrivalDir ? this.#arrivalDir.clone() : null;
+    }
+
+    getStarPos()
+    {   return this.#starPos;
+    }
+
+    /// Сбросить «проявленность» системы (новый выход из прыжка / рестарт).
+    restartReveal()
+    {
+        this.#revealed = false;
+        this.#revealScale = 0;
+        for (const p of this.#planets) p.mesh.visible = false;
+    }
 
     constructor(scene)
     {
@@ -893,45 +951,137 @@ class PlanetsManager
 
         this.#starPos = starPos;
 
-        // Планеты: число зависит от tech
-        const n   = Math.min(5, 1 + Math.floor((star.tech || 1) / 4));
-        const rng = UniverseJS.utils.mulberry32(star.seed);
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
+        const deg = THREE.MathUtils.degToRad;
 
-        for (let i = 0; i < n; i++)
+        // ------------------------------------------------------------------
+        //  Точка выхода из гиперпрыжка (детерминированная для этой звезды).
+        //  От неё строим систему: героическая планета должна лежать ЗА звездой,
+        //  чтобы при подлёте она вырастала на фоне, не перекрывая курс к звезде.
+        // ------------------------------------------------------------------
+        const arrivalRng = UniverseJS.utils.mulberry32(
+            ((star.seed | 0) ^ 0x9e3779b9) >>> 0
+        );
+        const arrivalY  = (arrivalRng() - 0.5) * 0.7;
+        const arrivalAz = arrivalRng() * Math.PI * 2;
+        const arrivalR  = Math.sqrt(Math.max(0, 1 - arrivalY * arrivalY));
+        const n = new THREE.Vector3(
+            Math.cos(arrivalAz) * arrivalR,
+            arrivalY,
+            Math.sin(arrivalAz) * arrivalR
+        ).normalize();
+        this.#arrivalDir = n.clone();
+
+        // Базис вокруг оси «звезда → камера»: u, v задают плоскости орбит.
+        const rng = UniverseJS.utils.mulberry32(star.seed);
+        const u = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 1, 0));
+        if (u.lengthSq() < 1e-6) {
+            u.crossVectors(n, new THREE.Vector3(0, 0, 1));
+        }
+        u.normalize();
+        u.applyAxisAngle(n, rng() * Math.PI * 2);
+        const v = new THREE.Vector3().crossVectors(n, u).normalize();
+
+        const dirFromAngles = (theta, phi) => {
+            const s = Math.sin(theta);
+            return new THREE.Vector3()
+                .copy(n)
+                .multiplyScalar(Math.cos(theta))
+                .addScaledVector(u, s * Math.cos(phi))
+                .addScaledVector(v, s * Math.sin(phi))
+                .normalize();
+        };
+
+        // Планеты: число зависит от tech
+        const count = Math.min(5, 1 + Math.floor((star.tech || 1) / 4));
+
+        // Свет для планет берём от цвета этой звезды (чуть разбавленный,
+        // чтобы альбедо не тонуло): день освещён светилом, ночь — тёмная.
+        let starLightColor = null;
+        try {
+            if (typeof StarA !== "undefined" && StarA && typeof StarA.getParams === "function") {
+                const sp = StarA.getParams(star);
+                if (sp && sp.lightColor) {
+                    const hsl = { h: 0, s: 0, l: 0 };
+                    sp.lightColor.getHSL(hsl);
+                    starLightColor = new THREE.Color().setHSL(
+                        hsl.h,
+                        Math.min(0.35, hsl.s * 0.35),
+                        0.94
+                    );
+                }
+            }
+        } catch (_) {
+            starLightColor = null;
+        }
+
+        const heroTheta = deg(
+            num("HERO_FAR_ANGLE_MIN_DEG", 140) +
+            rng() * (num("HERO_FAR_ANGLE_MAX_DEG", 158) - num("HERO_FAR_ANGLE_MIN_DEG", 140))
+        );
+        const heroPhi = rng() * Math.PI * 2;
+        const heroDir = dirFromAngles(heroTheta, heroPhi);
+
+        let heroOrbit = 0;
+
+        for (let i = 0; i < count; i++)
         {
-            const dist = 800 + i * 900 + rng() * 400;
-            const ang  = rng() * Math.PI * 2;
-            // Чтобы не лежали строго в одной плоскости
-            const height = (rng() - 0.5) * 300;
-            const pos = new THREE.Vector3(
-                Math.cos(ang) * dist,
-                height,
-                Math.sin(ang) * dist
-            );
+            const isHero = i === 0;
+
+            let theta, phi, planetDir, orbit;
+
+            if (isHero) {
+                theta     = heroTheta;
+                phi       = heroPhi;
+                planetDir = heroDir;
+                orbit     = 20000; // предварительно; уточним после генерации радиуса
+            } else {
+                theta = deg(
+                    num("OTHER_ANGLE_MIN_DEG", 52) +
+                    rng() * (num("OTHER_ANGLE_MAX_DEG", 168) - num("OTHER_ANGLE_MIN_DEG", 52))
+                );
+                phi       = rng() * Math.PI * 2;
+                planetDir = dirFromAngles(theta, phi);
+                orbit     = heroOrbit +
+                    num("OTHER_ORBIT_OFFSET", 2600) +
+                    (i - 1) * num("OTHER_ORBIT_STEP", 1950) +
+                    rng() * num("OTHER_ORBIT_JITTER", 900);
+            }
+
+            const pos = planetDir.clone().multiplyScalar(orbit);
 
             const p = PLANET.generate(star, i, {
-                position    :     pos, // ★ (по желанию) для направления света
-                starPosition: starPos, // ★ если хочешь, чтобы свет шёл от звезды
-                textureSize :     512, // ★ опционально; можно 256 для экономии
+                position    :     pos, // направление от звезды для света
+                starPosition: starPos,
+                textureSize : isHero ? 1024 : 512,
+                epic        : isHero,
+                starLightColor,
                 seed        : star.seed
             });
+
+            // Героическая планета: орбита привязана к её огромному радиусу.
+            // Станция на орбите 2.6–3.0 R остаётся далеко от светила.
+            if (isHero) {
+                orbit = p.params.radius * num("HERO_ORBIT_MULT", 3.6) +
+                        num("HERO_ORBIT_ADD", 2500);
+                heroOrbit = orbit;
+                pos.copy(planetDir).multiplyScalar(orbit);
+            }
 
             // =========================================================
             // Рандомная ориентация планеты (кватернион)
             // =========================================================
             const q = new THREE.Quaternion();
-            // Случайный поворот: генерируем вектор направления и делаем lookAt
-            const dir = new THREE.Vector3(
+            const rotDir = new THREE.Vector3(
               rng() * 2 - 1,
               rng() * 2 - 1,
               rng() * 2 - 1
             ).normalize();
 
-            // Чтобы ось вращения была случайной, но без вырождения
             const up   = new THREE.Vector3(0, 1, 0);
-            const axis = new THREE.Vector3().crossVectors(dir, up).normalize();
+            const axis = new THREE.Vector3().crossVectors(rotDir, up).normalize();
             if (axis.length() < 0.1) {
-              // Если почти коллинеарны, возьмём другую ось
               p.mesh.rotation.set(rng() * Math.PI, rng() * Math.PI, rng() * Math.PI);
             } else {
               const angle = rng() * Math.PI * 2;
@@ -954,10 +1104,71 @@ class PlanetsManager
     }
 
     ///----------------------------------------------------
-    /// Обновление всех планет (вызывать каждый кадр).
+    /// Видимость планет по расстоянию до звезды.
+    ///   В точке выхода (36 000) планет нет — только спичечная головка звезды.
+    ///   При подлёте (33 000 → 21 000) они плавно «проявляются»: реальный размер
+    ///   растёт от 2% до 100%, поэтому на горизонте не возникает внезапного
+    ///   гигантского диска. Готовая планета в ~110–280 раз больше станции
+    ///   (станция — точка на её фоне). Столкновения используют полный радиус.
+    ///   hidden === true — прыжок: система полностью скрыта.
     ///----------------------------------------------------
-    update(dt)
+    applyVisibility(viewerPos, hidden = false)
     {
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
+
+        const hideAll = () => {
+            this.#revealScale = 0;
+            for (const p of this.#planets) p.mesh.visible = false;
+        };
+
+        if (hidden || !viewerPos || !this.#starPos) {
+            hideAll();
+            return;
+        }
+
+        // Система уже была раскрыта при подлёте — держим полный размер.
+        if (this.#revealed) {
+            this.#revealScale = 1;
+            for (const p of this.#planets) {
+                p.mesh.visible = true;
+                p.mesh.scale.setScalar(1);
+            }
+            return;
+        }
+
+        const distToStar = viewerPos.distanceTo(this.#starPos);
+        const far  = num("PLANET_REVEAL_FAR", 33000);
+        const near = num("PLANET_REVEAL_NEAR", 21000);
+        const k    = THREE.MathUtils.clamp((far - distToStar) / (far - near), 0, 1);
+
+        if (k <= 0.0001) {
+            hideAll();
+            return;
+        }
+
+        if (k >= 1) {
+            this.#revealed = true;
+        }
+
+        const minScale = num("PLANET_REVEAL_MIN_SCALE", 0.02);
+        const scale    = minScale + (1 - minScale) * Math.pow(k, 2.2);
+        this.#revealScale = scale;
+
+        for (const p of this.#planets) {
+            p.mesh.visible = true;
+            p.mesh.scale.setScalar(scale);
+        }
+    }
+
+    ///----------------------------------------------------
+    /// Обновление всех планет (вызывать каждый кадр).
+    ///   viewerPos — позиция камеры для проявления планет;
+    ///   hidden    — идёт гиперпрыжок (система не показывается).
+    ///----------------------------------------------------
+    update(dt, viewerPos = null, hidden = false)
+    {
+        if (viewerPos || hidden) this.applyVisibility(viewerPos, hidden);
         for (const p of this.#planets) p.update(dt);
     }
 
@@ -1021,6 +1232,9 @@ class PlanetsManager
         }
         this.#planets.length = 0;
         this.#starPos = null;
+        this.#arrivalDir = null;
+        this.#revealScale = 0;
+        this.#revealed = false;
     }
 
     getMaxDanger(pos)

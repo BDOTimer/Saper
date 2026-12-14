@@ -310,6 +310,12 @@ const HYPERFX = (() => {
 
     if (!active || !group) return;
 
+    // Тоннель и streaks летят вместе с камерой. Без этого при прыжке из
+    // точки выхода в 36 000 единиц от звезды тоннель оставался бы у начала
+    // координат и был бы не виден.
+    group.position.copy(camera.position);
+    group.quaternion.copy(camera.quaternion);
+
     elapsed += dt;
     const k = Math.min(1, elapsed / duration);
 

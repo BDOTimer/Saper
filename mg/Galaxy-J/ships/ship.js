@@ -75,7 +75,7 @@ class Ship
 
         // --- Тюнинг расхода топлива ---
         this.TUNING = options.TUNING ?? {
-            fuel_rate:  0.003,  // топливо/сек на единицу тяги
+            fuel_rate:  0.0015, // топливо/сек на единицу тяги (полный 10-мин полёт к звезде ~54 ед.)
             fuel_hyper:     2,  // топлива на 1.0 расстояния между звёздами
             fuel_hyper_min: 5,  // минимум, чтобы стартовать гиперпрыжок
         };
@@ -142,11 +142,11 @@ class Ship
         const cockpit = new THREE.Mesh(
           new THREE.SphereGeometry(3, 12, 8),
           new THREE.MeshStandardMaterial({
-            color: 0x227711, /// 🍈
-            metalness: 0.9,
-            roughness: 0.1,
-            emissive: 0x223311, /// 🍈
-            emissiveIntensity: 0.6,
+            color: 0x1e5c28, /// 🍈
+            metalness: 0.35,
+            roughness: 0.5,
+            emissive: 0x16280f, /// 🍈
+            emissiveIntensity: 0.18,
           }),
         );
         cockpit.position.set(0, 2, -4);

@@ -76,8 +76,17 @@ class Station
 
         const tech = Math.max(1, Math.min(15, star.tech | 0));
 
-        // Общий размер станции
-        const radius = 120 + tech * 4 + rng() * 60;
+        // Общий размер станции — песчинка на фоне планеты-гиганта.
+        // Числа заданы в galaxy/cosmos.js; viewer может работать без него.
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
+
+        // Было 120 + tech*4 + rng*60 ≈ 124..280 — станция спорила с планетой.
+        // Теперь ~20..42: при радиусе планеты 4600–5800 это примерно 1/110..1/280
+        // (в среднем ~1/160) — на фоне гиганта станция читается как точка.
+        const radius = num("STATION_RADIUS_BASE", 20)
+            + tech * num("STATION_RADIUS_TECH", 0.5)
+            + rng() * num("STATION_RADIUS_JITTER", 14);
 
         // Корпус
         const coreRadius = radius * 0.35;
@@ -105,7 +114,7 @@ class Station
             0.6,
         );
 
-        const spinSpeed = 0.15 + rng() * 0.2;
+        const spinSpeed = 0.05 + rng() * 0.07;
 
         return {
             seed,
@@ -194,11 +203,11 @@ class Station
         // ---- Ядро ----
         const coreMat = new THREE.MeshStandardMaterial({
             map: matTex.ringTex,
-            color: 0x000030,                     // очень тёмный синий базовый
-            metalness: 0.85,
-            roughness: 0.35,
-            emissive: 0x222244,                  // тёмно-синий emissive
-            emissiveIntensity: 0.2,              // множитель (по умолчанию 1)
+            color: 0x0c1634,                     // очень тёмный синий базовый
+            metalness: 0.7,
+            roughness: 0.42,
+            emissive: 0x223355,                  // тёмно-синий emissive
+            emissiveIntensity: 0.35,             // множитель (по умолчанию 1)
         });
         const core = new THREE.Mesh(
             new THREE.IcosahedronGeometry(params.coreRadius, 1),
@@ -321,12 +330,216 @@ class Station
         topMarker.position.set(0, markerUp, -params.gateLength / 2 + markerFwd);
         gateGroup.add(topMarker);
 
+        // ---- Длинные фермы, антенна, панели и огни ----
+        const detailGroup = new THREE.Group();
+        detailGroup.name = "station-detail";
+        group.add(detailGroup);
+
+        const metalMat = new THREE.MeshStandardMaterial({
+            color: 0x46586e,
+            metalness: 0.55,
+            roughness: 0.5,
+            emissive: 0x0a1424,
+            emissiveIntensity: 0.55,
+        });
+        const trimMat = new THREE.MeshStandardMaterial({
+            color: params.accentColor,
+            metalness: 0.65,
+            roughness: 0.38,
+            emissive: params.accentColor.clone().multiplyScalar(0.38),
+        });
+        const panelMat = new THREE.MeshStandardMaterial({
+            color: 0x1c3f70,
+            metalness: 0.42,
+            roughness: 0.5,
+            emissive: 0x0a2550,
+            emissiveIntensity: 1.1,
+            side: THREE.DoubleSide,
+        });
+
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const boomMult = (S && typeof S.STATION_BOOM_RING_MULT === "number")
+            ? S.STATION_BOOM_RING_MULT
+            : 1.6;
+        const boomLen = params.ringRadius * boomMult;
+        const boomY   = params.ringTube * 0.9;
+        const boomZ   = params.ringRadius * 0.34;
+
+        for (const z of [-boomZ, boomZ])
+        {
+            const boom = new THREE.Mesh(
+                new THREE.BoxGeometry(
+                    boomLen,
+                    params.ringTube * 0.2,
+                    params.ringTube * 0.2,
+                ),
+                metalMat,
+            );
+            boom.position.set(0, boomY, z);
+            detailGroup.add(boom);
+        }
+
+        for (const xf of [-0.43, -0.15, 0.15, 0.43])
+        {
+            const brace = new THREE.Mesh(
+                new THREE.BoxGeometry(
+                    params.ringTube * 0.14,
+                    params.ringTube * 0.14,
+                    boomZ * 2,
+                ),
+                metalMat,
+            );
+            brace.position.set(boomLen * xf, boomY, 0);
+            detailGroup.add(brace);
+        }
+
+        const beacons = [];
+        const solarArrays = [];
+
+        for (const side of [-1, 1])
+        {
+            const tip = new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                    params.ringTube * 0.16,
+                    params.ringTube * 0.05,
+                    params.ringRadius * 0.9,
+                    6,
+                ),
+                trimMat,
+            );
+            tip.position.set(side * boomLen * 0.5, boomY, 0);
+            detailGroup.add(tip);
+
+            const beaconMat = new THREE.MeshBasicMaterial({
+                color: side < 0 ? 0xff3355 : 0x33ff88,
+                transparent: true,
+                opacity: 0.9,
+                depthWrite: false,
+                toneMapped: false,
+            });
+            const beacon = new THREE.Mesh(
+                new THREE.SphereGeometry(params.ringTube * 0.22, 8, 8),
+                beaconMat,
+            );
+            beacon.position.set(
+                side * boomLen * 0.5,
+                boomY + params.ringRadius * 0.45,
+                0,
+            );
+            beacon.userData.phase = side < 0 ? 0 : Math.PI;
+            detailGroup.add(beacon);
+            beacons.push(beacon);
+
+            const arrayPivot = new THREE.Group();
+            arrayPivot.position.set(
+                side * boomLen * 0.48,
+                boomY - params.ringRadius * 0.12,
+                0,
+            );
+            detailGroup.add(arrayPivot);
+
+            const arm = new THREE.Mesh(
+                new THREE.CylinderGeometry(
+                    params.ringTube * 0.09,
+                    params.ringTube * 0.09,
+                    params.ringRadius * 0.75,
+                    6,
+                ),
+                metalMat,
+            );
+            arm.rotation.z = Math.PI / 2;
+            arm.position.x = side * params.ringRadius * 0.3;
+            arrayPivot.add(arm);
+
+            for (let k = 0; k < 2; k++)
+            {
+                const wing = new THREE.Mesh(
+                    new THREE.BoxGeometry(
+                        params.ringRadius * 0.95,
+                        params.ringRadius * 0.02,
+                        params.ringRadius * 0.34,
+                    ),
+                    panelMat,
+                );
+                wing.position.set(
+                    side * params.ringRadius * 0.42,
+                    (k - 0.5) * params.ringRadius * 0.46,
+                    0,
+                );
+                arrayPivot.add(wing);
+            }
+
+            arrayPivot.rotation.y = side * 0.7;
+            arrayPivot.userData.baseY = arrayPivot.rotation.y;
+            arrayPivot.userData.phase = side * 1.7;
+            arrayPivot.userData.speed = 0.055 + (side > 0 ? 0.012 : 0);
+            solarArrays.push(arrayPivot);
+        }
+
+        const mast = new THREE.Mesh(
+            new THREE.CylinderGeometry(
+                params.ringTube * 0.06,
+                params.ringTube * 0.16,
+                params.ringRadius * 0.9,
+                8,
+            ),
+            metalMat,
+        );
+        mast.position.set(0, params.ringRadius * 0.95, 0);
+        detailGroup.add(mast);
+
+        const dish = new THREE.Mesh(
+            new THREE.CircleGeometry(params.ringRadius * 0.2, 24),
+            new THREE.MeshStandardMaterial({
+                color: 0x9fb6cc,
+                metalness: 0.75,
+                roughness: 0.3,
+                side: THREE.DoubleSide,
+                emissive: 0x0a1622,
+            }),
+        );
+        dish.position.set(0, params.ringRadius * 1.4, 0);
+        dish.rotation.x = -Math.PI / 2.4;
+        detailGroup.add(dish);
+
+        const approachLights = [];
+        const dockLightGeo = new THREE.SphereGeometry(
+            params.gateRadius * 0.05,
+            6,
+            6,
+        );
+
+        for (let i = 0; i < 8; i++)
+        {
+            const a = i / 8 * Math.PI * 2;
+            const dockLightMat = new THREE.MeshBasicMaterial({
+                color: 0x66ccff,
+                transparent: true,
+                opacity: 0.5,
+                depthWrite: false,
+                toneMapped: false,
+            });
+            const dot = new THREE.Mesh(dockLightGeo, dockLightMat);
+            dot.position.set(
+                Math.cos(a) * params.gateRadius * 1.04,
+                Math.sin(a) * params.gateRadius * 1.04,
+                -params.gateLength / 2 + params.gateRadius * 0.06,
+            );
+            dot.userData.phase = i * 0.8;
+            gateGroup.add(dot);
+            approachLights.push(dot);
+        }
+
         // Ссылки для анимации/проверок
         group.userData.ring      = ring;
         group.userData.spokes    = spokes;
         group.userData.gateGroup = gateGroup;
         group.userData.gateRing  = gateRing;
         group.userData.topMarker = topMarker;
+        group.userData.detailGroup = detailGroup;
+        group.userData.solarArrays = solarArrays;
+        group.userData.beacons     = beacons;
+        group.userData.approachLights = approachLights;
 
         return group;
     }
@@ -372,6 +585,31 @@ class Station
         const blink = 0.4 + 0.4 * Math.sin(time * 4);
         g.topMarker.material.opacity = blink;
         g.topMarker.material.transparent = true;
+
+        // Медленный разворот солнечных панелей
+        const arrays = g.solarArrays || [];
+        for (const a of arrays)
+        {
+            const base  = a.userData.baseY || 0;
+            const speed = a.userData.speed || 0.055;
+            a.rotation.y = base + Math.sin(time * speed + a.userData.phase) * 0.55;
+        }
+
+        // Маяки на концах ферм
+        const beacons = g.beacons || [];
+        for (const b of beacons)
+        {
+            const v = Math.pow(0.5 + 0.5 * Math.sin(time * 2.6 + b.userData.phase), 3);
+            b.material.opacity = 0.18 + v * 0.82;
+        }
+
+        // Огни посадочного шлюза
+        const dockLights = g.approachLights || [];
+        for (const l of dockLights)
+        {
+            const v = Math.pow(0.5 + 0.5 * Math.sin(time * 2.0 + l.userData.phase), 5);
+            l.material.opacity = 0.12 + v * 0.88;
+        }
     }
 
     // ---------------------------------------------------------------
@@ -561,45 +799,77 @@ class Station
             return;
         }
 
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
+        const deg = THREE.MathUtils.degToRad;
+
         // 1) позиция и радиус планеты
         const planetPos = p.mesh.position;               // THREE.Vector3
-        const R         = planetsManager.radiusOf(p);    // число
+        const R         = planetsManager.radiusOf(p);    // число (полный, не reveal-масштаб)
 
-        // 2) случайное равномерное направление на сфере
-        //    (метод Марсальи — без "полюсных сгущений")
-        const u = Math.random();
-        const v = Math.random();
-        const theta = 2 * Math.PI * u;                   // азимут
-        const phi   = Math.acos(2 * v - 1);              // полярный угол
+        // Звезда — начало системы; станция ставится на стороне планеты,
+        // обращённой к светилу. Тогда при подлёте от звезды планета оказывается
+        // за станцией и занимает пол-экрана.
+        const starPos = (typeof planetsManager.getStarPos === "function"
+            ? planetsManager.getStarPos()
+            : null) || new THREE.Vector3(0, 0, 0);
 
-        const dir = new THREE.Vector3(
-            Math.sin(phi) * Math.cos(theta),
-            Math.cos(phi),
-            Math.sin(phi) * Math.sin(theta)
+        const toStar = new THREE.Vector3().subVectors(starPos, planetPos);
+        if (toStar.lengthSq() < 1e-6) toStar.set(0, 0, 1);
+        toStar.normalize();
+
+        // Детерминированный «разброс» станции вокруг оси «планета → звезда»
+        const rng = Station.mulberry32(((this.params.seed | 0) ^ 0x51ed270b) >>> 0);
+
+        const side = new THREE.Vector3().crossVectors(toStar, new THREE.Vector3(0, 1, 0));
+        if (side.lengthSq() < 1e-6) {
+            side.crossVectors(toStar, new THREE.Vector3(0, 0, 1));
+        }
+        side.normalize();
+
+        const roll = rng() * Math.PI * 2;
+        const tiltAxis = side.clone().applyAxisAngle(toStar, roll).normalize();
+        const tilt = deg(
+            num("STATION_OFFSET_MIN_DEG", 8) +
+            rng() * (num("STATION_OFFSET_MAX_DEG", 22) - num("STATION_OFFSET_MIN_DEG", 8))
         );
 
-        // 3) расстояние от центра планеты
-        const MARGIN = R * 1.5;      // минимум — 1.5 радиуса над поверхностью
-        const SPREAD = R * 2.0;      // разброс — ещё 2 радиуса
-        const dist   = R + MARGIN + Math.random() * SPREAD;
+        const dir = toStar.clone().applyAxisAngle(tiltAxis, tilt).normalize();
+        const dist = R * (
+            num("STATION_ORBIT_MIN_R", 2.6) +
+            rng() * (num("STATION_ORBIT_MAX_R", 3.0) - num("STATION_ORBIT_MIN_R", 2.6))
+        );
 
-        // 4) финальная позиция
+        // 2) финальная позиция
         const stationPos = new THREE.Vector3()
             .copy(planetPos)
             .addScaledVector(dir, dist);
 
         this.group.position.copy(stationPos);
 
-        // 5) (опционально) развернуть станцию "лицом" к планете
-        //    — чтобы шлюз смотрел внутрь системы
-        this.group.lookAt(planetPos);
-        this.group.rotateY(Math.PI);
+        // 3) Шлюз станции — локальная −Z. Наводим −Z точно на звезду,
+        //    чтобы корабль, летящий от светила, входил в створ без разворота.
+        const awayFromStar = new THREE.Vector3()
+            .subVectors(stationPos, starPos)
+            .normalize();
+        const lookTarget = new THREE.Vector3()
+            .copy(stationPos)
+            .add(awayFromStar);
+
+        const lookDir = awayFromStar;
+        this.group.up.set(0, 1, 0);
+        if (Math.abs(lookDir.y) > 0.98) {
+            this.group.up.set(0, 0, 1);
+        }
+        this.group.lookAt(lookTarget);
+        this.group.updateMatrixWorld(true);
 
         const pos = this.group.position;
-        planetsManager.debug(); // 🔶
+        const starDist = starPos.distanceTo(stationPos);
         console.log(
             `[Station] planet R=${R.toFixed(1)}, ` +
-            `station dist=${dist.toFixed(1)} от центра, ` +
+            `orbit=${(dist / R).toFixed(2)}R, dist=${dist.toFixed(1)}, ` +
+            `fromStar=${starDist.toFixed(0)}, ` +
             `pos:{ (${pos.x.toFixed(0)}, ` + 
                    `${pos.y.toFixed(0)}, ` + 
                    `${pos.z.toFixed(0)}) }`

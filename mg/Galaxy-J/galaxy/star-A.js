@@ -48,9 +48,10 @@ const StarA = (() => {
 
     const radius = radiusBase + rng() * 40;
     
-    // Гало становится массивнее и ярче при высокой опасности/активности
-    const coronaScale = 2.0 + danger * 2.5 + rng() * 0.5;
-    const coronaIntensity = 0.6 + danger * 1.8;
+    // Масштаб короны по умолчанию — 1.1 (жёстко, без случайного разброса).
+    // Яркость/размер короны не должны превращать светило в «простыню».
+    const coronaScale = 1.1;
+    const coronaIntensity = 0.75 + danger * 1.7;
 
     const pulseSpeed = klass === "red-dwarf" ? 3.0 + rng() * 2.0 : 0.8 + rng() * 1.2;
     const pulseAmp = klass === "red-dwarf" ? 0.08 + rng() * 0.06 : 0.03 + rng() * 0.03;

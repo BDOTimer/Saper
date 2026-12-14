@@ -24,6 +24,8 @@
     "StarG",
     "Star",
     "Station",
+    "EPIC",
+    "COSMOS",
     "TRADE",
     "EnemyA",
     "ExplosionEffect",

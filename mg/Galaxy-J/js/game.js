@@ -271,11 +271,12 @@ class Game
     }
 
     _restoreCamera()
-    {   this.camera = new THREE.PerspectiveCamera(
+    {   const cosmos = (typeof window !== "undefined" && window.COSMOS) || null;
+        this.camera = new THREE.PerspectiveCamera(
             75,
             innerWidth / innerHeight,
-            0.3,
-            20000,
+            cosmos ? cosmos.CAMERA_NEAR : 1.5,
+            cosmos ? cosmos.SYSTEM_FAR : 200000,
         );
 
         // ★ Восстановление позы корабля из сохранения

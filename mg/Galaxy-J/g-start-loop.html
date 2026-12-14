@@ -59,7 +59,7 @@
         <div class="panel-head">
           <i class="led"></i>
           <span class="panel-title">SPEED</span>
-          <span class="panel-tag">THR</span>
+          <span class="panel-tag" id="speed-mode">THR</span>
         </div>
         <div class="panel-body">
           <div class="value-block">
@@ -288,7 +288,9 @@
 <!-- 
 <script defer src="./galaxy/star-G.js"></script>
  -->
+<script defer src="./galaxy/cosmos.js"></script>
 <script defer src="./galaxy/planet.js"></script>
+<script defer src="./galaxy/epic.js"></script>
 <script defer src="./galaxy/hyperfx.js"></script>
 <script defer src="./galaxy/skystar.js"></script>
 <script defer src="./station/station.js"></script>
@@ -299,6 +301,7 @@
 <script defer src="./ships/radar-holo.js"></script>
 
 <script defer src="./ui/help.js"></script>
+<script defer src="./ui/f4-panel.js"></script>
 <script defer src="./ui/f5-overlay.js"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
 
@@ -364,12 +367,15 @@
       StarA,
       Station,
       PlanetsManager,
+      EPIC,
       SKYSTAR,
+      COSMOS,
       HYPERFX,
       ExplosionEffect,
       RadarHolo,
       TRADE,
       HELP,
+      F4PANEL,
       F5PANEL,
       SNDS,
       ModelTradeA,
@@ -453,6 +459,7 @@
 
     const elSpeed     = $("speed");
     const elSpeedBar  = $("speed-bar");
+    const elSpeedMode = $("speed-mode");
     const elShield    = $("shield");
     const elShieldBar = $("shield-bar");
     const elFuel      = $("fuel");
@@ -614,6 +621,56 @@ GJ.export("HUD", HUD);
     const pers = game.pers;
     const ship = game.ship;
 
+    // ----------------------------------------------------
+    //  J — ускорение хода ×20 (скорость, разгон, минимум и максимум).
+    //  Это именно разгон корабля, а не глобальное ускорение времени:
+    //  планеты, станция и враги продолжают жить в обычном темпе.
+    //  Знак скорости сохраняется: задний ход тоже ускоряется ×20.
+    // ----------------------------------------------------
+    const SPEED_BOOST = Number(COSMOS.SPEED_BOOST_FACTOR) || 20;
+    const BASE_MAX_SPEED = ship.maxSpeed;
+    const BASE_MIN_SPEED = ship.minSpeed;
+    const BASE_THR_ACCEL = ship.THR.accel;
+    let speedBoostActive = false;
+
+    function applySpeedBoostUI()
+    {
+        if (!elSpeedMode) return;
+        elSpeedMode.textContent = speedBoostActive ? `×${SPEED_BOOST}` : "THR";
+        elSpeedMode.classList.toggle("is-boost", speedBoostActive);
+    }
+
+    function setSpeedBoost(enabled)
+    {
+        const next = !!enabled;
+        if (next === speedBoostActive) {
+            applySpeedBoostUI();
+            return;
+        }
+
+        speedBoostActive = next;
+
+        ship.maxSpeed = BASE_MAX_SPEED * (next ? SPEED_BOOST : 1);
+        ship.minSpeed = BASE_MIN_SPEED * (next ? SPEED_BOOST : 1);
+        ship.THR.accel = BASE_THR_ACCEL * (next ? SPEED_BOOST : 1);
+
+        // Знак скорости сохраняется: и передний, и задний ход переходят
+        // на ×20 и обратно. Ноль остаётся нулём.
+        ship.speed *= next ? SPEED_BOOST : 1 / SPEED_BOOST;
+
+        ship.speed = Math.max(
+            ship.minSpeed,
+            Math.min(ship.maxSpeed, ship.speed),
+        );
+
+        applySpeedBoostUI();
+    }
+
+    function toggleSpeedBoost()
+    {
+        setSpeedBoost(!speedBoostActive);
+    }
+
     F5PANEL.init({ getShip: () => ship });
 
     // ----------------------------------------------------
@@ -756,11 +813,13 @@ GJ.export("HUD", HUD);
 
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
+    // Порог bloom поднят: светятся только по-настоящему яркие источники
+    // (звезда, корона, вспышки), а не вся освещённая поверхность планет.
     const bloom = new UnrealBloomPass(
         new THREE.Vector2(innerWidth, innerHeight),
-        0.9,
-        0.6,
-        0.15,
+        0.85,
+        0.5,
+        0.75,
     );
     composer.addPass(bloom);
       
@@ -776,6 +835,10 @@ GJ.export("HUD", HUD);
         },
     });
 
+    // Эпический масштаб: звезда-спичечная головка в точке выхода,
+    // её рост при подлёте, слепящее гало и удалённый кадр прибытия.
+    EPIC.attach({ THREE, scene, camera, bloom });
+
     const sunLight9 = new THREE.DirectionalLight(0xffffff, 1.6);
     scene.add(sunLight9);
     sunLight9.position.set(1, 0.5, 0.7);
@@ -789,7 +852,9 @@ GJ.export("HUD", HUD);
     // ---------------------------------------:
     const skystars = SKYSTAR.makeStarfield(12345, {
         count  : 4000,
-        radius : 4000,
+        // Небо лежит далеко за планетами и станцией, иначе звёзды
+        // проступают сквозь диски планет (сфера 4000 была ближе них).
+        radius : COSMOS.SKY_STARS_RADIUS,
         sizeMax:    8,
         opacity:  0.9,
         starPoints: 6,
@@ -809,6 +874,7 @@ GJ.export("HUD", HUD);
     camera.add(player);
     player.position.set(0, -6, 12);
     player.scale.set(3, 0.1, 3);
+    player.visible = false;
     scene.add(camera);
 
     // ------------------------------------------------------------------------|
@@ -837,6 +903,9 @@ GJ.export("HUD", HUD);
             currentStationHandle.dispose();
             currentStationHandle = null;
         }
+
+        game.currentStarHandle    = null;
+        game.currentStationHandle = null;
     }
 
     // Создаем экземпляр звезды
@@ -859,6 +928,9 @@ GJ.export("HUD", HUD);
         const starPos = new THREE.Vector3(SP.x, SP.y, SP.z);
         sunLight.position.set(SP.x, SP.y, SP.z);
 
+        EPIC.setStarPosition(starPos);
+        EPIC.setSystem(star);
+
         // Светило — висит далеко впереди
         currentStarHandle = StarA.generate(star);
         currentStarHandle.mesh  .position.copy(starPos);
@@ -873,6 +945,167 @@ GJ.export("HUD", HUD);
 
         currentStationHandle = new Station(star, planetsManager);
         scene.add(currentStationHandle.group);
+
+        game.currentStarHandle    = currentStarHandle;
+        game.currentStationHandle = currentStationHandle;
+    }
+
+    function frameEpicArrival()
+    {
+        if (game.isDock) return;
+        if (Settings.isTestDockToStation) return;
+
+        // Точка выхода из гиперпрыжка: 36 000 единиц от звезды.
+        // На максимальной скорости 60 ед/с это 600 секунд хода (10 минут).
+        // Планеты здесь не видны: их проявляет planetsManager при подлёте.
+        EPIC.frameArrival({
+            starPos: new THREE.Vector3(0, 0, 0),
+            camera,
+            planetsManager,
+        });
+    }
+
+    // Станция — песчинка на фоне планеты. Показываем её только после того,
+    // как планета полностью «проявилась»; во время прыжка система скрыта.
+    function syncSystemPresentation(hidden)
+    {
+        if (!currentStationHandle) return;
+
+        const needReveal = (window.COSMOS && typeof window.COSMOS.STATION_FULL_REVEAL === "number")
+            ? window.COSMOS.STATION_FULL_REVEAL
+            : 0.985;
+
+        currentStationHandle.group.visible =
+            !hidden && planetsManager.revealScale >= needReveal;
+    }
+
+    // F4-оверлей: расстояние до станции пересчитывается каждый кадр.
+    function updateStationPanel()
+    {
+        if (!F4PANEL || !F4PANEL.isOpen()) return;
+
+        if (!currentStationHandle || !currentStationHandle.group) {
+            F4PANEL.setDistance(null);
+            return;
+        }
+
+        F4PANEL.setDistance(
+            camera.position.distanceTo(currentStationHandle.group.position),
+        );
+    }
+
+    // Голубая тонкая рамка вокруг станции, пока открыта F4-панель.
+    // Если станция за спиной или за краем экрана — синий указатель у края.
+    function updateStationMarker()
+    {
+        if (!F4PANEL || !F4PANEL.isOpen()) return;
+
+        const hide = () => F4PANEL.hideMarker();
+
+        if (
+            !currentStationHandle ||
+            !currentStationHandle.group ||
+            game.isDock ||
+            game.hyper.active ||
+            GALAXY.isOpen() ||
+            HELP.isOpen() ||
+            F5PANEL.isOpen() ||
+            pers.dead
+        ) {
+            hide();
+            return;
+        }
+
+        // Камера уже прошла BREATH.end — matrixWorld и projectionMatrix
+        // соответствуют текущему кадру.
+        camera.updateMatrixWorld(true);
+
+        const station = currentStationHandle;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+
+        _stationMarkerWorld.copy(station.group.position);
+        _stationMarkerCam.copy(_stationMarkerWorld).applyMatrix4(camera.matrixWorldInverse);
+        _stationMarkerNdc.copy(_stationMarkerWorld).project(camera);
+
+        const front = _stationMarkerCam.z < -camera.near;
+
+        // Экранные координаты; для цели за спиной разворачиваем проекцию,
+        // чтобы получить направление к ней.
+        let ndcX = _stationMarkerNdc.x;
+        let ndcY = _stationMarkerNdc.y;
+        if (!front) {
+            ndcX = -ndcX;
+            ndcY = -ndcY;
+        }
+
+        const sx = (ndcX * 0.5 + 0.5) * w;
+        const sy = (-ndcY * 0.5 + 0.5) * h;
+
+        const dist = Math.max(1, _stationMarkerCam.length());
+        const focal = (h * 0.5) / Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
+        const stationRadius = station.params && station.params.radius
+            ? station.params.radius
+            : 30;
+
+        // Станция вместе с фермами и панелями примерно в 1.65 раза больше
+        // своего базового радиуса; +12 px — воздух вокруг рамки.
+        const markerRadius = Math.max(
+            22,
+            Math.min((stationRadius * 1.65 / dist) * focal + 12, Math.min(w, h) * 0.40),
+        );
+
+        if (front) {
+            const room = Math.min(sx - 10, w - sx - 10, sy - 10, h - sy - 10);
+            if (room >= 20) {
+                F4PANEL.setMarker({
+                    mode: "target",
+                    x: sx,
+                    y: sy,
+                    radius: Math.min(markerRadius, room),
+                });
+                return;
+            }
+        }
+
+        // Станция вне экрана (или за спиной): синий указатель на кромке.
+        let dx;
+        let dy;
+
+        if (front) {
+            dx = sx - w * 0.5;
+            dy = sy - h * 0.5;
+        } else {
+            // Для цели за спиной направление берём из камерных координат.
+            dx = _stationMarkerCam.x;
+            dy = -_stationMarkerCam.y;
+        }
+
+        if (Math.abs(dx) + Math.abs(dy) < 1e-4) {
+            // Цель ровно за спиной — указатель у нижней кромки.
+            dx = 0;
+            dy = 1;
+        }
+
+        const len = Math.hypot(dx, dy) || 1;
+        const ux = dx / len;
+        const uy = dy / len;
+
+        const margin = 48;
+        const tx = Math.abs(ux) > 1e-6
+            ? (((ux > 0 ? w - margin : margin) - w * 0.5) / ux)
+            : Infinity;
+        const ty = Math.abs(uy) > 1e-6
+            ? (((uy > 0 ? h - margin : margin) - h * 0.5) / uy)
+            : Infinity;
+        const t = Math.max(0, Math.min(tx, ty));
+
+        F4PANEL.setMarker({
+            mode: "edge",
+            x: w * 0.5 + ux * t,
+            y: h * 0.5 + uy * t,
+            angle: Math.atan2(uy, ux) * 180 / Math.PI,
+        });
     }
     
     // ------------------------------------------------------------------------|
@@ -972,6 +1205,16 @@ GJ.export("HUD", HUD);
     const keys = {};
 
     addEventListener("keydown", (e) =>{
+      // F4: компактный оверлей с живой дистанцией до станции
+      if (e.code === "F4") {
+        e.preventDefault();
+        if (!e.repeat) {
+          F4PANEL.toggle();
+          showCursor();
+        }
+        return;
+      }
+
       // F5: панель заправки шатла
       if (e.code === "F5") {
         e.preventDefault();
@@ -1021,6 +1264,11 @@ GJ.export("HUD", HUD);
           e.preventDefault();
           return;
         }
+        if (F4PANEL.isOpen()) {
+          F4PANEL.close();
+          e.preventDefault();
+          return;
+        }
         if (HELP.isOpen()) {
           HELP.close();
           e.preventDefault();
@@ -1041,10 +1289,13 @@ GJ.export("HUD", HUD);
 
       if (game.isDock) return;
 
-      // Гиперпрыжок — работает и с открытой картой, и в полёте
+      // J — ускорение хода ×20. В открытой карте и в гиперпрыжке не работает:
+      // там J больше не открывает карту и не подтверждает прыжок (это M и Enter).
       if (e.code === "KeyJ") {
-        tryHyperJump      ();
-        e.preventDefault  ();
+        e.preventDefault();
+        if (!e.repeat && !GALAXY.isOpen() && !game.hyper.active) {
+          toggleSpeedBoost();
+        }
         return;
       }
 
@@ -1081,16 +1332,13 @@ GJ.export("HUD", HUD);
     // ------------------------------------------------------------
     //  Гиперпрыжок
     // --------------------------------------------------------- 💥
-    // Карта Галактики - открывается по KeyJ
+    // Карта Галактики — M, выбор цели — стрелки, прыжок — Enter.
     function tryHyperJump()
     {
       if (pers.dead || game.hyper.active) return;
 
-      // Если карта закрыта — откроем её, чтобы игрок выбрал цель
-      if (!GALAXY.isOpen()) {
-           GALAXY.toggle();
-          return;
-      }
+      // Прыжок возможен только из открытой карты.
+      if (!GALAXY.isOpen()) return;
 
       const curIdx    = GALAXY.currentIndex;
       const targetIdx = GALAXY.selectedIndex;
@@ -1139,6 +1387,12 @@ GJ.export("HUD", HUD);
       elHyper.style.display = "flex";
 
       SNDS.hjump.play();
+
+      // Перед тоннелем отводим камеру в «дальнюю» точку: в прыжке видна
+      // только звезда-спичечная головка, планеты и станция скрыты.
+      // При неудачном прыжке камеру не трогаем.
+      if (HYPERFX.isSuccess) frameEpicArrival();
+
       HYPERFX.start(game.hyper.duration); // визуал Гиперпрыжка
 
       GALAXY.setOpen(false);
@@ -1167,6 +1421,7 @@ GJ.export("HUD", HUD);
 
         // Завершаем
         game.hyper.active = false;
+        HYPERFX.stop();
         elHyper.style.display = "none";
 
         // GAME.({ship: { fuel: this.ship.fuel} });
@@ -1204,6 +1459,7 @@ GJ.export("HUD", HUD);
       buildSystemFromStar(star);
 
       EnemyA.start(GALAXY.getCurrentStar());
+      frameEpicArrival();
 
       console.log(
         "HYPER →",
@@ -1216,7 +1472,10 @@ GJ.export("HUD", HUD);
 
       // SNDS.hjump.stop(); // ★ звук прибытия
 
-      // Завершаем
+      // Завершаем прыжок и обязательно гасим тоннель/streaks — иначе они
+      // остаются привязанными к камере и висят в обычном полёте.
+      HYPERFX.stop();
+
       game.hyper.active     = false;
       elHyper.style.display = "none";
       ModelTrade.go2CurrentStar();
@@ -1290,6 +1549,7 @@ GJ.export("HUD", HUD);
         }
 
         checkDeath();
+        frameEpicArrival();
     };
     StartGame();
 
@@ -1297,6 +1557,7 @@ GJ.export("HUD", HUD);
     {        resetCommon();
       
         game.reset();
+        setSpeedBoost(false);
 
         // Сброс на «докручивание» после респавна / гиперпрыжка,
         ship.angVel.pitch = ship.angVel.yaw = ship.angVel.roll = 0;
@@ -1308,6 +1569,7 @@ GJ.export("HUD", HUD);
         setDeathReason  (null);
 
         checkDeath();
+        frameEpicArrival();
 
         document.getElementById("gameover").style.display = "none";
     }
@@ -1523,6 +1785,11 @@ GJ.export("HUD", HUD);
     const _closest   = new THREE.Vector3();
     const V          = new THREE.Vector3();
 
+    // Временные векторы для голубого маркера станции (F4).
+    const _stationMarkerWorld = new THREE.Vector3();
+    const _stationMarkerCam   = new THREE.Vector3();
+    const _stationMarkerNdc   = new THREE.Vector3();
+
     // Расстояние от точки p до отрезка [a, b]
     function segDistToPoint(a, b, p) {
       _ab.subVectors(b, a);
@@ -1564,6 +1831,10 @@ GJ.export("HUD", HUD);
         HUD.setStatus("D", true, { pulse: false }); // зелёный
 
         SNDS.docking.play();
+
+        // Стыковка выключает ускорение ×20: в доке и на отстыковке
+        // корабль снова должен жить в обычном скоростном режиме.
+        setSpeedBoost(false);
 
         // Пополняем ресурсы
         ship.fuel   = 100;
@@ -1655,20 +1926,27 @@ function animate()
 
     //sun.update(dt * 0.1); 
 
-    // Светило и планеты текущей системы
+    // Светило текущей системы
     currentStarHandle.update(dt, time);
-    
-    planetsManager.update(dt);
 
     GALAXY.update(dt);
     updateHyper(dt);
+
+    // Проявление планет привязано к расстоянию до звезды.
+    // Во время прыжка система скрыта целиком: в тоннеле только звезда.
+    const jumping = game.hyper.active;
+    planetsManager.update(jumping ? 0 : dt, camera.position, jumping);
+    syncSystemPresentation(jumping);
+
     HYPERFX.update(dt, clock.elapsedTime);
+    EPIC.update(dt, time);
+
+    // F4-панель обновляется даже в гиперпрыжке и при открытых оверлеях.
+    updateStationPanel();
 
     // Пока идёт гиперпрыжок — мир заморожен, но рендер идёт
-    if (game.hyper.active) {
-      // Светило текущей системы можно продолжать анимировать для красоты
-      currentStarHandle.update(dt, clock.elapsedTime);
-
+    if (jumping) {
+      if (F4PANEL) F4PANEL.hideMarker();
       BREATH.end(camera, time);
       composer.render();
       requestAnimationFrame(animate);
@@ -1676,7 +1954,8 @@ function animate()
     }
 
     if (HELP.isOpen() || F5PANEL.isOpen())
-    {   BREATH.end(camera, time);
+    {   if (F4PANEL) F4PANEL.hideMarker();
+        BREATH.end(camera, time);
         composer.render();
         requestAnimationFrame(animate);
         return;
@@ -2031,6 +2310,10 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         updateRadar(dt);
 
         BREATH.end(camera, time);   // «дыхание» камеры перед рендером
+
+        // Маркер станции считаем уже по финальной камере этого кадра.
+        updateStationMarker();
+
         composer.render();
         explosionSystem.update(dt);
         radar.render(); 
