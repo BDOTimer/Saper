@@ -193,7 +193,7 @@
               <span class="value value-s" id="sector">0,0</span>
             </div>
             <div class="hdg-row">
-              <span class="micro">HDG</span>
+              <span class="micro">BRG</span>
               <span class="hdg-val" id="hdg">000°</span>
             </div>
           </div>
@@ -464,7 +464,7 @@
     const elDeathScarf  = $("deathScarf");
 
     const elCompassNeedle = $("compass-needle");
-    const elHdg           = $("hdg");
+    const elBrg           = $("hdg");
 
     // ----------------------------------------------
     //  Верхняя панель: индикаторы D / S
@@ -1333,7 +1333,85 @@ GJ.export("HUD", HUD);
       return { trigger, update };
     })();
 
-    const _compassFwd = new THREE.Vector3();
+    // ============================================
+    //  BREATH — «дыхание» камеры: оживляет звёздное небо.
+    //  begin() — снять прошлый кадр (в начале animate, до логики),
+    //  end()   — наложить новый (перед composer.render).
+    // ============================================
+    const BREATH = (() => {
+      // --- Дыхание FOV (главный эффект «вдох/выдох») ---
+      const FOV_BASE   = camera.fov;
+      const FOV_AMP    = 0.3;     // ±градусы
+      const FOV_PERIOD = 33.0;     // сек на цикл
+
+      // --- Микро-повороты камеры (звёзды мягко «плывут») ---
+      const YAW_AMP      = THREE.MathUtils.degToRad(0.20);
+      const PITCH_AMP    = THREE.MathUtils.degToRad(0.12);
+      const ROLL_AMP     = THREE.MathUtils.degToRad(0.08);
+      const YAW_PERIOD   = 11.0;
+      const PITCH_PERIOD = 22.3;
+      const ROLL_PERIOD  = 33.7;
+
+      // --- Позиционный дрейф (лёгкий параллакс ближнего плана) ---
+      const POS_AMP    = 2.5;
+      const POS_PERIOD = 10.5;
+
+      const TAU      = Math.PI * 2;
+      const prevPos  = new THREE.Vector3();
+      const prevQuat = new THREE.Quaternion();   // хранится уже инвертированным
+      const tmpEuler = new THREE.Euler();
+      const tmpQuat  = new THREE.Quaternion();
+      let applied = false;
+
+      function begin(cam) {
+        if (!applied) return;
+        applied = false;
+
+        cam.position.sub(prevPos);
+        cam.quaternion.multiply(prevQuat);
+        cam.fov = FOV_BASE;
+        cam.updateProjectionMatrix();
+        prevPos.set(0, 0, 0);
+      }
+
+      function end(cam, time) {
+        // Вдох/выдох FOV
+        const breath = Math.sin(time * TAU / FOV_PERIOD);
+
+        // Микро-повороты в локальных осях
+        tmpEuler.set(
+          Math.sin(time * TAU / PITCH_PERIOD) * PITCH_AMP,
+          Math.sin(time * TAU / YAW_PERIOD)   * YAW_AMP,
+          Math.sin(time * TAU / ROLL_PERIOD)  * ROLL_AMP,
+          "XYZ",
+        );
+        tmpQuat.setFromEuler(tmpEuler);
+        cam.quaternion.multiply(tmpQuat);
+        prevQuat.copy(tmpQuat).invert();
+
+        // Позиционный дрейф (параллакс)
+        const p = time * TAU / POS_PERIOD;
+        prevPos
+          .set(
+            Math.sin(p),
+            Math.sin(p * 1.37 + 1.1) * 0.45,
+            Math.sin(p * 0.73 + 2.3) * 0.8,
+          )
+          .multiplyScalar(POS_AMP);
+        cam.position.add(prevPos);
+
+        cam.fov = FOV_BASE + breath * FOV_AMP;
+        cam.updateProjectionMatrix();
+        applied = true;
+      }
+
+      return { begin, end };
+    })();
+
+    const _compassLocal   = new THREE.Vector3();
+    const _compassInvQuat = new THREE.Quaternion();
+    let   compassAngle    = 0;
+    let   compassBehind   = false;
 
     function updateHUD() {
       elSpeed.textContent = Math.round(ship.speed);
@@ -1355,18 +1433,46 @@ GJ.export("HUD", HUD);
       //elFuelBar.style.width = DEBUG.infiniteFuel ? "100%" : ship.fuel + "%";
 
       // ----------------------------------------
-      //  Компас: курс в плоскости XZ
+      //  Компас: стрелка и BRG — направление на {0,0,0}
+      //  0° = вверх = нос смотрит точно на звезду
       // ----------------------------------------
-      const fwd = _compassFwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
+      _compassLocal.set(0, 0, 0).sub(camera.position);
 
-      let headingDeg = Math.atan2(fwd.x, -fwd.z) * 180 / Math.PI;
-      if (headingDeg < 0) headingDeg += 360;
+      const dist = _compassLocal.length();
+      if (dist > 1e-3) {
+        // Оси камеры: +X вправо, +Y вверх, −Z вперёд
+        _compassLocal.applyQuaternion(
+          _compassInvQuat.copy(camera.quaternion).invert(),
+        );
 
-      if (elCompassNeedle) {
-          elCompassNeedle.style.transform = `rotate(${headingDeg}deg)`;
-      }
-      if (elHdg) {
-          elHdg.textContent = String(Math.round(headingDeg)).padStart(3, "0") + "°";
+        // Гистерезис на границе экрана: не дёргаем стрелку при z ≈ 0
+        const nz = _compassLocal.z / dist;
+        if (nz > 0.01) compassBehind = true;
+        else if (nz < -0.01) compassBehind = false;
+
+        // 0° = вверх, +90° = вправо; за спиной — зеркальная проекция
+        const screenLen = Math.hypot(_compassLocal.x, _compassLocal.y);
+        let desiredDeg;
+        if (screenLen < dist * 1e-6) {
+          // Цель точно на оси взгляда: впереди — вверх, позади — вниз
+          desiredDeg = compassBehind ? 180 : 0;
+        } else {
+          desiredDeg = Math.atan2(_compassLocal.x, _compassLocal.y) * 180 / Math.PI;
+          if (compassBehind) desiredDeg += 180;
+        }
+
+        const targetDeg = ((desiredDeg % 360) + 360) % 360;
+
+        if (elCompassNeedle) {
+          // Непрерывный угол: CSS-transition всегда идёт кратчайшим путём
+          const delta = ((desiredDeg - (compassAngle % 360) + 540) % 360) - 180;
+          compassAngle += delta;
+          elCompassNeedle.style.transform = `rotate(${compassAngle}deg)`;
+        }
+        if (elBrg) {
+          elBrg.textContent =
+            String(Math.round(targetDeg) % 360).padStart(3, "0") + "°";
+        }
       }
     }
 
@@ -1522,6 +1628,8 @@ function animate()
     const dt = Math.min(clock.getDelta(), 0.05);
     const time = clock.elapsedTime;
 
+    BREATH.begin(camera);   // снять «дыхание» прошлого кадра до игровой логики
+
     // updateRadar(dt);
     // radar.render();
     // return;
@@ -1542,13 +1650,15 @@ function animate()
       // Светило текущей системы можно продолжать анимировать для красоты
       currentStarHandle.update(dt, clock.elapsedTime);
 
+      BREATH.end(camera, time);
       composer.render();
       requestAnimationFrame(animate);
       return;
     }
 
     if (HELP.isOpen())
-    {   composer.render();
+    {   BREATH.end(camera, time);
+        composer.render();
         requestAnimationFrame(animate);
         return;
     }
@@ -1901,6 +2011,7 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
 
         updateRadar(dt);
 
+        BREATH.end(camera, time);   // «дыхание» камеры перед рендером
         composer.render();
         explosionSystem.update(dt);
         radar.render(); 
