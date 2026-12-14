@@ -330,216 +330,12 @@ class Station
         topMarker.position.set(0, markerUp, -params.gateLength / 2 + markerFwd);
         gateGroup.add(topMarker);
 
-        // ---- Длинные фермы, антенна, панели и огни ----
-        const detailGroup = new THREE.Group();
-        detailGroup.name = "station-detail";
-        group.add(detailGroup);
-
-        const metalMat = new THREE.MeshStandardMaterial({
-            color: 0x46586e,
-            metalness: 0.55,
-            roughness: 0.5,
-            emissive: 0x0a1424,
-            emissiveIntensity: 0.55,
-        });
-        const trimMat = new THREE.MeshStandardMaterial({
-            color: params.accentColor,
-            metalness: 0.65,
-            roughness: 0.38,
-            emissive: params.accentColor.clone().multiplyScalar(0.38),
-        });
-        const panelMat = new THREE.MeshStandardMaterial({
-            color: 0x1c3f70,
-            metalness: 0.42,
-            roughness: 0.5,
-            emissive: 0x0a2550,
-            emissiveIntensity: 1.1,
-            side: THREE.DoubleSide,
-        });
-
-        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
-        const boomMult = (S && typeof S.STATION_BOOM_RING_MULT === "number")
-            ? S.STATION_BOOM_RING_MULT
-            : 1.6;
-        const boomLen = params.ringRadius * boomMult;
-        const boomY   = params.ringTube * 0.9;
-        const boomZ   = params.ringRadius * 0.34;
-
-        for (const z of [-boomZ, boomZ])
-        {
-            const boom = new THREE.Mesh(
-                new THREE.BoxGeometry(
-                    boomLen,
-                    params.ringTube * 0.2,
-                    params.ringTube * 0.2,
-                ),
-                metalMat,
-            );
-            boom.position.set(0, boomY, z);
-            detailGroup.add(boom);
-        }
-
-        for (const xf of [-0.43, -0.15, 0.15, 0.43])
-        {
-            const brace = new THREE.Mesh(
-                new THREE.BoxGeometry(
-                    params.ringTube * 0.14,
-                    params.ringTube * 0.14,
-                    boomZ * 2,
-                ),
-                metalMat,
-            );
-            brace.position.set(boomLen * xf, boomY, 0);
-            detailGroup.add(brace);
-        }
-
-        const beacons = [];
-        const solarArrays = [];
-
-        for (const side of [-1, 1])
-        {
-            const tip = new THREE.Mesh(
-                new THREE.CylinderGeometry(
-                    params.ringTube * 0.16,
-                    params.ringTube * 0.05,
-                    params.ringRadius * 0.9,
-                    6,
-                ),
-                trimMat,
-            );
-            tip.position.set(side * boomLen * 0.5, boomY, 0);
-            detailGroup.add(tip);
-
-            const beaconMat = new THREE.MeshBasicMaterial({
-                color: side < 0 ? 0xff3355 : 0x33ff88,
-                transparent: true,
-                opacity: 0.9,
-                depthWrite: false,
-                toneMapped: false,
-            });
-            const beacon = new THREE.Mesh(
-                new THREE.SphereGeometry(params.ringTube * 0.22, 8, 8),
-                beaconMat,
-            );
-            beacon.position.set(
-                side * boomLen * 0.5,
-                boomY + params.ringRadius * 0.45,
-                0,
-            );
-            beacon.userData.phase = side < 0 ? 0 : Math.PI;
-            detailGroup.add(beacon);
-            beacons.push(beacon);
-
-            const arrayPivot = new THREE.Group();
-            arrayPivot.position.set(
-                side * boomLen * 0.48,
-                boomY - params.ringRadius * 0.12,
-                0,
-            );
-            detailGroup.add(arrayPivot);
-
-            const arm = new THREE.Mesh(
-                new THREE.CylinderGeometry(
-                    params.ringTube * 0.09,
-                    params.ringTube * 0.09,
-                    params.ringRadius * 0.75,
-                    6,
-                ),
-                metalMat,
-            );
-            arm.rotation.z = Math.PI / 2;
-            arm.position.x = side * params.ringRadius * 0.3;
-            arrayPivot.add(arm);
-
-            for (let k = 0; k < 2; k++)
-            {
-                const wing = new THREE.Mesh(
-                    new THREE.BoxGeometry(
-                        params.ringRadius * 0.95,
-                        params.ringRadius * 0.02,
-                        params.ringRadius * 0.34,
-                    ),
-                    panelMat,
-                );
-                wing.position.set(
-                    side * params.ringRadius * 0.42,
-                    (k - 0.5) * params.ringRadius * 0.46,
-                    0,
-                );
-                arrayPivot.add(wing);
-            }
-
-            arrayPivot.rotation.y = side * 0.7;
-            arrayPivot.userData.baseY = arrayPivot.rotation.y;
-            arrayPivot.userData.phase = side * 1.7;
-            arrayPivot.userData.speed = 0.055 + (side > 0 ? 0.012 : 0);
-            solarArrays.push(arrayPivot);
-        }
-
-        const mast = new THREE.Mesh(
-            new THREE.CylinderGeometry(
-                params.ringTube * 0.06,
-                params.ringTube * 0.16,
-                params.ringRadius * 0.9,
-                8,
-            ),
-            metalMat,
-        );
-        mast.position.set(0, params.ringRadius * 0.95, 0);
-        detailGroup.add(mast);
-
-        const dish = new THREE.Mesh(
-            new THREE.CircleGeometry(params.ringRadius * 0.2, 24),
-            new THREE.MeshStandardMaterial({
-                color: 0x9fb6cc,
-                metalness: 0.75,
-                roughness: 0.3,
-                side: THREE.DoubleSide,
-                emissive: 0x0a1622,
-            }),
-        );
-        dish.position.set(0, params.ringRadius * 1.4, 0);
-        dish.rotation.x = -Math.PI / 2.4;
-        detailGroup.add(dish);
-
-        const approachLights = [];
-        const dockLightGeo = new THREE.SphereGeometry(
-            params.gateRadius * 0.05,
-            6,
-            6,
-        );
-
-        for (let i = 0; i < 8; i++)
-        {
-            const a = i / 8 * Math.PI * 2;
-            const dockLightMat = new THREE.MeshBasicMaterial({
-                color: 0x66ccff,
-                transparent: true,
-                opacity: 0.5,
-                depthWrite: false,
-                toneMapped: false,
-            });
-            const dot = new THREE.Mesh(dockLightGeo, dockLightMat);
-            dot.position.set(
-                Math.cos(a) * params.gateRadius * 1.04,
-                Math.sin(a) * params.gateRadius * 1.04,
-                -params.gateLength / 2 + params.gateRadius * 0.06,
-            );
-            dot.userData.phase = i * 0.8;
-            gateGroup.add(dot);
-            approachLights.push(dot);
-        }
-
         // Ссылки для анимации/проверок
         group.userData.ring      = ring;
         group.userData.spokes    = spokes;
         group.userData.gateGroup = gateGroup;
         group.userData.gateRing  = gateRing;
         group.userData.topMarker = topMarker;
-        group.userData.detailGroup = detailGroup;
-        group.userData.solarArrays = solarArrays;
-        group.userData.beacons     = beacons;
-        group.userData.approachLights = approachLights;
 
         return group;
     }
@@ -585,31 +381,6 @@ class Station
         const blink = 0.4 + 0.4 * Math.sin(time * 4);
         g.topMarker.material.opacity = blink;
         g.topMarker.material.transparent = true;
-
-        // Медленный разворот солнечных панелей
-        const arrays = g.solarArrays || [];
-        for (const a of arrays)
-        {
-            const base  = a.userData.baseY || 0;
-            const speed = a.userData.speed || 0.055;
-            a.rotation.y = base + Math.sin(time * speed + a.userData.phase) * 0.55;
-        }
-
-        // Маяки на концах ферм
-        const beacons = g.beacons || [];
-        for (const b of beacons)
-        {
-            const v = Math.pow(0.5 + 0.5 * Math.sin(time * 2.6 + b.userData.phase), 3);
-            b.material.opacity = 0.18 + v * 0.82;
-        }
-
-        // Огни посадочного шлюза
-        const dockLights = g.approachLights || [];
-        for (const l of dockLights)
-        {
-            const v = Math.pow(0.5 + 0.5 * Math.sin(time * 2.0 + l.userData.phase), 5);
-            l.material.opacity = 0.12 + v * 0.88;
-        }
     }
 
     // ---------------------------------------------------------------
@@ -847,7 +618,7 @@ class Station
 
         this.group.position.copy(stationPos);
 
-        // 3) Шлюз станции — локальная −Z. Наводим −Z точно на звезду,
+        /*/ 3) Шлюз станции — локальная −Z. Наводим −Z точно на звезду,
         //    чтобы корабль, летящий от светила, входил в створ без разворота.
         const awayFromStar = new THREE.Vector3()
             .subVectors(stationPos, starPos)
@@ -862,7 +633,7 @@ class Station
             this.group.up.set(0, 0, 1);
         }
         this.group.lookAt(lookTarget);
-        this.group.updateMatrixWorld(true);
+        this.group.updateMatrixWorld(true);*/
 
         const pos = this.group.position;
         const starDist = starPos.distanceTo(stationPos);
