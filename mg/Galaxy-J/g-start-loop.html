@@ -299,6 +299,7 @@
 <script defer src="./ships/radar-holo.js"></script>
 
 <script defer src="./ui/help.js"></script>
+<script defer src="./ui/f5-overlay.js"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
 
 <!-- Собираем публичные имена классических скриптов в единый namespace GJ -->
@@ -369,6 +370,7 @@
       RadarHolo,
       TRADE,
       HELP,
+      F5PANEL,
       SNDS,
       ModelTradeA,
       Settings,
@@ -611,6 +613,8 @@ GJ.export("HUD", HUD);
     // Удобные алиасы (для читаемости кода ниже)
     const pers = game.pers;
     const ship = game.ship;
+
+    F5PANEL.init({ getShip: () => ship });
 
     // ----------------------------------------------------
     //  Враг
@@ -968,6 +972,16 @@ GJ.export("HUD", HUD);
     const keys = {};
 
     addEventListener("keydown", (e) =>{
+      // F5: панель заправки шатла
+      if (e.code === "F5") {
+        e.preventDefault();
+        if (!e.repeat) {
+          F5PANEL.toggle();
+          showCursor();
+        }
+        return;
+      }
+
       // F1: справка
       if (e.code === "F1") {
         e.preventDefault();
@@ -1002,6 +1016,11 @@ GJ.export("HUD", HUD);
 
       // ESC: закрыть оверлей
       if (e.code === "Escape") {
+        if (F5PANEL.isOpen()) {
+          F5PANEL.close();
+          e.preventDefault();
+          return;
+        }
         if (HELP.isOpen()) {
           HELP.close();
           e.preventDefault();
@@ -1656,7 +1675,7 @@ function animate()
       return;
     }
 
-    if (HELP.isOpen())
+    if (HELP.isOpen() || F5PANEL.isOpen())
     {   BREATH.end(camera, time);
         composer.render();
         requestAnimationFrame(animate);
