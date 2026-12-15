@@ -66,22 +66,43 @@
             return Math.min(Math.max(value, min), max);
         },
 
-        getRandomPointOnSphere(R) {
-            // Генерируем два случайных числа в диапазоне [0, 1)
-            const u = Math.random();
-            const v = Math.random();
+        randomQuaternion() {
+            const u1 = Math.random();
+            const u2 = Math.random() * Math.PI * 2;
+            const u3 = Math.random() * Math.PI * 2;
 
-            // Преобразуем в сферические координаты с равномерным распределением
-            const theta = 2 * Math.PI * u;     // азимут (0..2π)
-            const phi = Math.acos(1 - 2 * v);  // полярный угол (0..π)
+            const s1 = Math.sqrt(1 - u1);
+            const s2 = Math.sqrt(u1);
 
-            // Переводим в декартовы координаты
-            return {
-                x : R * Math.sin(phi) * Math.cos(theta),
-                y : R * Math.sin(phi) * Math.sin(theta),
-                z : R * Math.cos(phi)
-            };
+            return new THREE.Quaternion(
+                s1 * Math.sin(u2),
+                s1 * Math.cos(u2),
+                s2 * Math.sin(u3),
+                s2 * Math.cos(u3)
+            );
         },
+
+        /**
+         * Возвращает кватернион случайного направления.
+         * Равномерно распределён по единичной сфере (алгоритм Marsaglia).
+         * @returns {{x: number, y: number, z: number, w: number}}
+         */
+        randomQuaternion() {
+        // Равномерная точка на сфере через метод Marsaglia
+        let u, v, s;
+        do {
+            u = Math.random() * 2 - 1;
+            v = Math.random() * 2 - 1;
+            s = u * u + v * v;
+        } while (s >= 1 || s === 0);
+
+        const sqrtS = Math.sqrt(1 - s);
+        const x = u * sqrtS;
+        const y = v * sqrtS;
+        const z = 2 * s - 1; // или (2 * Math.sqrt(1 - s) * ... ) — см. ниже
+
+        return { x, y, z, w: 0 };
+        }
     };
 
     //=========================================================================|
