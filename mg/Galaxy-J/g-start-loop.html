@@ -870,12 +870,78 @@ GJ.export("HUD", HUD);
     });
     scene.add(skystars);
 
+    const cockpitScene  = new THREE.Scene();
+    const cockpitCamera = new THREE.PerspectiveCamera(
+        75,
+        innerWidth / innerHeight,
+        0.1,
+        500,
+    );
+    cockpitScene.add(cockpitCamera);
+
+    const cockpitEnvScene = new THREE.Scene();
+    cockpitEnvScene.background = new THREE.Color(0x8c949c);
+    const cockpitEnvTop = new THREE.Mesh(
+        new THREE.PlaneGeometry(40, 40),
+        new THREE.MeshBasicMaterial({ color: 0xf2f5f8, side: THREE.DoubleSide }),
+    );
+    cockpitEnvTop.position.set(0, 18, -12);
+    cockpitEnvTop.lookAt(0, 0, 0);
+    cockpitEnvScene.add(cockpitEnvTop);
+    const cockpitEnvBottom = new THREE.Mesh(
+        new THREE.PlaneGeometry(40, 40),
+        new THREE.MeshBasicMaterial({ color: 0x3a4046, side: THREE.DoubleSide }),
+    );
+    cockpitEnvBottom.position.set(0, -16, 8);
+    cockpitEnvBottom.lookAt(0, 0, 0);
+    cockpitEnvScene.add(cockpitEnvBottom);
+    const cockpitPmrem = new THREE.PMREMGenerator(renderer);
+    cockpitScene.environment = cockpitPmrem.fromScene(cockpitEnvScene, 0.06).texture;
+    cockpitPmrem.dispose();
+
+    const cockpitDir = new THREE.DirectionalLight(0xffffff, 1.6);
+    cockpitDir.position.set(1, 0.5, 0.7);
+    cockpitScene.add(cockpitDir);
+
+    const cockpitSun = new THREE.PointLight(0xffffff, 3.0, 8000, 1.0);
+    cockpitScene.add(cockpitSun);
+
+    const cockpitStarLight = new THREE.PointLight(0xffffff, 0, 1, 2);
+    cockpitScene.add(cockpitStarLight);
+    const cockpitStarPos = new THREE.Vector3();
+
+    cockpitScene.add(new THREE.AmbientLight(0x334455, 0.6));
+
     const player = ship.makePlayerShip();
-    camera.add(player);
+    cockpitCamera.add(player);
     player.position.set(0, -6, 12);
     player.scale.set(3, 0.1, 3);
-    player.visible = false;
     scene.add(camera);
+
+    function syncCockpitCamera() {
+        cockpitCamera.position.copy(camera.position);
+        cockpitCamera.quaternion.copy(camera.quaternion);
+        cockpitCamera.updateMatrixWorld(true);
+        const starLight = currentStarHandle && currentStarHandle.light;
+        if (starLight) {
+            starLight.getWorldPosition(cockpitStarPos);
+            cockpitStarLight.position.copy(cockpitStarPos);
+            cockpitStarLight.color.copy(starLight.color);
+            cockpitStarLight.intensity = starLight.intensity;
+            cockpitStarLight.distance = starLight.distance;
+            cockpitStarLight.decay = starLight.decay;
+        } else {
+            cockpitStarLight.intensity = 0;
+        }
+    }
+
+    function renderCockpit() {
+        syncCockpitCamera();
+        renderer.autoClear = false;
+        renderer.clearDepth();
+        renderer.render(cockpitScene, cockpitCamera);
+        renderer.autoClear = true;
+    }
 
     // ------------------------------------------------------------------------|
     //  Система текущей звезды: светило + планеты
@@ -1923,6 +1989,7 @@ function animate()
     const time = clock.elapsedTime;
 
     BREATH.begin(camera);   // снять «дыхание» прошлого кадра до игровой логики
+    syncCockpitCamera();
 
     // updateRadar(dt);
     // radar.render();
@@ -1953,6 +2020,7 @@ function animate()
       if (F4PANEL) F4PANEL.hideMarker();
       BREATH.end(camera, time);
       composer.render();
+      renderCockpit();
       requestAnimationFrame(animate);
       return;
     }
@@ -1961,6 +2029,7 @@ function animate()
     {   if (F4PANEL) F4PANEL.hideMarker();
         BREATH.end(camera, time);
         composer.render();
+        renderCockpit();
         requestAnimationFrame(animate);
         return;
     }
@@ -2319,6 +2388,7 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         updateStationMarker();
 
         composer.render();
+        renderCockpit();
         explosionSystem.update(dt);
         radar.render(); 
 
@@ -2334,6 +2404,8 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
     
         camera.aspect = innerWidth / innerHeight;
         camera.updateProjectionMatrix();
+        cockpitCamera.aspect = innerWidth / innerHeight;
+        cockpitCamera.updateProjectionMatrix();
         renderer.setSize(innerWidth, innerHeight);
         composer.setSize(innerWidth, innerHeight);
         

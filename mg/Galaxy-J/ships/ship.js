@@ -117,21 +117,29 @@ class Ship
     makePlayerShip()
     {   const group = new THREE.Group();
         const body  = new THREE.Mesh(
-          new THREE.ConeGeometry(6, 22, 8),
+          new THREE.CylinderGeometry(
+  4,    // radiusTop — обрезанный нос
+  12,   // radiusBottom — основание
+  22,   // height
+  8,    // radialSegments
+  4,    // heightSegments
+  false // openEnded
+),
           new THREE.MeshStandardMaterial({
-            color: 0x337744,
-            metalness: 0.7,
-            roughness: 0.4,
+            color: 0x537744,
+            metalness: 0.9,
+            roughness: 0.8,
           }),
         );
-        body.rotation.x = Math.PI / 2;
-        body.position.z = -8;
+        body.rotation.x = -Math.PI / 2;
+        body.position.y = -100;
+        body.position.z = -10;
         group.add(body);
 
         const wing = new THREE.Mesh(
           new THREE.BoxGeometry(20, 1, 6),
           new THREE.MeshStandardMaterial({
-            color: 0x446633,
+            color: 0x546633,
             metalness: 0.8,
             roughness: 0.5,
           }),
@@ -140,7 +148,7 @@ class Ship
         group.add(wing);
 
         const cockpit = new THREE.Mesh(
-          new THREE.SphereGeometry(3, 12, 8),
+          new THREE.SphereGeometry(3, 6, 8),
           new THREE.MeshStandardMaterial({
             color: 0x1e5c28, /// 🍈
             metalness: 0.35,
@@ -149,7 +157,7 @@ class Ship
             emissiveIntensity: 0.18,
           }),
         );
-        cockpit.position.set(0, 2, -4);
+        cockpit.position.set(0, 2, -3);
         cockpit.scale.set(1, 0.7, 1.6);
         group.add(cockpit);
 
@@ -158,7 +166,7 @@ class Ship
           toneMapped: false,
         });
         const eng1 = new THREE.Mesh(
-          new THREE.CylinderGeometry(2, 2.5, 3, 12),
+          new THREE.CylinderGeometry(4, 2.5, 3, 12),
           engMat,
         );
         eng1.rotation.x = Math.PI / 2;
