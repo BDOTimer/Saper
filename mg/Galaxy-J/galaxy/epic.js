@@ -15,7 +15,6 @@ const EPIC = (() => {
 
   let flareEl = null;
   let coreEl = null;
-  let streakEl = null;
   let ghostEls = [];
   let flareOpacity = 0;
   let smoothX = 0;
@@ -110,14 +109,11 @@ const EPIC = (() => {
       float filaments = smoothstep(0.52, 1.0, n1 * 0.62 + n2 * 0.38);
       filaments *= pow(falloff, 2.6);
 
-      float streak = exp(-abs(p.y) * 46.0) * exp(-abs(p.x) * 1.35);
-
       vec3 col = uCoreColor * core * 2.6;
       col += uCoreColor * limb * 0.7;
       col += uColor * (glow * 0.55 + halo * 0.52);
       col += uColor * rays * 0.50;
       col += uColor * filaments * 0.65;
-      col += uColor * streak * 0.35;
 
       col *= uIntensity;
 
@@ -215,23 +211,6 @@ const EPIC = (() => {
         filter: blur(2px);
         will-change: transform, width, height;
       }
-      .epic-flare__streak {
-        position: absolute;
-        left: 0;
-        height: 2px;
-        width: 100%;
-        transform: translateY(-50%);
-        background: linear-gradient(
-          90deg,
-          transparent,
-          rgba(255, 226, 160, 0.32),
-          rgba(255, 255, 255, 0.75),
-          rgba(255, 226, 160, 0.32),
-          transparent
-        );
-        filter: blur(0.6px);
-        will-change: transform, opacity;
-      }
       .epic-flare__ghost {
         position: absolute;
         left: 0;
@@ -252,10 +231,6 @@ const EPIC = (() => {
     coreEl = document.createElement("div");
     coreEl.className = "epic-flare__core";
     flareEl.appendChild(coreEl);
-
-    streakEl = document.createElement("div");
-    streakEl.className = "epic-flare__streak";
-    flareEl.appendChild(streakEl);
 
     for (let i = 0; i < 3; i++) {
       const g = document.createElement("div");
@@ -440,11 +415,6 @@ const EPIC = (() => {
       coreEl.style.width = coreSize.toFixed(0) + "px";
       coreEl.style.height = coreSize.toFixed(0) + "px";
       coreEl.style.transform = `translate(${smoothX.toFixed(1)}px, ${smoothY.toFixed(1)}px) translate(-50%, -50%)`;
-    }
-
-    if (streakEl) {
-      streakEl.style.top = smoothY.toFixed(1) + "px";
-      streakEl.style.opacity = (flareOpacity * 0.65 * glareT).toFixed(3);
     }
 
     const cx = w * 0.5;
