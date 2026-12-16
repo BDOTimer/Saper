@@ -56,7 +56,7 @@
 'use strict';
 
 const MUS_URL = new URL('g-mus-fon.js', import.meta.url);
-const RADIO_URL = new URL('../js/radio-overlay.js', import.meta.url);
+const RADIO_URL = new URL('../js/radio-overlay.js?v=3', import.meta.url);
 
 const DEFAULTS = {
     radioUrl   : 'https://stream.cassiopeia-station.ru:5015/stream',

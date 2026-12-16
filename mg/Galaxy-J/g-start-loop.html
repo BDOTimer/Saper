@@ -20,7 +20,7 @@
     />
     
     <link rel="stylesheet" href="./css/main.css" />
-    <link rel="stylesheet" href="./css/ui-cursor.css" />
+    <link rel="stylesheet" href="./css/ui-cursor.css?v=3" />
     <link rel="stylesheet" href="css/station-trade.css">
 
   </head>
@@ -266,7 +266,7 @@
 <!-- Общие глобальный Набор Функций -->
 <script defer src="./js/core/gj.js"></script>
 <script defer src="./js/foos.js"></script>
-<script defer src="./js/ui-cursor.js"></script>
+<script defer src="./js/ui-cursor.js?v=3"></script>
 <script defer src="person/profile-store.js"></script>
 <script defer src="./ui/settings.js"></script>
 <script defer src="./ui/heroes-list.js"></script>
@@ -303,6 +303,7 @@
 <script defer src="./ui/help.js"></script>
 <script defer src="./ui/f4-panel.js"></script>
 <script defer src="./ui/f5-overlay.js"></script>
+<script defer src="./ui/equipment-panel.js?v=4"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
 
 <!-- Собираем публичные имена классических скриптов в единый namespace GJ -->
@@ -377,6 +378,7 @@
       HELP,
       F4PANEL,
       F5PANEL,
+      EQUIPMENT,
       SNDS,
       ModelTradeA,
       Settings,
@@ -674,6 +676,42 @@ GJ.export("HUD", HUD);
     F5PANEL.init({ getShip: () => ship });
 
     // ----------------------------------------------------
+    //  Панель Оборудования (ПО)
+    // ----------------------------------------------------
+    EQUIPMENT.init({ onToggle: showCursor, onHover: showCursor });
+    EQUIPMENT.register({
+        id: "refueler",
+        title: "ЗАПРАВЩИК",
+        hotkey: "F5",
+        icon:
+            '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+            '<rect x="5" y="3.5" width="9" height="17" rx="1.5"/>' +
+            '<path d="M8 3.5V2h3v1.5"/>' +
+            '<path d="M8 8h3"/>' +
+            '<path d="M14 9h2.2a1.3 1.3 0 0 1 1.3 1.3v6.2a1.6 1.6 0 0 0 3.2 0V9.4l-2-2"/>' +
+            "</svg>",
+        activate: () => {
+            F5PANEL.toggle();
+            showCursor();
+        },
+    });
+    EQUIPMENT.register({
+        id: "station-pointer",
+        title: "УКАЗАТЕЛЬ СТАНЦИИ",
+        hotkey: "F4",
+        icon:
+            '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+            '<circle cx="12" cy="12" r="3"/>' +
+            '<circle cx="12" cy="12" r="7" stroke-dasharray="2 2.6"/>' +
+            '<path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/>' +
+            "</svg>",
+        activate: () => {
+            F4PANEL.toggle();
+            showCursor();
+        },
+    });
+
+    // ----------------------------------------------------
     //  Враг
     // ----------------------------------------------------
     EnemyA.init(scene, camera);
@@ -743,7 +781,7 @@ GJ.export("HUD", HUD);
     function showCursor() {
         document.body.classList.remove("hide-cursor");
         clearTimeout(cursorTimer);
-        cursorTimer = setTimeout(hideCursor, 2000);
+        cursorTimer = setTimeout(hideCursor, 4000);
     }
       
     ["mousedown", "pointerdown", "touchstart", "wheel"].forEach(
@@ -896,7 +934,7 @@ GJ.export("HUD", HUD);
     cockpitEnvBottom.lookAt(0, 0, 0);
     cockpitEnvScene.add(cockpitEnvBottom);
     const cockpitPmrem = new THREE.PMREMGenerator(renderer);
-    cockpitScene.environment = cockpitPmrem.fromScene(cockpitEnvScene, 0.06).texture;
+    cockpitScene.environment = cockpitPmrem.fromScene(cockpitEnvScene, 0.04).texture;
     cockpitPmrem.dispose();
 
     const cockpitDir = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -1332,6 +1370,11 @@ GJ.export("HUD", HUD);
         }
         if (F4PANEL.isOpen()) {
           F4PANEL.close();
+          e.preventDefault();
+          return;
+        }
+        if (EQUIPMENT.isOpen()) {
+          EQUIPMENT.close();
           e.preventDefault();
           return;
         }

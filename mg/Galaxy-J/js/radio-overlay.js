@@ -116,6 +116,12 @@
   /* под #radio-overlay, чтобы не конфликтовать со стилями страницы-    */
   /* хозяина. Визуальный результат полностью идентичен оригиналу.       */
 
+  var radioScriptSrc = (document.currentScript && document.currentScript.src) || "";
+  var HAND_CURSOR =
+    'url("' +
+    new URL(radioScriptSrc ? "../res/cursor/hand-32.png" : "res/cursor/hand-32.png", radioScriptSrc || location.href).href +
+    '") 4 0, pointer';
+
   var CSS = `
     /* ── Контейнер-оверлей ── */
     #radio-overlay {
@@ -326,7 +332,7 @@
       border: 1px solid rgba(51,255,136,.35);
       box-shadow: inset 0 0 8px rgba(0,255,136,.1);
       outline: none;
-      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
+      cursor: ${HAND_CURSOR};
       margin: 0;
     }
     #radio-overlay .volume-slider::-webkit-slider-thumb {
@@ -336,7 +342,7 @@
       border-radius: 2px;
       background: #a8ffd0;
       box-shadow: 0 0 10px #00ff88;
-      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
+      cursor: ${HAND_CURSOR};
       transition: all .15s ease;
       margin-top: -1px;
     }
@@ -350,7 +356,7 @@
       border-radius: 2px;
       background: #a8ffd0;
       box-shadow: 0 0 10px #00ff88;
-      cursor: url("../res/cursor/hand-64.png") 8 0, pointer;
+      cursor: ${HAND_CURSOR};
     }
     #radio-overlay .volume-slider::-moz-range-track {
       height: 10px;

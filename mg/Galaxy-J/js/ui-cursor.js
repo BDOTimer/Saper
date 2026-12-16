@@ -4,7 +4,7 @@
 (() => {
   const src = document.currentScript && document.currentScript.src;
   const base = new URL("../res/cursor/", src || location.href).href;
-  const HAND = 'url("' + base + 'hand-64.png") 22 0, pointer';
+  const HAND = 'url("' + base + 'hand-32.png") 11 0, pointer';
 
   const SEL = [
     "a[href]", "button", "input", "label", "select", "summary",
