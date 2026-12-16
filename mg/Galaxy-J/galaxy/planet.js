@@ -345,11 +345,14 @@ function computeParams1(star, planetIndex, opts = {})
     const epic      = !!opts.epic;
     const pop       = Math.max(0, star.population || 0);
     const popFactor = Math.min(1, Math.log10(pop + 1) / 10);
-    const heroMin   = SCALE ? SCALE.HERO_RADIUS_MIN : 4600;
-    const heroMax   = SCALE ? SCALE.HERO_RADIUS_MAX : 5800;
+    const heroMin   = SCALE ? SCALE.HERO_RADIUS_MIN : 300;
+    const heroMax   = SCALE ? SCALE.HERO_RADIUS_MAX : 400;
+    const otherBase = SCALE ? SCALE.OTHER_RADIUS_BASE : 30;
+    const otherPop  = SCALE ? SCALE.OTHER_RADIUS_POP : 40;
+    const otherJit  = SCALE ? SCALE.OTHER_RADIUS_JITTER : 50;
     const radius    = epic
       ? heroMin + rng() * (heroMax - heroMin)
-      : 50 + popFactor * 170 + rng() * 200;
+      : otherBase + popFactor * otherPop + rng() * otherJit;
 
     // ---------------------------------------------------------------
     //  Атмосфера
@@ -378,9 +381,9 @@ function computeParams1(star, planetIndex, opts = {})
     // ---------------------------------------------------------------
     //  Кольца
     // ---------------------------------------------------------------
-    const hasRings  = !epic && rng() > 0.78 && radius > 200;
-    const ringInner = radius * 1.6 + rng() * 20;
-    const ringOuter = ringInner + 40 + rng() * 80;
+    const hasRings  = !epic && rng() > 0.78 && radius > 90;
+    const ringInner = radius * 1.6 + rng() * radius * 0.15;
+    const ringOuter = ringInner + radius * (0.3 + rng() * 0.5);
 
     // Цвет кольца: смесь суши и гор, но со своим hue-сдвигом
     const ringHSL = { h: 0, s: 0, l: 0 };
@@ -909,13 +912,11 @@ class PlanetsManager
 
     // Космический масштаб:
     //   #arrivalDir — направление ОТ звезды К точке выхода из гиперпрыжка;
-    //   #revealScale — текущий визуальный масштаб планет (0..1), растёт при подлёте.
+    //   #revealScale — текущий визуальный масштаб планет (0..1): линейно
+    //   растёт от 2% на дистанции выхода до 100% у звезды и так же уменьшается
+    //   при удалении.
     #arrivalDir  = null;
     #revealScale = 0;
-    // «Система проявлена»: после первого полного раскрытия планеты больше не
-    // сжимаются и не исчезают, даже если улететь от звезды или облететь планету
-    // с ночной стороны. Сбрасывается только при новом кадре прибытия.
-    #revealed    = false;
 
     get planets(){ return this.#planets; }
     get revealScale(){ return this.#revealScale; }
@@ -929,10 +930,9 @@ class PlanetsManager
     {   return this.#starPos;
     }
 
-    /// Сбросить «проявленность» системы (новый выход из прыжка / рестарт).
+    /// Сбросить визуальный масштаб (новый выход из прыжка / рестарт).
     restartReveal()
     {
-        this.#revealed = false;
         this.#revealScale = 0;
         for (const p of this.#planets) p.mesh.visible = false;
     }
@@ -1023,7 +1023,20 @@ class PlanetsManager
         const heroPhi = rng() * Math.PI * 2;
         const heroDir = dirFromAngles(heroTheta, heroPhi);
 
-        let heroOrbit = 0;
+        // Орбиты в компактной системе 2000–5000 от звезды.
+        // Герой — на дальней орбите 4000–5000: станция на 2.6–3.0 R героя
+        // остаётся вне ауры светила. Прочие — равномерными слотами в 2000–3300
+        // с малым джиттером, чтобы планеты и их кольца не перекрывались.
+        const heroOrbit = num("HERO_ORBIT_MIN", 4000) +
+            rng() * (num("HERO_ORBIT_MAX", 5000) - num("HERO_ORBIT_MIN", 4000));
+
+        const orbitMin = num("OTHER_ORBIT_MIN", 2000);
+        const orbitMax = num("OTHER_ORBIT_MAX", 3300);
+        const orbitJitter = num("OTHER_ORBIT_JITTER", 20);
+        const planetOrbitMin = num("PLANET_ORBIT_MIN", 2000);
+        const planetOrbitMax = num("PLANET_ORBIT_MAX", 5000);
+        const othersCount = Math.max(1, count - 1);
+        const othersSpan = (orbitMax - orbitMin) / othersCount;
 
         for (let i = 0; i < count; i++)
         {
@@ -1035,7 +1048,7 @@ class PlanetsManager
                 theta     = heroTheta;
                 phi       = heroPhi;
                 planetDir = heroDir;
-                orbit     = 20000; // предварительно; уточним после генерации радиуса
+                orbit     = heroOrbit;
             } else {
                 theta = deg(
                     num("OTHER_ANGLE_MIN_DEG", 52) +
@@ -1043,10 +1056,10 @@ class PlanetsManager
                 );
                 phi       = rng() * Math.PI * 2;
                 planetDir = dirFromAngles(theta, phi);
-                orbit     = heroOrbit +
-                    num("OTHER_ORBIT_OFFSET", 2600) +
-                    (i - 1) * num("OTHER_ORBIT_STEP", 1950) +
-                    rng() * num("OTHER_ORBIT_JITTER", 900);
+                orbit     = orbitMin +
+                    (i - 0.5) * othersSpan +
+                    (rng() - 0.5) * 2 * orbitJitter;
+                orbit = THREE.MathUtils.clamp(orbit, planetOrbitMin, planetOrbitMax);
             }
 
             const pos = planetDir.clone().multiplyScalar(orbit);
@@ -1059,15 +1072,6 @@ class PlanetsManager
                 starLightColor,
                 seed        : star.seed
             });
-
-            // Героическая планета: орбита привязана к её огромному радиусу.
-            // Станция на орбите 2.6–3.0 R остаётся далеко от светила.
-            if (isHero) {
-                orbit = p.params.radius * num("HERO_ORBIT_MULT", 3.6) +
-                        num("HERO_ORBIT_ADD", 2500);
-                heroOrbit = orbit;
-                pos.copy(planetDir).multiplyScalar(orbit);
-            }
 
             // =========================================================
             // Рандомная ориентация планеты (кватернион)
@@ -1105,11 +1109,10 @@ class PlanetsManager
 
     ///----------------------------------------------------
     /// Видимость планет по расстоянию до звезды.
-    ///   В точке выхода (36 000) планет нет — только спичечная головка звезды.
-    ///   При подлёте (33 000 → 21 000) они плавно «проявляются»: реальный размер
-    ///   растёт от 2% до 100%, поэтому на горизонте не возникает внезапного
-    ///   гигантского диска. Готовая планета в ~110–280 раз больше станции
-    ///   (станция — точка на её фоне). Столкновения используют полный радиус.
+    ///   На выходе из прыжка (36 000) масштаб 2%, у звезды — 100%.
+    ///   Изменение линейное на всей дистанции полёта и обратимое:
+    ///   при удалении от звезды планеты снова уменьшаются. Планеты всегда
+    ///   видимы (вне прыжка); столкновения используют полный радиус.
     ///   hidden === true — прыжок: система полностью скрыта.
     ///----------------------------------------------------
     applyVisibility(viewerPos, hidden = false)
@@ -1117,42 +1120,17 @@ class PlanetsManager
         const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
         const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
 
-        const hideAll = () => {
+        if (hidden || !viewerPos || !this.#starPos) {
             this.#revealScale = 0;
             for (const p of this.#planets) p.mesh.visible = false;
-        };
-
-        if (hidden || !viewerPos || !this.#starPos) {
-            hideAll();
-            return;
-        }
-
-        // Система уже была раскрыта при подлёте — держим полный размер.
-        if (this.#revealed) {
-            this.#revealScale = 1;
-            for (const p of this.#planets) {
-                p.mesh.visible = true;
-                p.mesh.scale.setScalar(1);
-            }
             return;
         }
 
         const distToStar = viewerPos.distanceTo(this.#starPos);
-        const far  = num("PLANET_REVEAL_FAR", 33000);
-        const near = num("PLANET_REVEAL_NEAR", 21000);
-        const k    = THREE.MathUtils.clamp((far - distToStar) / (far - near), 0, 1);
-
-        if (k <= 0.0001) {
-            hideAll();
-            return;
-        }
-
-        if (k >= 1) {
-            this.#revealed = true;
-        }
-
+        const fullDist = num("ARRIVAL_DISTANCE", 36000);
+        const k    = THREE.MathUtils.clamp(1 - distToStar / fullDist, 0, 1);
         const minScale = num("PLANET_REVEAL_MIN_SCALE", 0.02);
-        const scale    = minScale + (1 - minScale) * Math.pow(k, 2.2);
+        const scale    = minScale + (1 - minScale) * k;
         this.#revealScale = scale;
 
         for (const p of this.#planets) {
@@ -1234,7 +1212,6 @@ class PlanetsManager
         this.#starPos = null;
         this.#arrivalDir = null;
         this.#revealScale = 0;
-        this.#revealed = false;
     }
 
     getMaxDanger(pos)

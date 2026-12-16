@@ -42,11 +42,20 @@ const StarA = (() => {
     const tech = Math.max(1, Math.min(15, star.tech | 0));
     const danger = typeof star.danger === "number" ? star.danger : 0;
 
-    const radiusBase = {
-      "red-dwarf": 60, orange: 90, yellow: 120, "white-blue": 140, "blue-giant": 180,
-    }[klass];
+    const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+    const num = (key, fallback) => (S && typeof S[key] === "number") ? S[key] : fallback;
+    const rMin = num("STAR_RADIUS_MIN", 500);
+    const rMax = num("STAR_RADIUS_MAX", 1000);
 
-    const radius = radiusBase + rng() * 40;
+    const band = {
+      "red-dwarf":  [0.00, 0.20],
+      orange:       [0.16, 0.40],
+      yellow:       [0.36, 0.64],
+      "white-blue": [0.60, 0.84],
+      "blue-giant": [0.76, 1.00],
+    }[klass] || [0.36, 0.64];
+
+    const radius = rMin + (rMax - rMin) * (band[0] + rng() * (band[1] - band[0]));
     
     // Масштаб короны по умолчанию — 1.1 (жёстко, без случайного разброса).
     // Яркость/размер короны не должны превращать светило в «простыню».
@@ -397,7 +406,10 @@ const StarA = (() => {
 
       const getDangerLevel = (playerPosition) => {
         if (!playerPosition) return 0;
-        const DangerRangeFactor = 3;
+        const S = (typeof COSMOS !== "undefined" && COSMOS) ? COSMOS : null;
+        const DangerRangeFactor = (S && typeof S.STAR_DANGER_RANGE_FACTOR === "number")
+          ? S.STAR_DANGER_RANGE_FACTOR
+          : 1.25;
         const worldPos = new THREE.Vector3();
         mesh.getWorldPosition(worldPos);
 
