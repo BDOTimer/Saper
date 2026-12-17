@@ -18,6 +18,8 @@
     "Pers",
     "CargoA",
     "Ship",
+    "ShipB",
+    "ShipsMan",
     "Game",
     "ModelTradeA",
     "PlanetsManager",

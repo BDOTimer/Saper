@@ -44,6 +44,7 @@ class Game
         const UniverseJS = (GJ && GJ.get("UniverseJS")) || root.UniverseJS;
         const Pers = (GJ && GJ.get("Pers")) || root.Pers;
         const Ship = (GJ && GJ.get("Ship")) || root.Ship;
+        const ShipsMan = (GJ && GJ.get("ShipsMan")) || root.ShipsMan || null;
 
         // Universe создаётся «чистым» — реальный seed/amount могут быть
         // перезаписаны в this.load(), когда подтянем save из профиля.
@@ -56,7 +57,30 @@ class Game
             universe: this.universe
         });
 
-        this.ship = options.ship ?? new Ship(options.shipOptions);
+        this.shipId = options.shipId ?? (
+            ShipsMan && typeof ShipsMan.getActive === "function"
+                ? ShipsMan.getActive()
+                : "ship.js"
+        );
+        this.shipMount = options.shipMount ?? (
+            ShipsMan && typeof ShipsMan.getMount === "function"
+                ? ShipsMan.getMount(this.shipId)
+                : null
+        );
+
+        if (options.ship) {
+            this.ship = options.ship;
+        } else if (ShipsMan && typeof ShipsMan.create === "function") {
+            try {
+                this.ship = ShipsMan.create(this.shipId, options.shipOptions);
+            } catch (err) {
+                if (typeof Ship !== "function") throw err;
+                console.warn("[Game] ShipsMan.create failed, fallback Ship:", err);
+                this.ship = new Ship(options.shipOptions);
+            }
+        } else {
+            this.ship = new Ship(options.shipOptions);
+        }
 
         this.hyper = options.hyper ?? {
             active: false,
@@ -82,6 +106,17 @@ class Game
 
         this._restoreCamera();
         this._setupRender  ();
+    }
+
+    makePlayerModel()
+    {
+        const model = this.ship.makePlayerShip();
+        const mount = this.shipMount;
+        if (mount && Array.isArray(mount.position) && Array.isArray(mount.scale)) {
+            model.position.set(mount.position[0], mount.position[1], mount.position[2]);
+            model.scale.set(mount.scale[0], mount.scale[1], mount.scale[2]);
+        }
+        return model;
     }
 
     // ------------------------------------------------------------
