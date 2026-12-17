@@ -19,6 +19,7 @@
     "CargoA",
     "Ship",
     "ShipB",
+    "ShipC",
     "ShipsMan",
     "Game",
     "ModelTradeA",

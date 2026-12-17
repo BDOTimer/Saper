@@ -20,6 +20,12 @@
       ctorName: "ShipB",
       mount: { position: [0, 0, 0], scale: [1, 1, 1] },
     },
+    "ship-c.js": {
+      id: "ship-c.js",
+      file: "ship-c.js",
+      ctorName: "ShipC",
+      mount: { position: [0, 0, 0], scale: [1, 1, 1] },
+    },
   };
 
   const ALIASES = {
@@ -30,6 +36,11 @@
     "ship-b.js": "ship-b.js",
     "ship_b": "ship-b.js",
     "ship_b.js": "ship-b.js",
+    "shipc": "ship-c.js",
+    "ship-c": "ship-c.js",
+    "ship-c.js": "ship-c.js",
+    "ship_c": "ship-c.js",
+    "ship_c.js": "ship-c.js",
   };
 
   const scriptLoads = new Map();
