@@ -303,6 +303,7 @@
 <script defer src="./ui/help.js"></script>
 <script defer src="./ui/f4-panel.js"></script>
 <script defer src="./ui/f5-overlay.js"></script>
+<script defer src="./ui/ship-test-panel.js?v=1"></script>
 <script defer src="./ui/equipment-panel.js?v=4"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
 
@@ -378,6 +379,7 @@
       HELP,
       F4PANEL,
       F5PANEL,
+      SHIP_TEST,
       EQUIPMENT,
       SNDS,
       ModelTradeA,
@@ -626,7 +628,7 @@ GJ.export("HUD", HUD);
 
     // Удобные алиасы (для читаемости кода ниже)
     const pers = game.pers;
-    const ship = game.ship;
+    let ship = game.ship;
 
     // ----------------------------------------------------
     //  J — ускорение хода ×20 (скорость, разгон, минимум и максимум).
@@ -635,9 +637,9 @@ GJ.export("HUD", HUD);
     //  Знак скорости сохраняется: задний ход тоже ускоряется ×20.
     // ----------------------------------------------------
     const SPEED_BOOST = Number(COSMOS.SPEED_BOOST_FACTOR) || 20;
-    const BASE_MAX_SPEED = ship.maxSpeed;
-    const BASE_MIN_SPEED = ship.minSpeed;
-    const BASE_THR_ACCEL = ship.THR.accel;
+    let BASE_MAX_SPEED = ship.maxSpeed;
+    let BASE_MIN_SPEED = ship.minSpeed;
+    let BASE_THR_ACCEL = ship.THR.accel;
     let speedBoostActive = false;
 
     function applySpeedBoostUI()
@@ -712,6 +714,19 @@ GJ.export("HUD", HUD);
             "</svg>",
         activate: () => {
             F4PANEL.toggle();
+            showCursor();
+        },
+    });
+    EQUIPMENT.register({
+        id: "ship-test",
+        title: "ТЕСТ КОРАБЛЯ",
+        icon:
+            '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+            '<path d="M3 15l5-3.5 4 1.5 4-1.5 5 3.5-4 2-5-1.5L7 17z"/>' +
+            '<path d="M12 3.5v5M8.4 7.2L12 8.8l3.6-1.6"/>' +
+            "</svg>",
+        activate: () => {
+            SHIP_TEST.open();
             showCursor();
         },
     });
@@ -955,9 +970,96 @@ GJ.export("HUD", HUD);
 
     cockpitScene.add(new THREE.AmbientLight(0x334455, 0.6));
 
-    const player = game.makePlayerModel();
+    let player = game.makePlayerModel();
     cockpitCamera.add(player);
     scene.add(camera);
+
+    function disposeShipModel(root) {
+        if (!root) return;
+        root.traverse((o) => {
+            if (o.geometry && typeof o.geometry.dispose === "function") o.geometry.dispose();
+            const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            for (const mat of mats) {
+                if (!mat) continue;
+                if (mat.map && typeof mat.map.dispose === "function") mat.map.dispose();
+                if (typeof mat.dispose === "function") mat.dispose();
+            }
+        });
+    }
+
+    function switchPlayerShip(id) {
+        if (!ShipsMan) return { ok: false, message: "SHIPSMAN НЕДОСТУПЕН" };
+        const normalized = typeof ShipsMan.resolve === "function" ? ShipsMan.resolve(id) : id;
+        if (!normalized) return { ok: false, message: "НЕИЗВЕСТНАЯ МОДЕЛЬ" };
+        if (normalized === game.shipId) return { ok: true, id: normalized };
+        if (pers.dead) return { ok: false, message: "КОРАБЛЬ НЕДОСТУПЕН" };
+        if (game.hyper.active) return { ok: false, message: "ПЕРЕКЛЮЧЕНИЕ В ГИПЕРПРЫЖКЕ НЕДОСТУПНО" };
+        if (game.isDock) return { ok: false, message: "ПЕРЕКЛЮЧЕНИЕ В ДОКЕ НЕДОСТУПНО" };
+
+        const oldShip = ship;
+        const oldId = game.shipId;
+        const oldMount = game.shipMount;
+        let newShip;
+        try {
+            newShip = ShipsMan.create(normalized);
+        } catch (err) {
+            console.error("[SHIP_TEST] create:", err);
+            return { ok: false, message: "НЕ УДАЛОСЬ ЗАГРУЗИТЬ МОДЕЛЬ" };
+        }
+
+        newShip.cargo = oldShip.cargo;
+        newShip.fuel = oldShip.fuel;
+        const shieldRatio = oldShip.SHIELDMAX > 0 ? oldShip.shield / oldShip.SHIELDMAX : 1;
+        newShip.shield = Math.max(0, Math.min(newShip.SHIELDMAX, shieldRatio * newShip.SHIELDMAX));
+        newShip.angVel.pitch = 0;
+        newShip.angVel.yaw = 0;
+        newShip.angVel.roll = 0;
+
+        BASE_MAX_SPEED = newShip.maxSpeed;
+        BASE_MIN_SPEED = newShip.minSpeed;
+        BASE_THR_ACCEL = newShip.THR.accel;
+        if (speedBoostActive) {
+            newShip.maxSpeed *= SPEED_BOOST;
+            newShip.minSpeed *= SPEED_BOOST;
+            newShip.THR.accel *= SPEED_BOOST;
+        }
+        newShip.speed = Math.max(newShip.minSpeed, Math.min(newShip.maxSpeed, oldShip.speed));
+
+        game.ship = newShip;
+        game.shipId = normalized;
+        game.shipMount = ShipsMan.getMount(normalized);
+
+        let newPlayer;
+        try {
+            newPlayer = game.makePlayerModel();
+        } catch (err) {
+            console.error("[SHIP_TEST] makePlayerModel:", err);
+            game.ship = oldShip;
+            game.shipId = oldId;
+            game.shipMount = oldMount;
+            return { ok: false, message: "ОШИБКА СОЗДАНИЯ МОДЕЛИ" };
+        }
+
+        if (player && player.parent) player.parent.remove(player);
+        disposeShipModel(player);
+        player = newPlayer;
+        cockpitCamera.add(player);
+        ship = newShip;
+        if (GALAXY && typeof GALAXY.setShip === "function") GALAXY.setShip(newShip);
+        if (typeof ShipsMan.setActive === "function") ShipsMan.setActive(normalized);
+        updateHUD();
+        return { ok: true, id: normalized };
+    }
+
+    if (SHIP_TEST) {
+        SHIP_TEST.init({
+            getShips: () => (ShipsMan && typeof ShipsMan.list === "function"
+                ? ShipsMan.list()
+                : ["ship.js", "ship-b.js", "ship-c.js"]),
+            getActiveId: () => game.shipId,
+            onSelect: switchPlayerShip,
+        });
+    }
 
     function syncCockpitCamera() {
         cockpitCamera.position.copy(camera.position);
@@ -1117,6 +1219,7 @@ GJ.export("HUD", HUD);
             GALAXY.isOpen() ||
             HELP.isOpen() ||
             F5PANEL.isOpen() ||
+            SHIP_TEST.isOpen() ||
             pers.dead
         ) {
             hide();
@@ -1312,6 +1415,12 @@ GJ.export("HUD", HUD);
     const keys = {};
 
     addEventListener("keydown", (e) =>{
+      if (SHIP_TEST.isOpen()) {
+        if (e.code === "Escape") SHIP_TEST.close();
+        e.preventDefault();
+        return;
+      }
+
       // F4: компактный оверлей с живой дистанцией до станции
       if (e.code === "F4") {
         e.preventDefault();
@@ -2071,7 +2180,7 @@ function animate()
       return;
     }
 
-    if (HELP.isOpen() || F5PANEL.isOpen())
+    if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen())
     {   if (F4PANEL) F4PANEL.hideMarker();
         BREATH.end(camera, time);
         composer.render();
