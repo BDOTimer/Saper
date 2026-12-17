@@ -1264,10 +1264,10 @@
         { id: "muzzle2", label: "muzzle R", desc: "дуло правой пушки", obj: muzzleR },
       ];
       group.userData.shipModel = "ship-c.js";
-      group.userData.cameraMode = "orbit";
+      group.userData.cameraMode = "pilot";
       group.userData.cameraView = {
-        position: [8.4, 6.6, 12.8],
-        target: [0, -0.3, 6.4],
+        position: [0, 0, 0],
+        target: [0, 0, -10],
       };
 
       return group;
