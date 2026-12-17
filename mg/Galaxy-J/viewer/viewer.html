@@ -193,6 +193,13 @@
   .ctx-num input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
   .ctx-num input::-webkit-outer-spin-button,
   .ctx-num input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .ctx-xyz { flex: 1; display: flex; gap: 4px; min-width: 0; }
+  .ctx-xyz input[type="number"] {
+    flex: 1 1 0; width: 0; min-width: 0; padding: 4px 2px; text-align: center;
+    appearance: textfield; -moz-appearance: textfield;
+  }
+  .ctx-xyz input::-webkit-outer-spin-button,
+  .ctx-xyz input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
   #rightCol { flex: 1; position: relative; min-width: 0; background: rgba(0,0,0,0.20); }
   #sceneWrap { position: absolute; inset: 0; }
   #sceneWrap canvas { display: block; width: 100%; height: 100%; }
@@ -266,6 +273,7 @@ let gridOn = true;
 let axesOn = true;
 let dirLight = null;
 let pointLight = null;
+let hemiLight = null;
 let composer = null;
 let bloomPass = null;
 let starfield = null;
@@ -294,6 +302,7 @@ const STAR_OBJECTS = [
   { name: "enemy-a.js", path: "galaxy/enemy-a.js", type: "enemy" },
   { name: "dust.js", path: "gen-props/dust.js", type: "dust" },
   { name: "skystar.js", path: "galaxy/skystar.js", type: "skystar" },
+  { name: "ship.js", path: "ships/ship.js", type: "ship" },
 ];
 const scriptPromises = new Map();
 
@@ -463,6 +472,125 @@ function makeStationDemo(cfg) {
   };
 }
 
+
+const SHIP_PART_DEFAULTS = [
+  { id: "body", label: "body", desc: "корпус", pos: { x: 0, y: -100, z: -10 } },
+  { id: "wing", label: "wing", desc: "крыло", pos: { x: 0, y: 0, z: 2 } },
+  { id: "cockpit", label: "cockpit", desc: "кабина", pos: { x: 0, y: 2, z: -3 } },
+  { id: "eng1", label: "eng1", desc: "двигатель 1", pos: { x: -5, y: 0, z: 8 } },
+  { id: "eng2", label: "eng2", desc: "двигатель 2", pos: { x: 5, y: 0, z: 8 } },
+  { id: "muzzle1", label: "muzzle1", desc: "дуло 1", pos: { x: -8, y: 0, z: 0 } },
+  { id: "muzzle2", label: "muzzle2", desc: "дуло 2", pos: { x: 8, y: 0, z: 0 } },
+];
+
+let shipEnvTexture = null;
+
+function getShipEnvTexture() {
+  if (shipEnvTexture) return shipEnvTexture;
+  // Окружение кокпита как в g-start-loop.html (cockpitEnvScene)
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0x8c949c);
+  const top = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.MeshBasicMaterial({ color: 0xf2f5f8, side: THREE.DoubleSide })
+  );
+  top.position.set(0, 18, -12);
+  top.lookAt(0, 0, 0);
+  envScene.add(top);
+  const bottom = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.MeshBasicMaterial({ color: 0x3a4046, side: THREE.DoubleSide })
+  );
+  bottom.position.set(0, -16, 8);
+  bottom.lookAt(0, 0, 0);
+  envScene.add(bottom);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  shipEnvTexture = pmrem.fromScene(envScene, 0.04).texture;
+  pmrem.dispose();
+  top.geometry.dispose();
+  top.material.dispose();
+  bottom.geometry.dispose();
+  bottom.material.dispose();
+  return shipEnvTexture;
+}
+
+function setShipDefaultCamera() {
+  camera.position.set(0, 0, 0);
+  controls.target.set(0, 0, -10);
+  controls.update();
+}
+
+async function makeShipDemo(cfg) {
+  const config = Object.assign({ options: {} }, cfg || {});
+  if (typeof window.CargoA === "undefined") await loadScriptOnce("ships/ship-cargo-a.js");
+  if (typeof window.Ship === "undefined") await loadScriptOnce("ships/ship.js");
+  const ShipCtor = window.Ship;
+  if (typeof ShipCtor !== "function") throw new Error("ship.js: window.Ship не экспортирован");
+  const ship = new ShipCtor(config.options || {});
+  const model = ship.makePlayerShip();
+
+  // Размещение как в игре: player — ребёнок cockpitCamera (g-start-loop.html:953-956)
+  const gameRoot = new THREE.Group();
+  gameRoot.name = "Ship_player";
+  gameRoot.position.set(0, -6, 12);
+  gameRoot.scale.set(3, 0.1, 3);
+  gameRoot.add(model);
+
+  const engines = model.userData.engines || [];
+  const muzzles = model.userData.muzzles || [];
+  const engineSet = new Set(engines);
+  const muzzleSet = new Set(muzzles);
+  const base = model.children.filter(function (c) { return !engineSet.has(c) && !muzzleSet.has(c); });
+  const parts = {};
+  const named = {
+    body: base[0], wing: base[1], cockpit: base[2],
+    eng1: engines[0], eng2: engines[1],
+    muzzle1: muzzles[0], muzzle2: muzzles[1],
+  };
+  Object.keys(named).forEach(function (key) {
+    const o = named[key];
+    if (o) { o.name = key; parts[key] = o; }
+  });
+
+  // Цвет двигателей в покое (скорость 0), как в игре
+  if (engines[0] && engines[0].material) {
+    const engMat = engines[0].material;
+    const intensity = 0.6 + (Math.abs(ship.speed) / ship.maxSpeed) * 0.8;
+    engMat.color.setRGB(0.4 * intensity, 0.8 * intensity, 1.0 * intensity);
+  }
+
+  // Env-map кокпита для MeshStandardMaterial (иначе металл тёмный в отличие от игры)
+  const envTex = getShipEnvTexture();
+  model.traverse(function (o) {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (let i = 0; i < mats.length; i++) {
+      const m = mats[i];
+      if (m && m.isMeshStandardMaterial) { m.envMap = envTex; m.needsUpdate = true; }
+    }
+  });
+
+  const wrapper = new THREE.Group();
+  wrapper.name = "Ship_demo";
+  wrapper.add(gameRoot);
+  return {
+    root: wrapper,
+    ship: ship,
+    parts: parts,
+    kind: "ship",
+    config: config,
+    update: function () {},
+    dispose: function () {
+      wrapper.traverse(function (o) {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (let i = 0; i < mats.length; i++) { if (mats[i]) mats[i].dispose(); }
+        }
+      });
+    }
+  };
+}
 
 function makeEnemyADemo(cfg) {
   const EnemyCtor = window.EnemyA;
@@ -680,6 +808,7 @@ async function getStarModel(def, cfg) {
   if (def.name === "meteors.js") return makeMeteorDemo(cfg);
   if (def.name === "dust.js") return makeDustDemo(cfg);
   if (def.name === "skystar.js") return makeSkyStarDemo(cfg);
+  if (def.name === "ship.js") return makeShipDemo(cfg);
   await loadScriptOnce(def.path);
   if (def.name === "star-A.js") {
     if (!window.StarA || !window.StarA.generate) throw new Error("star-A.js: window.StarA не экспортирован");
@@ -812,6 +941,10 @@ function resizeView() {
 }
 
 function resetCamera() {
+  if (currentHandle && currentHandle.kind === "ship") {
+    setShipDefaultCamera();
+    return;
+  }
   const wrap = $("sceneWrap");
   const w = wrap.clientWidth;
   const h = wrap.clientHeight;
@@ -935,7 +1068,8 @@ function initScene() {
   scene.add(pointLight);
 
   scene.add(new THREE.AmbientLight(0x334455, 0.6));
-  scene.add(new THREE.HemisphereLight(0x9fd9ff, 0x1a2233, 0.55));
+  hemiLight = new THREE.HemisphereLight(0x9fd9ff, 0x1a2233, 0.55);
+  scene.add(hemiLight);
 
   loadScriptOnce("galaxy/skystar.js")
     .then(function () {
@@ -985,7 +1119,8 @@ function animate() {
   if (starfield && starfield.userData && starfield.userData.update) starfield.userData.update(dt, time);
   if (starfield) starfield.rotation.y += dt * 0.004;
   controls.update();
-  if (composer) composer.render();
+  // Как в игре: кокпит рендерится напрямую, без bloom/composer
+  if (composer && !(currentHandle && currentHandle.kind === "ship")) composer.render();
   else renderer.render(scene, camera);
 }
 
@@ -1059,6 +1194,7 @@ function categoryOf(raw) {
   if (raw.type === "enemy") return "Враги";
   if (raw.type === "dust") return "Пыль";
   if (raw.type === "skystar") return "Небо";
+  if (raw.type === "ship") return "Шаттлы";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/^ss/i.test(raw.name)) return "Корабли";
@@ -1415,6 +1551,8 @@ function getStarConfig(id, obj) {
       st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     } else if (obj && obj.name === "star-G.js") {
       st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58, overrides: {} };
+    } else if (obj && obj.name === "ship.js") {
+      st.starCfg = { options: {} };
     } else {
       st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     }
@@ -1437,6 +1575,36 @@ function addColorField(container, labelText, value, field) {
   container.appendChild(row);
 }
 
+function addPartPosRow(container, partId, labelText, desc, pos) {
+  const row = document.createElement("div");
+  row.className = "ctx-row";
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  label.title = desc || labelText;
+  row.appendChild(label);
+  const wrap = document.createElement("div");
+  wrap.className = "ctx-xyz";
+  const axes = ["x", "y", "z"];
+  for (let i = 0; i < axes.length; i++) {
+    const axis = axes[i];
+    const input = document.createElement("input");
+    input.type = "number";
+    input.step = "1";
+    const v = pos ? Number(pos[axis]) : 0;
+    input.value = String(Number.isFinite(v) ? Math.round(v * 1000) / 1000 : 0);
+    input.placeholder = axis.toUpperCase();
+    input.title = (desc || labelText) + " — " + axis.toUpperCase();
+    input.setAttribute("aria-label", (desc || labelText) + " " + axis.toUpperCase());
+    input.dataset.obj = selectedId;
+    input.dataset.field = "partPos";
+    input.dataset.part = partId;
+    input.dataset.axis = axis;
+    wrap.appendChild(input);
+  }
+  row.appendChild(wrap);
+  container.appendChild(row);
+}
+
 function renderContextPanel() {
   const panel = $("contextPanel");
   if (!selectedId) {
@@ -1453,7 +1621,7 @@ function renderContextPanel() {
   title.className = "ctx-title";
   title.textContent = obj.name;
   div.appendChild(title);
-  if (obj.type === "model") {
+  if (obj.type === "model" || obj.type === "ship") {
     addField(div, "Масштаб (scale)", "scale", st.scale, "any", 0.01);
     addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
     addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
@@ -1463,6 +1631,18 @@ function renderContextPanel() {
     addField(div, "Поворот Z (°)", "rotZ", st.rot.z * 180 / Math.PI, "any", 0);
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
+    if (obj.type === "ship") {
+      addHint(div, "Позиции деталей (X / Y / Z, локально как в ship.js):");
+      const handle = handlesById.get(selectedId);
+      for (let i = 0; i < SHIP_PART_DEFAULTS.length; i++) {
+        const part = SHIP_PART_DEFAULTS[i];
+        const target = handle && handle.parts ? handle.parts[part.id] : null;
+        const pos = (target && target.position)
+          ? target.position
+          : (st.partPos && st.partPos[part.id]) ? st.partPos[part.id] : part.pos;
+        addPartPosRow(div, part.id, part.label, part.desc, pos);
+      }
+    }
   } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
     const h = handlesById.get(selectedId);
     const cfg = (h && h.config) ? h.config : getStarConfig(selectedId, obj);
@@ -1693,6 +1873,27 @@ function applyFieldValue(input) {
   const f = input.dataset.field;
   const num = parseFloat(input.value);
   if (input.type === "number" || /texture/i.test(f)) playDzin1();
+  if (f === "partPos") {
+    const partId = input.dataset.part;
+    const axis = input.dataset.axis;
+    if (!partId || (axis !== "x" && axis !== "y" && axis !== "z")) return;
+    if (!st.partPos) st.partPos = {};
+    const handle = handlesById.get(id);
+    const target = handle && handle.parts ? handle.parts[partId] : null;
+    if (!st.partPos[partId]) {
+      const def = SHIP_PART_DEFAULTS.find(function (p) { return p.id === partId; });
+      const cur = (target && target.position) ? target.position : (def ? def.pos : { x: 0, y: 0, z: 0 });
+      st.partPos[partId] = {
+        x: Number.isFinite(Number(cur.x)) ? Number(cur.x) : 0,
+        y: Number.isFinite(Number(cur.y)) ? Number(cur.y) : 0,
+        z: Number.isFinite(Number(cur.z)) ? Number(cur.z) : 0,
+      };
+    }
+    const value = isFinite(num) ? num : 0;
+    st.partPos[partId][axis] = value;
+    if (target && target.position) target.position[axis] = value;
+    return;
+  }
   if (f === "scale") st.scale = isFinite(num) ? num : 0;
   else if (f === "posX") st.pos.x = num || 0;
   else if (f === "posY") st.pos.y = num || 0;
@@ -1797,10 +1998,28 @@ function applyFieldValue(input) {
     applySettingsToScene(id);
     const handle = handlesById.get(id);
     if (handle && handle.obj) {
-      frameObject(handle.obj);
+      if (handle.kind !== "ship") frameObject(handle.obj);
       renderInfoPlaque(handle.obj, computeObjectInfo(handle.obj));
     }
   }
+}
+
+function applyPartPositions(id, handle) {
+  if (!handle || !handle.parts) return;
+  const st = getSettings(id);
+  const saved = st.partPos;
+  if (!saved) return;
+  Object.keys(saved).forEach(function (partId) {
+    const target = handle.parts[partId];
+    if (!target || !target.position) return;
+    const p = saved[partId];
+    if (!p) return;
+    target.position.set(
+      Number.isFinite(Number(p.x)) ? Number(p.x) : 0,
+      Number.isFinite(Number(p.y)) ? Number(p.y) : 0,
+      Number.isFinite(Number(p.z)) ? Number(p.z) : 0
+    );
+  });
 }
 
 function applySettingsToScene(id) {
@@ -1891,11 +2110,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
+        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
@@ -1905,7 +2124,7 @@ async function selectObject(id) {
           mixer = new THREE.AnimationMixer(m.inner);
           mixer.clipAction(m.animations[0]).play();
         }
-        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles };
+        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles, parts: m.parts };
         handlesById.set(id, handle);
       }
       if (token !== selectToken) return;
@@ -1914,12 +2133,19 @@ async function selectObject(id) {
       }
       currentHandle = handle;
       scene.add(handle.obj);
-      if (starfield) starfield.visible = obj.type !== "skystar";
+      if (starfield) starfield.visible = obj.type !== "skystar" && obj.type !== "ship";
+      if (hemiLight) hemiLight.visible = obj.type !== "ship";
+      applyPartPositions(id, handle);
       applySettingsToScene(id);
       if (obj.type === "skystar") {
         if (gridHelper) gridHelper.visible = false;
         if (axesHelper) axesHelper.visible = false;
         resetCamera();
+      } else if (obj.type === "ship") {
+        // Вид как в игре: кокпит (камера в начале координат смотрит в -Z)
+        if (gridHelper) gridHelper.visible = false;
+        if (axesHelper) axesHelper.visible = false;
+        setShipDefaultCamera();
       } else {
         if (gridHelper) gridHelper.visible = gridOn;
         if (axesHelper) axesHelper.visible = axesOn;
@@ -1960,6 +2186,8 @@ async function selectObject(id) {
       }
       currentHandle = handle;
       scene.add(handle.obj);
+      if (starfield) starfield.visible = true;
+      if (hemiLight) hemiLight.visible = true;
       applySettingsToScene(id);
       frameObject(handle.obj);
       setObjectStatus(obj, "loaded");
@@ -1986,6 +2214,7 @@ function deselect() {
     currentHandle = null;
   }
   if (starfield) starfield.visible = true;
+  if (hemiLight) hemiLight.visible = true;
   if (gridHelper) gridHelper.visible = gridOn;
   if (axesHelper) axesHelper.visible = axesOn;
   renderList();
@@ -2008,6 +2237,10 @@ $("contextPanel").addEventListener("keydown", function (e) {
   if (e.key !== "Enter") return;
   const t = e.target;
   if (t.dataset && t.dataset.field && (t.type === "number" || /texture/i.test(t.dataset.field))) applyFieldValue(t);
+});
+$("contextPanel").addEventListener("change", function (e) {
+  const t = e.target;
+  if (t.dataset && t.dataset.field === "partPos" && t.type === "number") applyFieldValue(t);
 });
 
 $("searchInput").addEventListener("input", renderList);
