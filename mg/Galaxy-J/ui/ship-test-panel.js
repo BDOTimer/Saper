@@ -6,7 +6,7 @@ const SHIP_TEST = (() => {
     new URL("../res/cursor/hand-32.png", document.currentScript ? document.currentScript.src : location.href).href +
     '") 11 0, pointer';
 
-  const DEFAULT_SHIPS = ["ship.js", "ship-b.js", "ship-c.js"];
+  const DEFAULT_SHIPS = ["ship.js", "ship-b.js", "ship-c.js", "ship-d.js"];
 
   const SHIP_META = {
     "ship.js": {
@@ -37,6 +37,17 @@ const SHIP_TEST = (() => {
         '<svg viewBox="0 0 120 64" aria-hidden="true">' +
         '<path d="M6 36h18l16-12h44l24 12-14 10-28-2-16 10h-20l-12-8H6z"/>' +
         '<path d="M40 24h44M36 44h44M22 36l8-10M102 36l-8 10M48 24l4-10h16l4 10"/>' +
+        "</svg>",
+    },
+    "ship-d.js": {
+      title: "SHIP-D.JS",
+      label: "ФРЕЙТЕР D",
+      labelEn: "FREIGHTER D",
+      desc: "Тяжёлый фрейтер · жилой отсек, трюм, шлюз и турели",
+      icon:
+        '<svg viewBox="0 0 120 64" aria-hidden="true">' +
+        '<path d="M10 34l16-8h22l16-12h14l6 12 18 6 10 10-12 8H58L40 54H24l-10-8z"/>' +
+        '<path d="M56 22h22M40 34h56M30 46h26M76 28v18M92 34v14M48 14l6 8M18 50l-8 8M98 42l8 8"/>' +
         "</svg>",
     },
   };

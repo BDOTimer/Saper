@@ -1670,6 +1670,24 @@
     addBox(g, 0.025, 0.045, 0.36, mats.neonDim, -3.11, 1.16, 14.0);
     addBox(g, 0.035, 0.06, 0.3, mats.neonWarm, -3.11, 1.02, 14.0);
 
+    for (let s = -1; s <= 1; s += 2) {
+      const cx = s * 2.78;
+      addBox(g, 0.82, H, 0.68, mats.hullDeep, cx, CY, 15.37);
+      addBox(g, 0.74, 1.25, 0.035, mats.panelGloss, cx, -0.52, 15.015);
+      addBox(g, 0.74, 0.95, 0.035, mats.panelSoft, cx, 0.63, 15.015);
+      addBox(g, 0.022, 2.86, 0.045, mats.alloyDark, cx, CY, 15.0);
+      addBox(g, 0.76, 0.045, 0.045, mats.alloyDark, cx, 0.13, 15.0);
+      addBox(g, 0.76, 0.05, 0.045, mats.hullLight, cx, 1.5, 15.0);
+      addBox(g, 0.5, 0.05, 0.045, mats.neonDim, cx, 1.36, 15.0);
+      addBox(g, 0.032, 0.26, 0.05, mats.alloy, cx - 0.065, -0.3, 14.985);
+      addBox(g, 0.032, 0.26, 0.05, mats.alloy, cx + 0.065, -0.3, 14.985);
+      addBox(g, 0.032, 0.22, 0.05, mats.alloy, cx - 0.065, 0.55, 14.985);
+      addBox(g, 0.032, 0.22, 0.05, mats.alloy, cx + 0.065, 0.55, 14.985);
+      for (let i = 0; i < 3; i++) {
+        addBox(g, 0.54, 0.022, 0.03, mats.alloyDark, cx, 1.1 + i * 0.05, 14.992);
+      }
+    }
+
     const l1 = new THREE.PointLight(0xd9ecff, 1.15, 7, 2);
     l1.position.set(0.15, 1.48, 9.8);
     g.add(l1);
@@ -1785,7 +1803,7 @@
         Math.cos(a + PI / 8) * 1.08, 0.1 + Math.sin(a + PI / 8) * 1.08, 19.44, 0, 0, a);
     }
     addTorus(g, 0.24, 0.04, 6, 16, mats.alloy, 0, 0.1, 19.3, 0, 0, 0);
-    addSphere(0.075, 10, 8, mats.alloy, 0, 0.1, 19.28);
+    addSphere(g, 0.075, 10, 8, mats.alloy, 0, 0.1, 19.28);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * PI * 2 + PI / 6;
       addBar(g, [0, 0.1, 19.29],
@@ -1809,4 +1827,478 @@
     return g;
   }
 
-/* __NEXT__ */
+  function buildExterior(parent, mats, tex) {
+    const hull = new THREE.Group();
+    hull.name = "ShipD_hull";
+    parent.add(hull);
+
+    const podHull = mats.hull.clone();
+    podHull.flatShading = true;
+    const podLight = mats.hullLight.clone();
+    podLight.flatShading = true;
+    const podDeep = mats.hullDeep.clone();
+    podDeep.flatShading = true;
+
+    let wingL = null;
+    let wingR = null;
+    let engL = null;
+    let engR = null;
+    const engines = [];
+    const muzzles = [];
+
+    function mirror(points, s) {
+      return points.map(function (p) {
+        return [s * p[0], p[1]];
+      });
+    }
+
+    addFlatPoly(hull, [
+      [-3.3, -2.55],
+      [-2.2, -2.84],
+      [2.2, -2.84],
+      [3.3, -2.55],
+      [3.08, -2.18],
+      [2.02, -1.9],
+      [-2.02, -1.9],
+      [-3.08, -2.18],
+    ], 0.62, mats.hull, 0, -1.02, 0, 0, 0.05);
+    addFlatPoly(hull, [
+      [-1.7, -2.64],
+      [1.7, -2.64],
+      [1.35, -2.35],
+      [0.9, -2.22],
+      [-0.9, -2.22],
+      [-1.35, -2.35],
+    ], 0.15, mats.hullLight, 0, -0.9, 0, 0, 0.025);
+    addBox(hull, 3.6, 0.07, 0.07, mats.alloyDark, 0, -0.95, -2.73);
+    for (let s = -1; s <= 1; s += 2) {
+      addBox(hull, 0.26, 0.2, 20.4, mats.hullDeep, s * 1.82, -1.53, 8.6);
+      addBox(hull, 0.14, 0.2, 3.7, mats.hull, s * 3.49, -1.33, 5.5);
+      addBox(hull, 0.14, 0.2, 6.0, mats.hull, s * 3.49, -1.33, 11.3);
+    }
+
+    for (let s = -1; s <= 1; s += 2) {
+      addFlatPoly(hull, mirror([
+        [2.32, -2.5],
+        [3.0, -2.3],
+        [3.4, -1.55],
+        [3.56, -0.4],
+        [3.58, 1.4],
+        [3.48, 2.6],
+        [3.26, 3.5],
+        [2.56, 3.58],
+        [2.46, 2.4],
+        [2.4, 0.6],
+        [2.36, -1.2],
+      ], s), 0.67, mats.hull, 0, -1.05, 0, 0, 0.05);
+      addFlatPoly(hull, mirror([
+        [2.66, -1.9],
+        [3.0, -1.55],
+        [3.22, -0.8],
+        [3.32, 0.05],
+        [3.34, 1.25],
+        [3.2, 2.2],
+        [2.94, 2.65],
+        [2.7, 1.4],
+        [2.62, 0.1],
+        [2.6, -1.1],
+      ], s), 0.25, mats.hullLight, 0, -0.82, 0, 0, 0.035);
+      addBox(hull, 0.06, 0.34, 1.6, mats.frame, s * 3.58, -1.26, 1.55);
+      for (let i = 0; i < 4; i++) {
+        addBox(hull, 0.04, 0.032, 1.42, mats.alloyDark, s * 3.62, -1.36 + i * 0.07, 1.55);
+      }
+      addRail(hull, [
+        [s * 2.48, -1.025, -2.15],
+        [s * 2.96, -1.025, -1.78],
+        [s * 3.32, -1.025, -0.95],
+        [s * 3.45, -1.025, 0.7],
+        [s * 3.44, -1.025, 2.3],
+        [s * 3.15, -1.025, 3.35],
+      ], 0.044, mats.hullLight, 6);
+      addRail(hull, [
+        [s * 2.94, -0.99, -1.72],
+        [s * 3.29, -0.99, -0.9],
+        [s * 3.4, -0.99, 0.4],
+      ], 0.018, mats.neonDim, 5);
+
+      addFlatPoly(hull, mirror([
+        [2.58, 7.0],
+        [3.34, 7.0],
+        [3.5, 7.4],
+        [3.53, 8.42],
+        [2.6, 8.42],
+      ], s), 0.62, mats.hull, 0, -0.92, 0, 0, 0.045);
+      addFlatPoly(hull, mirror([
+        [2.76, 7.25],
+        [3.27, 7.25],
+        [3.4, 7.54],
+        [3.41, 8.26],
+        [2.76, 8.26],
+      ], s), 0.2, mats.hullLight, 0, -0.73, 0, 0, 0.03);
+
+      addFlatPoly(hull, mirror([
+        [3.36, 8.15],
+        [3.57, 8.45],
+        [3.67, 9.5],
+        [3.69, 12.9],
+        [3.57, 14.32],
+        [3.36, 14.6],
+      ], s), 1.35, mats.hull, 0, -0.22, 0, 0, 0.05);
+      addFlatPoly(hull, mirror([
+        [3.36, 8.48],
+        [3.55, 8.76],
+        [3.61, 9.7],
+        [3.62, 12.7],
+        [3.5, 14.02],
+        [3.36, 14.25],
+      ], s), 0.22, mats.hullLight, 0, 0.06, 0, 0, 0.03);
+      addBox(hull, 0.05, 0.03, 5.5, mats.alloyDark, s * 3.605, 0.075, 11.3);
+      addBox(hull, 0.03, 0.035, 3.6, mats.neonDim, s * 3.695, -0.1, 11.3);
+      addSign(hull, tex.decal, 1.35, 0.42, s * 3.708, -0.9, 12.15, s * PI / 2);
+
+      addFlatPoly(hull, mirror([
+        [2.5, 14.38],
+        [3.18, 14.55],
+        [3.58, 15.6],
+        [3.68, 16.8],
+        [3.68, 18.6],
+        [3.55, 19.45],
+        [2.95, 20.05],
+        [2.52, 20.05],
+        [2.48, 18.6],
+        [2.48, 15.6],
+      ], s), 1.55, mats.hull, 0, -0.12, 0, 0, 0.06);
+      addFlatPoly(hull, mirror([
+        [2.72, 14.86],
+        [3.15, 14.98],
+        [3.43, 15.72],
+        [3.52, 16.85],
+        [3.51, 18.5],
+        [3.33, 19.45],
+        [2.96, 19.78],
+        [2.73, 19.58],
+        [2.67, 18.2],
+        [2.67, 16.0],
+      ], s), 0.28, mats.hullLight, 0, 0.1, 0, 0, 0.035);
+
+      for (let i = 0; i < 2; i++) {
+        const zc = i === 0 ? 16.55 : 18.35;
+        addBox(hull, 0.4, 0.055, 1.05, mats.hullDeep, s * 3.06, 0.15, zc);
+        for (let k = -1; k <= 1; k++) {
+          addBox(hull, 0.3, 0.024, 0.075, mats.alloyDark, s * 3.06, 0.187, zc + k * 0.28);
+        }
+      }
+      addBox(hull, 0.3, 0.04, 0.5, mats.panelGloss, s * 2.94, 0.13, 17.45);
+      addBox(hull, 0.08, 0.03, 0.1, mats.alloy, s * 2.94, 0.16, 17.25);
+      addRail(hull, [
+        [s * 2.98, 0.135, 15.05],
+        [s * 3.36, 0.135, 15.8],
+        [s * 3.48, 0.135, 16.9],
+        [s * 3.47, 0.135, 18.48],
+        [s * 3.26, 0.135, 19.42],
+      ], 0.018, mats.neonDim, 5);
+      addBox(hull, 0.03, 0.032, 1.6, mats.neonDim, s * 3.69, -0.04, 17.7);
+
+      addBox(hull, 0.06, 0.36, 0.95, mats.frame, s * 3.655, -0.82, 16.1);
+      for (let i = 0; i < 3; i++) {
+        addBox(hull, 0.03, 0.032, 0.82, mats.alloyDark, s * 3.695, -0.93 + i * 0.11, 16.1);
+      }
+      addBox(hull, 0.06, 0.32, 0.85, mats.frame, s * 3.645, -0.82, 18.95);
+      for (let i = 0; i < 3; i++) {
+        addBox(hull, 0.03, 0.03, 0.72, mats.alloyDark, s * 3.685, -0.92 + i * 0.1, 18.95);
+      }
+
+      addBox(hull, 0.9, 0.66, 0.52, mats.hullDeep, s * 1.9, -0.86, 19.98);
+      addBox(hull, 0.7, 0.1, 0.48, podLight, s * 1.9, -0.57, 19.99);
+      addBar(hull, [s * 1.55, -1.15, 19.82], [s * 1.9, -1.02, 20.55], 0.085, podDeep, 6);
+      addBar(hull, [s * 2.24, -0.4, 19.82], [s * 2.3, -0.4, 20.5], 0.07, podLight, 6);
+
+      const wg = new THREE.Group();
+      wg.name = s < 0 ? "ShipD_wing_L" : "ShipD_wing_R";
+      wg.position.set(s * 3.25, -0.38, 13.3);
+      parent.add(wg);
+
+      addFlatPoly(wg, mirror([
+        [0, -1.65],
+        [0.35, -1.72],
+        [1.75, -1.2],
+        [2.15, -0.55],
+        [2.1, 0.36],
+        [1.6, 1.02],
+        [0.52, 1.18],
+        [0, 0.92],
+      ], s), 0.18, mats.hull, 0, 0.07, 0, 0, 0.035);
+      addFlatPoly(wg, mirror([
+        [0.02, -1.12],
+        [0.42, -1.3],
+        [1.55, -0.9],
+        [1.83, -0.44],
+        [1.79, 0.16],
+        [1.38, 0.7],
+        [0.54, 0.83],
+        [0.02, 0.66],
+      ], s), 0.1, podLight, 0, 0.14, 0, 0, 0.025);
+      addBox(wg, 0.17, 0.26, 2.25, podDeep, s * 0.05, 0.08, 0.02);
+      addRail(wg, [
+        [s * 0.42, 0.162, -1.48],
+        [s * 1.56, 0.162, -1.1],
+        [s * 1.95, 0.162, -0.48],
+        [s * 1.92, 0.162, 0.18],
+      ], 0.02, mats.neonDim, 5);
+      addBar(wg, [s * 0.06, 0.175, -1.1], [s * 1.15, 0.175, -0.42], 0.045, podLight, 6);
+      addBar(wg, [s * 0.06, 0.175, 0.72], [s * 0.95, 0.175, 0.42], 0.04, podLight, 6);
+
+      const mpX = s * 1.34;
+      const mpY = -0.25;
+      const mpZ = 0.32;
+      addCyl(wg, 0.15, 0.17, 0.95, 8, podDeep, mpX, mpY, mpZ, PI / 2, 0, 0);
+      addTorus(wg, 0.16, 0.032, 6, 12, podLight, mpX, mpY, mpZ - 0.475, 0, 0, 0);
+      addCyl(wg, 0.132, 0.132, 0.02, 10, mats.frame, mpX, mpY, mpZ - 0.478, PI / 2, 0, 0);
+      addBox(wg, 0.1, 0.19, 0.55, podDeep, mpX, mpY + 0.17, mpZ);
+      const mini = new THREE.Mesh(new THREE.CircleGeometry(0.118, 10), mats.engine);
+      mini.position.set(mpX, mpY, mpZ + 0.478);
+      wg.add(mini);
+
+      const fin = new THREE.Group();
+      fin.position.set(s * 2.02, 0.44, -0.06);
+      fin.rotation.set(0, s * 0.12, s * 0.22);
+      wg.add(fin);
+      addBox(fin, 0.08, 0.66, 1.2, podLight, 0, 0, 0);
+      addBox(fin, 0.1, 0.075, 1.26, podDeep, 0, 0.35, 0);
+      addBox(fin, 0.018, 0.035, 0.78, mats.neonDim, s * 0.044, 0.1, -0.08);
+
+      if (s < 0) wingL = wg;
+      else wingR = wg;
+
+      const eg = new THREE.Group();
+      eg.name = s < 0 ? "ShipD_engine_L" : "ShipD_engine_R";
+      eg.position.set(s * 1.92, -0.46, 20.62);
+      parent.add(eg);
+
+      addCyl(eg, 0.4, 0.5, 0.4, 8, podHull, 0, 0, -0.5, PI / 2, 0, 0);
+      addCyl(eg, 0.54, 0.42, 0.52, 8, podHull, 0, 0, -0.04, PI / 2, 0, 0);
+      addCyl(eg, 0.46, 0.54, 0.41, 8, podLight, 0, 0, 0.425, PI / 2, 0, 0);
+      addTorus(eg, 0.535, 0.032, 6, 16, podLight, 0, 0, 0.222, 0, 0, 0);
+      addCyl(eg, 0.42, 0.46, 0.16, 8, podDeep, 0, 0, 0.7, PI / 2, 0, 0);
+      addCyl(eg, 0.44, 0.38, 0.2, 10, mats.alloyDark, 0, 0, 0.87, PI / 2, 0, 0);
+      addTorus(eg, 0.44, 0.04, 6, 14, podLight, 0, 0, 0.97, 0, 0, 0);
+      addTorus(eg, 0.47, 0.04, 6, 14, podLight, 0, 0, -0.705, 0, 0, 0);
+      addCyl(eg, 0.4, 0.4, 0.035, 10, mats.frame, 0, 0, -0.688, PI / 2, 0, 0);
+      addCyl(eg, 0.1, 0.12, 0.16, 8, podLight, 0, 0, -0.64, PI / 2, 0, 0);
+      addBox(eg, 0.26, 0.1, 0.95, podLight, 0, 0.52, -0.06);
+      addBox(eg, 0.28, 0.1, 0.85, podDeep, 0, -0.53, 0.03);
+      addBox(eg, 0.1, 0.16, 0.9, podDeep, 0.52, 0.02, 0);
+      addBox(eg, 0.1, 0.16, 0.9, podDeep, -0.52, 0.02, 0);
+      addBox(eg, 0.045, 0.02, 0.72, mats.neonDim, 0, 0.588, -0.06);
+      addBox(eg, 0.5, 0.28, 1.0, podDeep, -s * 0.43, 0.04, -0.05);
+      addBox(eg, 0.72, 0.06, 0.5, podLight, -s * 0.5, -0.02, -0.24);
+
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.4, 12), mats.engine);
+      disc.name = s < 0 ? "ShipD_exhaust_L" : "ShipD_exhaust_R";
+      disc.position.set(0, 0, 0.976);
+      eg.add(disc);
+      engines.push(disc);
+      if (s < 0) engL = eg;
+      else engR = eg;
+
+      const gp = new THREE.Group();
+      gp.name = s < 0 ? "ShipD_gun_L" : "ShipD_gun_R";
+      gp.position.set(s * 2.62, -0.68, -2.42);
+      gp.rotation.y = -s * 0.05;
+      hull.add(gp);
+      addBox(gp, 0.46, 0.33, 0.62, mats.hullLight, 0, 0.02, 0.08);
+      addBox(gp, 0.32, 0.06, 0.44, mats.hull, 0, 0.22, 0.06);
+      addBox(gp, 0.27, 0.1, 0.42, mats.hullDeep, 0, -0.135, 0.05);
+      addBox(gp, 0.05, 0.18, 0.34, mats.hullDeep, 0.215, 0, 0.14);
+      addBox(gp, 0.05, 0.18, 0.34, mats.hullDeep, -0.215, 0, 0.14);
+      addBox(gp, 0.24, 0.4, 0.3, mats.hull, 0, -0.29, 0.12);
+      addBar(gp, [0, -0.46, 0.26], [0, -0.12, 0.05], 0.04, mats.hullLight, 6);
+      addBox(gp, 0.1, 0.025, 0.03, mats.neonWarm, 0, 0.215, -0.13);
+      addCyl(gp, 0.095, 0.08, 0.46, 8, mats.alloyDark, 0, 0.03, -0.47, PI / 2, 0, 0);
+      addTorus(gp, 0.107, 0.022, 6, 12, mats.hullLight, 0, 0.03, -0.28, 0, 0, 0);
+      addCyl(gp, 0.13, 0.1, 0.16, 8, mats.hullDeep, 0, 0.03, -0.72, PI / 2, 0, 0);
+      const flashMat = new THREE.MeshBasicMaterial({
+        color: 0xb8ffd6,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.165, 10, 8), flashMat);
+      muzzle.name = s < 0 ? "ShipD_muzzle_L" : "ShipD_muzzle_R";
+      muzzle.position.set(0, 0.03, -0.86);
+      muzzle.renderOrder = 7;
+      gp.add(muzzle);
+      muzzles.push(muzzle);
+    }
+
+    addBox(hull, 2.9, 0.5, 0.45, mats.hullDeep, 0, -1.06, 19.99);
+    addBox(hull, 2.6, 0.12, 0.16, mats.hullLight, 0, 1.68, 19.78);
+    addBox(hull, 1.3, 0.055, 0.03, mats.neonRed, 0, 0.42, 19.775);
+    addBox(hull, 0.45, 0.07, 0.03, mats.neonWarm, 0, 0.58, 19.775);
+
+    return {
+      hull: hull,
+      wingL: wingL,
+      wingR: wingR,
+      engL: engL,
+      engR: engR,
+      engines: engines,
+      muzzles: muzzles,
+    };
+  }
+
+  class ShipD {
+    constructor(options = {}) {
+      this.SHIELDMAX = options.SHIELDMAX ?? 120;
+
+      const GJ = (typeof window !== "undefined" && window.GJ) ? window.GJ : (root && root.GJ) || null;
+      const CargoA = (GJ && GJ.get("CargoA")) || (root && root.CargoA);
+      this.cargo = new CargoA();
+
+      this.shield = options.shield ?? this.SHIELDMAX;
+      this.fuel = options.fuel ?? 100;
+
+      this.speed = options.speed ?? 0;
+      this.maxSpeed = options.maxSpeed ?? 54;
+      this.minSpeed = options.minSpeed ?? -18;
+
+      this.angVel = options.angVel ?? { pitch: 0, yaw: 0, roll: 0 };
+
+      this.THR = options.THR ?? {
+        accel: 5.2,
+        brake: 0.28,
+        drag: 0.12,
+      };
+
+      this.ROT = options.ROT ?? {
+        accel: 2.8,
+        damping: 2.3,
+        maxPitch: 1.05,
+        maxYaw: 0.95,
+        maxRoll: 1.35,
+      };
+
+      this.TUNING = options.TUNING ?? {
+        fuel_rate: 0.0017,
+        fuel_hyper: 2.2,
+        fuel_hyper_min: 5,
+      };
+
+      const Settings = (GJ && GJ.get("Settings")) || (root && root.Settings);
+      if (Settings && !Settings.isSpawnEnemies) {
+        this.TUNING.fuel_rate = 0;
+      }
+
+      this.load();
+    }
+
+    load() {
+    }
+
+    save() {
+    }
+
+    reset() {
+      this.speed = 0;
+      this.shield = this.SHIELDMAX;
+      this.fuel = 100;
+      this.angVel.pitch = 0;
+      this.angVel.yaw = 0;
+      this.angVel.roll = 0;
+    }
+
+    tradeOn(star, credits) {
+      const GJ = (typeof window !== "undefined" && window.GJ) ? window.GJ : (root && root.GJ) || null;
+      const TRADE = (GJ && GJ.get("TRADE")) || (root && root.TRADE);
+      if (!TRADE) return;
+      TRADE.introStation();
+      TRADE.dock(this.cargo, credits);
+    }
+
+    tradeOut() {
+      const GJ = (typeof window !== "undefined" && window.GJ) ? window.GJ : (root && root.GJ) || null;
+      const TRADE = (GJ && GJ.get("TRADE")) || (root && root.TRADE);
+      if (!TRADE) return;
+      this.credits = TRADE.getCredits();
+      TRADE.undock();
+    }
+
+    makePlayerShip() {
+      const group = new THREE.Group();
+      group.name = "ShipD_player";
+      const mats = makeMaterials();
+      const tex = makeTextures();
+
+      const floorGroup = buildFloor(group, mats);
+      const ceilingGroup = buildCeiling(group, mats);
+      const cockpitGroup = buildCockpit(group, mats, tex);
+      const walls = buildCockpitWalls(group, mats);
+      const chairGroup = buildChair(group, mats);
+      const canopyGroup = buildCanopy(group, mats);
+      const habitatGroup = buildHabitat(group, mats, tex);
+      const cargoGroup = buildCargo(group, mats, tex);
+      const airlockGroup = buildAirlock(group, mats, tex);
+      const ext = buildExterior(group, mats, tex);
+
+      buildBulkhead(group, mats, tex.signs.habitat, 2.85, 2.5, 1.72, 1.44, 2.08);
+      buildBulkhead(group, mats, tex.signs.cargo, 8.2, 3.2, 1.95, 1.6, 2.08);
+      buildBulkhead(group, mats, tex.signs.airlock, 15.7, 2.35, 1.72, 1.44, 2.08);
+      addBox(group, 4.8, 0.26, 0.16, mats.panelSoft, 0, 1.83, 15.7);
+
+      const wingLGroup = ext.wingL;
+      const wingRGroup = ext.wingR;
+      const engLGroup = ext.engL;
+      const engRGroup = ext.engR;
+      const hullGroup = ext.hull;
+      const muzzleL = ext.muzzles[0];
+      const muzzleR = ext.muzzles[1];
+
+      group.userData.engines = ext.engines;
+      group.userData.muzzles = ext.muzzles;
+      group.userData.parts = [
+        { id: "cockpit", label: "cockpit", desc: "кабина и приборная панель", obj: cockpitGroup },
+        { id: "chair", label: "pilot chair", desc: "кресло пилота", obj: chairGroup },
+        { id: "canopy", label: "canopy", desc: "фонарь и рама", obj: canopyGroup },
+        { id: "floor", label: "floor", desc: "пол и панели", obj: floorGroup },
+        { id: "ceiling", label: "ceiling", desc: "потолок и свет", obj: ceilingGroup },
+        { id: "wallL", label: "wall L", desc: "левый борт", obj: walls.left },
+        { id: "wallR", label: "wall R", desc: "правый борт", obj: walls.right },
+        { id: "habitat", label: "habitat", desc: "жилой отсек", obj: habitatGroup },
+        { id: "cargo", label: "cargo bay", desc: "грузовой отсек", obj: cargoGroup },
+        { id: "airlock", label: "airlock", desc: "шлюзовой отсек", obj: airlockGroup },
+        { id: "hull", label: "hull", desc: "внешний корпус и орудия", obj: hullGroup },
+        { id: "wingL", label: "wing L", desc: "левое крыло", obj: wingLGroup },
+        { id: "wingR", label: "wing R", desc: "правое крыло", obj: wingRGroup },
+        { id: "eng1", label: "engine L", desc: "левый двигатель", obj: engLGroup },
+        { id: "eng2", label: "engine R", desc: "правый двигатель", obj: engRGroup },
+        { id: "muzzle1", label: "muzzle L", desc: "дуло левой пушки", obj: muzzleL },
+        { id: "muzzle2", label: "muzzle R", desc: "дуло правой пушки", obj: muzzleR },
+      ];
+      group.userData.shipModel = "ship-d.js";
+      group.userData.cameraMode = "pilot";
+      group.userData.cameraView = {
+        position: [0, 0, 0],
+        target: [0, 0, -10],
+      };
+
+      return group;
+    }
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = ShipD;
+  }
+  if (root) {
+    root.ShipD = ShipD;
+  }
+  if (typeof window !== "undefined") {
+    if (window.GJ && typeof window.GJ.export === "function") {
+      window.GJ.export("ShipD", ShipD);
+    }
+    if (window.ShipsMan && typeof window.ShipsMan.register === "function") {
+      window.ShipsMan.register("ship-d.js", ShipD);
+    }
+  }
+})(typeof window !== "undefined" ? window : globalThis);
