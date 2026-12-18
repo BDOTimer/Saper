@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Парадокс Монти Холла — подробный эксперимент</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, sans-serif;
+    max-width: 860px;
+    margin: 24px auto;
+    padding: 0 16px;
+    background: #f3f4f6;
+    color: #111;
+  }
+  h1 { font-size: 22px; margin-bottom: 6px; }
+  .sub { color: #555; font-size: 14px; margin-bottom: 18px; }
+  .panel {
+    background: #fff;
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.08);
+    margin-bottom: 18px;
+  }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  button {
+    padding: 9px 16px;
+    font-size: 15px;
+    border: none;
+    border-radius: 8px;
+    background: #2563eb;
+    color: #fff;
+    cursor: pointer;
+  }
+  button:hover { background: #1e40af; }
+  button:disabled { background: #9ca3af; cursor: default; }
+  button.secondary { background: #6b7280; }
+  button.secondary:hover { background: #4b5563; }
+  button.green { background: #16a34a; }
+  button.green:hover { background: #15803d; }
+  button.red { background: #dc2626; }
+  button.red:hover { background: #b91c1c; }
+  .stats { font-size: 15px; line-height: 1.7; margin-bottom: 10px; }
+  .bar {
+    height: 26px; background: #e5e7eb; border-radius: 6px; overflow: hidden;
+    margin: 6px 0 14px; position: relative;
+  }
+  .bar-fill { height: 100%; width: 0; transition: width .3s; }
+  .stay .bar-fill { background: #ef4444; }
+  .switch .bar-fill { background: #22c55e; }
+  .bar-label {
+    position: absolute; top: 0; left: 10px; line-height: 26px;
+    font-size: 14px; font-weight: bold; color: #111;
+  }
+  .note { font-size: 13px; color: #555; margin-top: 8px; }
+  .log {
+    max-height: 460px;
+    overflow-y: auto;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: #fafafa;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+  }
+  .log-row {
+    display: grid;
+    grid-template-columns: 54px 1fr;
+    gap: 8px;
+    padding: 6px 10px;
+    border-bottom: 1px solid #eee;
+    align-items: start;
+  }
+  .log-row:last-child { border-bottom: none; }
+  .log-num { color: #6b7280; font-weight: bold; }
+  .log-body { line-height: 1.55; }
+  .tag-win { color: #15803d; font-weight: bold; }
+  .tag-lose { color: #b91c1c; font-weight: bold; }
+  .tag-stay { color: #b91c1c; }
+  .tag-switch { color: #15803d; }
+  .door-pill {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: #e5e7eb;
+    font-weight: bold;
+  }
+  .door-car { background: #bbf7d0; }
+  .door-goat { background: #fde68a; }
+  .door-choice { background: #bfdbfe; }
+  .log-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; font-size: 14px; color: #555;
+  }
+  .empty-log { padding: 16px; color: #888; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>Парадокс Монти Холла — подробный эксперимент</h1>
+<div class="sub">Каждый опыт автоматически проигрывается для обеих стратегий: «остаться» и «сменить дверь».</div>
+
+<div class="panel">
+  <div class="controls">
+    <button id="run1Btn">1 опыт</button>
+    <button id="run10Btn">10 опытов</button>
+    <button id="run100Btn">100 опытов</button>
+    <button id="run1000Btn" class="secondary">1000 опытов</button>
+    <button id="resetBtn" class="secondary">Сброс</button>
+  </div>
+  <div class="note">Каждый опыт учитывается сразу для двух стратегий: «остаться» и «сменить дверь».</div>
+</div>
+
+<div class="panel">
+  <div class="stats" id="statsText">Опытов: 0</div>
+  <div class="bar stay">
+    <div class="bar-fill" id="stayFill"></div>
+    <div class="bar-label" id="stayLabel">Оставаться: —</div>
+  </div>
+  <div class="bar switch">
+    <div class="bar-fill" id="switchFill"></div>
+    <div class="bar-label" id="switchLabel">Менять: —</div>
+  </div>
+  <div class="note" id="theoryNote">Теория: оставаться — 33.33%, менять — 66.67%.</div>
+</div>
+
+<div class="panel">
+  <div class="log-header">
+    <span>Подробные результаты каждого опыта</span>
+    <span id="logCount">0 записей</span>
+  </div>
+  <div class="log" id="log">
+    <div class="empty-log">Пока нет опытов. Нажмите одну из кнопок выше.</div>
+  </div>
+</div>
+
+<script>
+// ---------- Состояние ----------
+const state = {
+  trials: 0,
+  stayWins: 0,
+  stayLosses: 0,
+  switchWins: 0,
+  switchLosses: 0,
+};
+
+// ---------- DOM ----------
+const logEl = document.getElementById('log');
+const logCount = document.getElementById('logCount');
+const statsText = document.getElementById('statsText');
+const stayFill = document.getElementById('stayFill');
+const switchFill = document.getElementById('switchFill');
+const stayLabel = document.getElementById('stayLabel');
+const switchLabel = document.getElementById('switchLabel');
+
+// ---------- Утилиты ----------
+function randomDoor() { return Math.floor(Math.random() * 3); }
+
+function doorName(i) { return `Д${i + 1}`; }
+
+function pill(text, cls) {
+  return `<span class="door-pill ${cls}">${text}</span>`;
+}
+
+function updateStats() {
+  const total = state.trials;
+  const stayTotal = state.stayWins + state.stayLosses;
+  const switchTotal = state.switchWins + state.switchLosses;
+
+  statsText.innerHTML =
+    `Опытов: <b>${total}</b> · ` +
+    `«Остаться»: ${state.stayWins}/${stayTotal} · ` +
+    `«Сменить»: ${state.switchWins}/${switchTotal}`;
+
+  const stayPct = stayTotal ? (state.stayWins / stayTotal * 100) : 0;
+  const switchPct = switchTotal ? (state.switchWins / switchTotal * 100) : 0;
+
+  stayFill.style.width = stayPct + '%';
+  switchFill.style.width = switchPct + '%';
+  stayLabel.textContent = stayTotal
+    ? `Оставаться: ${stayPct.toFixed(2)}% (${state.stayWins}/${stayTotal})`
+    : 'Оставаться: —';
+  switchLabel.textContent = switchTotal
+    ? `Менять: ${switchPct.toFixed(2)}% (${state.switchWins}/${switchTotal})`
+    : 'Менять: —';
+
+  logCount.textContent = `${total} ${plural(total, 'запись', 'записи', 'записей')}`;
+}
+
+function plural(n, one, few, many) {
+  const mod10 = n % 10, mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
+
+// ---------- Один опыт ----------
+function runOneTrial() {
+  const car = randomDoor();
+  const playerChoice = randomDoor();
+
+  // Ведущий открывает козу, отличную от выбора игрока
+  const candidates = [0, 1, 2].filter(d => d !== playerChoice && d !== car);
+  const hostDoor = candidates[Math.floor(Math.random() * candidates.length)];
+
+  // Оставшаяся закрытая дверь
+  const remainingDoor = [0, 1, 2].find(d => d !== playerChoice && d !== hostDoor);
+
+  const stayWon = playerChoice === car;
+  const switchWon = remainingDoor === car;
+
+  if (stayWon) state.stayWins++; else state.stayLosses++;
+  if (switchWon) state.switchWins++; else state.switchLosses++;
+  state.trials++;
+
+  // Строка лога
+  const num = state.trials;
+  const carPill = pill(`🚗 ${doorName(car)}`, 'door-car');
+  const choicePill = pill(`выбор ${doorName(playerChoice)}`, 'door-choice');
+  const hostPill = pill(`🐐 ведущий ${doorName(hostDoor)}`, 'door-goat');
+  const remainPill = pill(`смена ${doorName(remainingDoor)}`, '');
+
+  const stayTag = stayWon
+    ? `<span class="tag-win">Победа</span>`
+    : `<span class="tag-lose">Проигрыш</span>`;
+  const switchTag = switchWon
+    ? `<span class="tag-win">Победа</span>`
+    : `<span class="tag-lose">Проигрыш</span>`;
+
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.innerHTML =
+    `<div class="log-num">#${num}</div>` +
+    `<div class="log-body">` +
+      `Автомобиль: ${carPill} · ${choicePill} · ${hostPill} · ${remainPill}<br>` +
+      `<span class="tag-stay">Остаться:</span> ${stayTag} &nbsp;|&nbsp; ` +
+      `<span class="tag-switch">Сменить:</span> ${switchTag}` +
+    `</div>`;
+
+  // Если это первый опыт — убираем заглушку
+  const empty = logEl.querySelector('.empty-log');
+  if (empty) empty.remove();
+
+  logEl.appendChild(row);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function runTrials(n) {
+  for (let i = 0; i < n; i++) runOneTrial();
+  updateStats();
+}
+
+// ---------- Кнопки ----------
+document.getElementById('run1Btn').addEventListener('click', () => runTrials(1));
+document.getElementById('run10Btn').addEventListener('click', () => runTrials(10));
+document.getElementById('run100Btn').addEventListener('click', () => runTrials(100));
+document.getElementById('run1000Btn').addEventListener('click', () => {
+  const btn = document.getElementById('run1000Btn');
+  btn.disabled = true;
+  btn.textContent = 'Считаю...';
+  setTimeout(() => {
+    runTrials(1000);
+    btn.disabled = false;
+    btn.textContent = '1000 опытов';
+  }, 20);
+});
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  state.trials = 0;
+  state.stayWins = 0;
+  state.stayLosses = 0;
+  state.switchWins = 0;
+  state.switchLosses = 0;
+
+  logEl.innerHTML = '<div class="empty-log">Пока нет опытов. Нажмите одну из кнопок выше.</div>';
+  updateStats();
+});
+
+// ---------- Старт ----------
+updateStats();
+</script>
+
+</body>
+</html>
