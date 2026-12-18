@@ -1956,6 +1956,36 @@
       addBox(hull, 0.03, 0.035, 3.6, mats.neonDim, s * 3.695, -0.1, 11.3);
       addSign(hull, tex.decal, 1.35, 0.42, s * 3.708, -0.9, 12.15, s * PI / 2);
 
+      const plateZ = [9.25, 11.95, 14.55];
+      const plateL = [1.9, 2.1, 1.9];
+      for (let i = 0; i < 3; i++) {
+        addBox(hull, 0.09, 1.34, plateL[i], mats.hullLight, s * 3.445, 0.96, plateZ[i]);
+        addBox(hull, 0.05, 0.07, plateL[i] - 0.14, mats.hullDeep, s * 3.5, 1.54, plateZ[i]);
+        addBox(hull, 0.055, 0.09, plateL[i] - 0.14, mats.hullDeep, s * 3.5, 0.38, plateZ[i]);
+        addBox(hull, 0.03, 0.04, plateL[i] - 0.38, mats.neonDim, s * 3.505, 0.47, plateZ[i]);
+      }
+      addSign(hull, tex.signs.cargo, 1.46, 0.365, s * 3.508, 1.24, 11.95, s * PI / 2);
+      for (let i = 0; i < 2; i++) {
+        const gz = i === 0 ? 10.55 : 13.3;
+        addBox(hull, 0.14, 1.5, 0.18, mats.hullLight, s * 3.435, 0.94, gz);
+        addBox(hull, 0.05, 0.36, 0.22, mats.alloyDark, s * 3.51, 1.26, gz);
+        addBox(hull, 0.05, 0.14, 0.22, mats.neonWarm, s * 3.51, 0.58, gz);
+      }
+      addBar(hull, [s * 3.535, 0.24, 8.45], [s * 3.535, 0.24, 15.45], 0.038, mats.alloyDark, 6);
+      for (let i = 0; i < 3; i++) {
+        addBox(hull, 0.07, 0.11, 0.12, mats.alloyDark, s * 3.535, 0.185, [9.7, 11.95, 14.1][i]);
+      }
+
+      for (let i = 0; i < 2; i++) {
+        const az = i === 0 ? 16.62 : 18.42;
+        addBox(hull, 0.075, 1.16, 1.36, mats.hullLight, s * 2.605, 0.96, az);
+        addBox(hull, 0.05, 0.065, 1.24, mats.hullDeep, s * 2.65, 1.49, az);
+        addBox(hull, 0.05, 0.08, 1.24, mats.hullDeep, s * 2.65, 0.43, az);
+        addBox(hull, 0.03, 0.04, 0.9, mats.neonDim, s * 2.655, 0.512, az);
+      }
+      addSign(hull, tex.signs.airlock, 1.02, 0.255, s * 2.66, 1.18, 16.62, s * PI / 2);
+      addBox(hull, 0.11, 1.42, 0.16, mats.hullLight, s * 2.59, 0.94, 17.52);
+
       addFlatPoly(hull, mirror([
         [2.5, 14.38],
         [3.18, 14.55],
@@ -2015,57 +2045,67 @@
 
       const wg = new THREE.Group();
       wg.name = s < 0 ? "ShipD_wing_L" : "ShipD_wing_R";
-      wg.position.set(s * 3.25, -0.38, 13.3);
+      wg.position.set(s * 3.55, -0.42, 13.05);
       parent.add(wg);
 
       addFlatPoly(wg, mirror([
-        [0, -1.65],
-        [0.35, -1.72],
-        [1.75, -1.2],
-        [2.15, -0.55],
-        [2.1, 0.36],
-        [1.6, 1.02],
-        [0.52, 1.18],
-        [0, 0.92],
-      ], s), 0.18, mats.hull, 0, 0.07, 0, 0, 0.035);
+        [0, -1.95],
+        [0.38, -2.08],
+        [2.3, -1.34],
+        [3.02, -0.36],
+        [2.92, 0.62],
+        [2.12, 1.36],
+        [0.68, 1.58],
+        [0, 1.22],
+      ], s), 0.2, mats.hull, 0, 0.06, 0, 0, 0.045);
       addFlatPoly(wg, mirror([
-        [0.02, -1.12],
-        [0.42, -1.3],
-        [1.55, -0.9],
-        [1.83, -0.44],
-        [1.79, 0.16],
-        [1.38, 0.7],
-        [0.54, 0.83],
-        [0.02, 0.66],
-      ], s), 0.1, podLight, 0, 0.14, 0, 0, 0.025);
-      addBox(wg, 0.17, 0.26, 2.25, podDeep, s * 0.05, 0.08, 0.02);
+        [0.06, -1.45],
+        [0.46, -1.62],
+        [2.1, -1.0],
+        [2.68, -0.28],
+        [2.58, 0.48],
+        [1.9, 1.08],
+        [0.7, 1.24],
+        [0.06, 0.95],
+      ], s), 0.12, podLight, 0, 0.115, 0, 0, 0.03);
+      addBox(wg, 0.17, 0.22, 3.0, podDeep, s * 0.04, 0.07, 0.02);
+      addBox(wg, 2.15, 0.06, 0.22, podDeep, s * 1.46, 0.165, 0.03);
+      addBox(wg, 0.09, 0.04, 2.1, mats.alloyDark, s * 0.74, 0.172, 0.03);
+      addBox(wg, 0.09, 0.04, 1.72, mats.alloyDark, s * 1.6, 0.172, -0.02);
+      addBox(wg, 0.4, 0.03, 0.58, mats.alloyDark, s * 2.1, 0.174, 0.38);
       addRail(wg, [
-        [s * 0.42, 0.162, -1.48],
-        [s * 1.56, 0.162, -1.1],
-        [s * 1.95, 0.162, -0.48],
-        [s * 1.92, 0.162, 0.18],
+        [s * 0.42, 0.172, -1.66],
+        [s * 1.3, 0.172, -1.38],
+        [s * 2.2, 0.172, -0.92],
+        [s * 2.76, 0.172, -0.34],
       ], 0.02, mats.neonDim, 5);
-      addBar(wg, [s * 0.06, 0.175, -1.1], [s * 1.15, 0.175, -0.42], 0.045, podLight, 6);
-      addBar(wg, [s * 0.06, 0.175, 0.72], [s * 0.95, 0.175, 0.42], 0.04, podLight, 6);
+      addRail(wg, [
+        [s * 0.3, 0.172, 1.14],
+        [s * 0.72, 0.172, 1.36],
+        [s * 1.95, 0.172, 1.18],
+      ], 0.022, podLight, 6);
 
-      const mpX = s * 1.34;
-      const mpY = -0.25;
-      const mpZ = 0.32;
-      addCyl(wg, 0.15, 0.17, 0.95, 8, podDeep, mpX, mpY, mpZ, PI / 2, 0, 0);
-      addTorus(wg, 0.16, 0.032, 6, 12, podLight, mpX, mpY, mpZ - 0.475, 0, 0, 0);
-      addCyl(wg, 0.132, 0.132, 0.02, 10, mats.frame, mpX, mpY, mpZ - 0.478, PI / 2, 0, 0);
-      addBox(wg, 0.1, 0.19, 0.55, podDeep, mpX, mpY + 0.17, mpZ);
-      const mini = new THREE.Mesh(new THREE.CircleGeometry(0.118, 10), mats.engine);
-      mini.position.set(mpX, mpY, mpZ + 0.478);
+      const mpX = s * 1.42;
+      const mpY = -0.34;
+      const mpZ = 0.5;
+      addCyl(wg, 0.185, 0.16, 1.02, 8, podDeep, mpX, mpY, mpZ, PI / 2, 0, 0);
+      addCyl(wg, 0.16, 0.2, 0.24, 8, podLight, mpX, mpY, mpZ - 0.4, PI / 2, 0, 0);
+      addTorus(wg, 0.17, 0.034, 6, 12, podLight, mpX, mpY, mpZ + 0.5, 0, 0, 0);
+      addCyl(wg, 0.148, 0.148, 0.02, 10, mats.frame, mpX, mpY, mpZ + 0.514, PI / 2, 0, 0);
+      addBox(wg, 0.15, 0.2, 0.6, podDeep, mpX, mpY + 0.2, mpZ - 0.08);
+      const mini = new THREE.Mesh(new THREE.CircleGeometry(0.132, 12), mats.engine);
+      mini.position.set(mpX, mpY, mpZ + 0.526);
       wg.add(mini);
 
       const fin = new THREE.Group();
-      fin.position.set(s * 2.02, 0.44, -0.06);
-      fin.rotation.set(0, s * 0.12, s * 0.22);
+      fin.position.set(s * 2.62, 0.68, -0.04);
+      fin.rotation.set(0.05, s * 0.12, s * 0.18);
       wg.add(fin);
-      addBox(fin, 0.08, 0.66, 1.2, podLight, 0, 0, 0);
-      addBox(fin, 0.1, 0.075, 1.26, podDeep, 0, 0.35, 0);
-      addBox(fin, 0.018, 0.035, 0.78, mats.neonDim, s * 0.044, 0.1, -0.08);
+      addBox(fin, 0.11, 1.05, 1.42, podLight, 0, 0, 0);
+      addBox(fin, 0.15, 0.085, 1.54, podDeep, 0, 0.53, 0);
+      addBox(fin, 0.15, 0.16, 1.5, podDeep, 0, -0.5, 0);
+      addBox(fin, 0.055, 0.34, 0.72, mats.alloyDark, s * 0.035, -0.18, -0.12);
+      addBox(fin, 0.025, 0.08, 0.82, mats.neonDim, s * 0.07, 0.14, -0.14);
 
       if (s < 0) wingL = wg;
       else wingR = wg;
@@ -2103,20 +2143,23 @@
 
       const gp = new THREE.Group();
       gp.name = s < 0 ? "ShipD_gun_L" : "ShipD_gun_R";
-      gp.position.set(s * 2.62, -0.68, -2.42);
-      gp.rotation.y = -s * 0.05;
+      gp.position.set(s * 3.08, -0.76, -1.72);
+      gp.rotation.y = -s * 0.055;
       hull.add(gp);
-      addBox(gp, 0.46, 0.33, 0.62, mats.hullLight, 0, 0.02, 0.08);
-      addBox(gp, 0.32, 0.06, 0.44, mats.hull, 0, 0.22, 0.06);
-      addBox(gp, 0.27, 0.1, 0.42, mats.hullDeep, 0, -0.135, 0.05);
-      addBox(gp, 0.05, 0.18, 0.34, mats.hullDeep, 0.215, 0, 0.14);
-      addBox(gp, 0.05, 0.18, 0.34, mats.hullDeep, -0.215, 0, 0.14);
-      addBox(gp, 0.24, 0.4, 0.3, mats.hull, 0, -0.29, 0.12);
-      addBar(gp, [0, -0.46, 0.26], [0, -0.12, 0.05], 0.04, mats.hullLight, 6);
-      addBox(gp, 0.1, 0.025, 0.03, mats.neonWarm, 0, 0.215, -0.13);
-      addCyl(gp, 0.095, 0.08, 0.46, 8, mats.alloyDark, 0, 0.03, -0.47, PI / 2, 0, 0);
-      addTorus(gp, 0.107, 0.022, 6, 12, mats.hullLight, 0, 0.03, -0.28, 0, 0, 0);
-      addCyl(gp, 0.13, 0.1, 0.16, 8, mats.hullDeep, 0, 0.03, -0.72, PI / 2, 0, 0);
+      addBox(gp, 0.56, 0.34, 0.86, mats.hullLight, 0, 0, 0.12);
+      addBox(gp, 0.48, 0.075, 0.7, mats.hull, 0, 0.205, 0.1);
+      addBox(gp, 0.36, 0.17, 0.44, mats.hullDeep, 0, -0.18, 0.06);
+      addBox(gp, 0.06, 0.24, 0.52, mats.hullDeep, 0.29, 0, 0.2);
+      addBox(gp, 0.06, 0.24, 0.52, mats.hullDeep, -0.29, 0, 0.2);
+      addBox(gp, 0.26, 0.34, 0.32, mats.hullDeep, 0, -0.35, 0.16);
+      addBox(gp, 0.14, 0.3, 0.14, mats.alloyDark, 0, -0.31, 0.64);
+      addBar(gp, [0, -0.46, 0.38], [0, -0.16, 0.14], 0.042, mats.hullLight, 6);
+      addBox(gp, 0.18, 0.04, 0.04, mats.neonWarm, 0, 0.218, -0.12);
+      addCyl(gp, 0.125, 0.09, 0.78, 8, mats.alloyDark, 0, 0.03, -0.62, PI / 2, 0, 0);
+      addCyl(gp, 0.165, 0.12, 0.3, 8, mats.hullLight, 0, 0.03, -0.45, PI / 2, 0, 0);
+      addTorus(gp, 0.135, 0.026, 6, 12, mats.hullLight, 0, 0.03, -0.605, 0, 0, 0);
+      addTorus(gp, 0.112, 0.02, 6, 12, mats.neonWarm, 0, 0.03, -0.84, 0, 0, 0);
+      addCyl(gp, 0.145, 0.11, 0.22, 8, mats.hullDeep, 0, 0.03, -0.96, PI / 2, 0, 0);
       const flashMat = new THREE.MeshBasicMaterial({
         color: 0xb8ffd6,
         transparent: true,
@@ -2125,18 +2168,85 @@
         depthWrite: false,
         toneMapped: false,
       });
-      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.165, 10, 8), flashMat);
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), flashMat);
       muzzle.name = s < 0 ? "ShipD_muzzle_L" : "ShipD_muzzle_R";
-      muzzle.position.set(0, 0.03, -0.86);
+      muzzle.position.set(0, 0.03, -1.14);
       muzzle.renderOrder = 7;
       gp.add(muzzle);
       muzzles.push(muzzle);
     }
 
+    addBox(hull, 0.34, 0.09, 6.9, mats.hullDeep, 0, 2.11, 11.95);
+    addBox(hull, 0.1, 0.04, 6.68, mats.alloyDark, 0, 2.156, 11.95);
+    for (let s = -1; s <= 1; s += 2) {
+      addBox(hull, 0.14, 0.07, 6.72, mats.hullLight, s * 2.56, 2.1, 11.95);
+      addBox(hull, 0.05, 0.035, 6.6, mats.alloyDark, s * 2.54, 2.152, 11.95);
+      addBox(hull, 0.04, 0.035, 6.86, mats.neonDim, s * 3.05, 2.085, 11.95);
+      for (let i = 0; i < 2; i++) {
+        const hz = i === 0 ? 10.4 : 13.5;
+        addBox(hull, 1.56, 0.065, 2.08, mats.hullDeep, s * 1.72, 2.1, hz);
+        addBox(hull, 1.36, 0.055, 1.86, mats.hull, s * 1.72, 2.15, hz);
+        addBox(hull, 0.86, 0.035, 1.22, mats.hullLight, s * 1.72, 2.195, hz);
+        addBox(hull, 0.66, 0.028, 0.96, mats.hullDeep, s * 1.72, 2.22, hz);
+        addBox(hull, 0.06, 0.04, 1.22, mats.neonDim, s * 1.2, 2.196, hz);
+        addBox(hull, 0.16, 0.06, 0.09, mats.alloyDark, s * 1.72, 2.21, hz - 1.07);
+        addBox(hull, 0.16, 0.06, 0.09, mats.alloyDark, s * 1.72, 2.21, hz + 1.07);
+      }
+      addBox(hull, 1.15, 0.06, 0.62, mats.hullDeep, s * 1.82, 2.085, 8.88);
+      for (let i = 0; i < 4; i++) {
+        addBox(hull, 1.0, 0.028, 0.055, mats.alloyDark, s * 1.82, 2.132, 8.64 + i * 0.12);
+      }
+      addBox(hull, 0.98, 0.05, 0.72, mats.hullDeep, s * 1.9, 2.08, 15.02);
+      for (let i = 0; i < 4; i++) {
+        addBox(hull, 0.82, 0.03, 0.06, mats.hullLight, s * 1.9, 2.118, 14.78 + i * 0.13);
+      }
+      addBox(hull, 0.05, 0.04, 1.02, mats.neonDim, s * 1.32, 2.138, 14.78);
+      const dfin = new THREE.Group();
+      dfin.position.set(s * 2.78, 2.135, 14.82);
+      dfin.rotation.x = 0.24;
+      hull.add(dfin);
+      addBox(dfin, 0.16, 0.14, 1.5, mats.hullDeep, 0, 0.02, 0);
+      addBox(dfin, 0.11, 0.62, 1.32, mats.hullLight, 0, 0.33, 0);
+      addBox(dfin, 0.14, 0.08, 1.42, mats.hullDeep, 0, 0.65, 0);
+      addBox(dfin, 0.03, 0.05, 0.92, mats.neonDim, s * 0.07, 0.28, 0);
+      addBox(dfin, 0.09, 0.06, 0.12, mats.neonRed, 0, 0.6, 0.73);
+    }
+    addBox(hull, 0.26, 0.12, 0.26, mats.hullDeep, -2.45, 2.13, 15.38);
+    addBox(hull, 0.16, 0.62, 0.16, mats.hull, -2.45, 2.47, 15.38);
+    addBox(hull, 0.09, 0.28, 0.09, mats.alloyDark, -2.45, 2.86, 15.38);
+    addBar(hull, [-2.7, 2.72, 15.38], [-2.2, 2.72, 15.38], 0.026, mats.alloyDark, 6);
+    addSphere(hull, 0.062, 10, 8, mats.neonRed, -2.45, 3.04, 15.38);
+
     addBox(hull, 2.9, 0.5, 0.45, mats.hullDeep, 0, -1.06, 19.99);
     addBox(hull, 2.6, 0.12, 0.16, mats.hullLight, 0, 1.68, 19.78);
-    addBox(hull, 1.3, 0.055, 0.03, mats.neonRed, 0, 0.42, 19.775);
-    addBox(hull, 0.45, 0.07, 0.03, mats.neonWarm, 0, 0.58, 19.775);
+
+    addBox(hull, 3.2, 2.12, 0.06, mats.hullDeep, 0, 0.34, 19.795);
+    addBox(hull, 3.1, 0.1, 0.055, mats.hullLight, 0, 1.4, 19.84);
+    addBox(hull, 3.1, 0.1, 0.055, mats.hullLight, 0, -0.7, 19.84);
+    for (let s = -1; s <= 1; s += 2) {
+      addBox(hull, 0.12, 2.02, 0.055, mats.hullLight, s * 1.49, 0.35, 19.84);
+      addBox(hull, 0.26, 0.12, 0.05, mats.hullDeep, s * 1.28, 1.46, 19.775);
+      addBox(hull, 0.18, 0.045, 0.035, mats.neonRed, s * 1.28, 1.46, 19.808);
+      addBox(hull, 0.34, 1.38, 0.035, mats.panelSoft, s * 1.18, 0.22, 19.85);
+      for (let i = 0; i < 3; i++) {
+        addBox(hull, 0.26, 0.055, 0.03, mats.alloyDark, s * 1.18, -0.3 + i * 0.52, 19.878);
+      }
+      addBox(hull, 0.2, 0.045, 0.03, mats.neonWarm, s * 1.18, 0.82, 19.878);
+      addCyl(hull, 0.024, 0.024, 1.42, 6, mats.alloyDark, s * 1.385, 0.22, 19.84);
+    }
+
+    addBox(hull, 1.66, 1.55, 0.05, podLight, 0, 0.24, 19.845);
+    addBox(hull, 0.11, 1.74, 0.055, mats.hullDeep, -0.88, 0.245, 19.865);
+    addBox(hull, 0.11, 1.74, 0.055, mats.hullDeep, 0.88, 0.245, 19.865);
+    addBox(hull, 1.95, 0.1, 0.055, mats.hullDeep, 0, 1.045, 19.865);
+    addBox(hull, 1.95, 0.1, 0.055, mats.hullDeep, 0, -0.58, 19.865);
+    for (let i = 0; i < 5; i++) {
+      addBox(hull, 1.5, 0.045, 0.025, mats.hullDeep, 0, -0.14 + i * 0.24, 19.882);
+    }
+    addSign(hull, tex.hazard, 1.46, 0.18, 0, -0.405, 19.89, 0);
+    addBox(hull, 0.3, 0.07, 0.05, mats.alloy, 0, 0.36, 19.895);
+    addBox(hull, 0.12, 0.04, 0.035, mats.neonWarm, 0, 0.36, 19.925);
+    addSign(hull, tex.signs.airlock, 0.98, 0.245, 0, 1.245, 19.855, 0);
 
     return {
       hull: hull,
