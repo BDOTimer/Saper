@@ -213,6 +213,15 @@
   #infoPlaque .plaque-empty { color: #cfe6b8; }
   #sceneStatus { position: absolute; top: 12px; right: 12px; background: rgba(6,20,6,0.94); padding: 6px 12px; border-radius: 8px; font-size: 12px; color: #eaffd0; border: 1px solid #a8ff78; box-shadow: 0 0 10px rgba(168,255,120,0.25); display: none; }
   #sceneStatus.show { display: block; }
+  #unitHint {
+    position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%);
+    display: none; max-width: calc(100% - 24px); text-align: center;
+    background: rgba(6,20,6,0.94); border: 2px solid #a8ff78; border-radius: 10px;
+    padding: 7px 14px; font-size: 12px; color: #eaffd0;
+    box-shadow: 0 0 14px rgba(168,255,120,0.45), 0 0 30px rgba(168,255,120,0.15);
+    pointer-events: none; z-index: 5;
+  }
+  #unitHint.show { display: block; }
   @media (max-width: 800px) {
     #main { flex-direction: column; }
     #leftCol { width: 100%; min-width: 0; height: 42vh; border-right: none; border-bottom: 2px solid rgba(168,255,120,0.45); }
@@ -246,6 +255,7 @@
       <div id="sceneWrap">
         <div id="infoPlaque"></div>
         <div id="sceneStatus"></div>
+        <div id="unitHint">WASD / стрелки — ходьба · Shift — бег · Мышь (клик — захват) или перетаскивание — обзор · Колесо — зум · Esc — освободить мышь</div>
       </div>
     </section>
   </div>
@@ -306,6 +316,7 @@ const STAR_OBJECTS = [
   { name: "ship-b.js", path: "ships/ship-b.js", type: "ship" },
   { name: "ship-c.js", path: "ships/ship-c.js", type: "ship" },
   { name: "ship-d.js", path: "ships/ship-d.js", type: "ship" },
+  { name: "pers.js", path: "person/pers.js", type: "unit" },
 ];
 const scriptPromises = new Map();
 
@@ -636,6 +647,267 @@ async function makeShipDemo(cfg, shipId) {
   };
 }
 
+const UNIT_ZOOM_MIN = 0;
+const UNIT_ZOOM_MAX = 14;
+const UNIT_ZOOM_DEFAULT = 3.0;
+const UNIT_MOVE_CODES = new Set([
+  "KeyW", "KeyA", "KeyS", "KeyD",
+  "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+  "ShiftLeft", "ShiftRight",
+]);
+let unitRuntime = null;
+let unitActive = false;
+let unitDragging = false;
+let unitDragDist = 0;
+let unitLookX = 0;
+let unitLookY = 0;
+
+function unitIsEditable(t) {
+  if (!t) return false;
+  const tag = t.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable === true;
+}
+
+function unitApplyLook(dx, dy) {
+  const rt = unitRuntime;
+  if (!rt || !unitActive) return;
+  rt.yaw -= dx * 0.0022;
+  rt.pitch = Math.max(-1.3, Math.min(1.3, rt.pitch - dy * 0.0022));
+}
+
+function unitApplyZoom(delta) {
+  const rt = unitRuntime;
+  if (!rt || !unitActive || !isFinite(delta)) return;
+  const next = (rt.zoomTarget + 1) * Math.exp(delta * 0.0015) - 1;
+  rt.zoomTarget = Math.max(UNIT_ZOOM_MIN, Math.min(UNIT_ZOOM_MAX, next));
+  if (rt.zoomTarget < 0.06) rt.zoomTarget = 0;
+}
+
+function initUnitControls() {
+  const canvas = renderer.domElement;
+  canvas.addEventListener("wheel", function (e) {
+    if (!unitActive) return;
+    e.preventDefault();
+    const d = e.deltaMode === 1 ? e.deltaY * 33 : (e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY);
+    unitApplyZoom(d);
+  }, { passive: false });
+
+  canvas.addEventListener("pointerdown", function (e) {
+    if (!unitActive || e.button !== 0) return;
+    unitDragging = true;
+    unitDragDist = 0;
+    unitLookX = e.clientX;
+    unitLookY = e.clientY;
+  });
+
+  canvas.addEventListener("contextmenu", function (e) {
+    if (unitActive) e.preventDefault();
+  });
+
+  window.addEventListener("pointermove", function (e) {
+    if (!unitActive || !unitRuntime) return;
+    if (document.pointerLockElement === canvas) {
+      unitApplyLook(e.movementX || 0, e.movementY || 0);
+    } else if (unitDragging) {
+      const dx = e.clientX - unitLookX;
+      const dy = e.clientY - unitLookY;
+      unitLookX = e.clientX;
+      unitLookY = e.clientY;
+      unitDragDist += Math.abs(dx) + Math.abs(dy);
+      unitApplyLook(dx, dy);
+    }
+  });
+
+  window.addEventListener("pointerup", function () {
+    unitDragging = false;
+  });
+
+  canvas.addEventListener("click", function () {
+    if (!unitActive || !unitRuntime) return;
+    if (document.pointerLockElement === canvas) return;
+    if (unitDragDist > 4) { unitDragDist = 0; return; }
+    if (typeof canvas.requestPointerLock === "function") {
+      try {
+        const p = canvas.requestPointerLock();
+        if (p && typeof p.catch === "function") p.catch(function () {});
+      } catch (err) {}
+    }
+  });
+
+  window.addEventListener("keydown", function (e) {
+    if (!unitActive || !unitRuntime) return;
+    if (unitIsEditable(e.target)) return;
+    if (!UNIT_MOVE_CODES.has(e.code)) return;
+    unitRuntime.keys.add(e.code);
+    if (e.code.indexOf("Arrow") === 0) e.preventDefault();
+  });
+
+  window.addEventListener("keyup", function (e) {
+    if (!unitRuntime) return;
+    unitRuntime.keys.delete(e.code);
+  });
+
+  window.addEventListener("blur", function () {
+    unitDragging = false;
+    if (unitRuntime) unitRuntime.keys.clear();
+  });
+}
+
+function makePersDemo(cfg) {
+  const config = Object.assign({ walkSpeed: 1.7, runSpeed: 3.6, previewWalk: true }, cfg || {});
+  const PersCtor = window.Pers;
+  if (typeof PersCtor === "undefined" || typeof PersCtor.createModel !== "function") {
+    throw new Error("pers.js: window.Pers.createModel не экспортирован");
+  }
+  const unit = PersCtor.createModel({});
+  const wrapper = new THREE.Group();
+  wrapper.name = "Pers_demo";
+  wrapper.add(unit.root);
+
+  const rt = {
+    pos: new THREE.Vector3(0, 0, 0),
+    yaw: 0,
+    pitch: -0.14,
+    zoom: UNIT_ZOOM_DEFAULT,
+    zoomTarget: UNIT_ZOOM_DEFAULT,
+    keys: new Set(),
+    walkSpeed: Math.max(0.2, Number(config.walkSpeed) || 1.7),
+    runSpeed: Math.max(0.4, Number(config.runSpeed) || 3.6),
+    previewWalk: config.previewWalk !== false,
+  };
+
+  const vAnchor = new THREE.Vector3();
+  const vForward = new THREE.Vector3();
+  const vCam = new THREE.Vector3();
+  const vLook = new THREE.Vector3();
+
+  function resetUnitState() {
+    rt.pos.set(0, 0, 0);
+    rt.yaw = 0;
+    rt.pitch = -0.14;
+    rt.zoom = UNIT_ZOOM_DEFAULT;
+    rt.zoomTarget = UNIT_ZOOM_DEFAULT;
+    rt.keys.clear();
+    if (typeof unit.reset === "function") unit.reset();
+    unit.root.position.copy(rt.pos);
+    unit.root.rotation.set(0, rt.yaw, 0);
+  }
+
+  function applyUnitCamera() {
+    if (!camera) return;
+    wrapper.updateMatrixWorld(true);
+    unit.eye.getWorldPosition(vAnchor);
+    const cp = Math.cos(rt.pitch), sp = Math.sin(rt.pitch);
+    const sy = Math.sin(rt.yaw), cy = Math.cos(rt.yaw);
+    vForward.set(-sy * cp, sp, -cy * cp);
+    vCam.copy(vAnchor).addScaledVector(vForward, -rt.zoom);
+    if (rt.zoom > 0.05 && vCam.y < 0.08) vCam.y = 0.08;
+    camera.position.copy(vCam);
+    vLook.copy(vAnchor).addScaledVector(vForward, 10);
+    camera.lookAt(vLook);
+    const near = rt.zoom < 0.6 ? 0.05 : 0.3;
+    if (camera.near !== near) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
+    if (pointLight) pointLight.intensity = Math.max(0, Math.min(3, rt.zoom));
+  }
+
+  function update(dt, time) {
+    const stepDt = Math.min(Math.max(dt || 0, 0), 0.05);
+    if (!unitActive || unitRuntime !== rt) {
+      unit.update(stepDt, time, 0);
+      return;
+    }
+    let ax = 0, sr = 0;
+    const k = rt.keys;
+    if (k.has("KeyW") || k.has("ArrowUp")) ax += 1;
+    if (k.has("KeyS") || k.has("ArrowDown")) ax -= 1;
+    if (k.has("KeyD") || k.has("ArrowRight")) sr += 1;
+    if (k.has("KeyA") || k.has("ArrowLeft")) sr -= 1;
+    const running = k.has("ShiftLeft") || k.has("ShiftRight");
+    let moving = false;
+    let moveSpeed = 0;
+    if (ax !== 0 || sr !== 0) {
+      const len = Math.hypot(ax, sr);
+      ax /= len; sr /= len;
+      moveSpeed = running ? rt.runSpeed : rt.walkSpeed;
+      const sy = Math.sin(rt.yaw), cy = Math.cos(rt.yaw);
+      const fx = -sy, fz = -cy;
+      const rx = cy, rz = -sy;
+      rt.pos.x += (fx * ax + rx * sr) * moveSpeed * stepDt;
+      rt.pos.z += (fz * ax + rz * sr) * moveSpeed * stepDt;
+      const limit = 9.6;
+      rt.pos.x = Math.max(-limit, Math.min(limit, rt.pos.x));
+      rt.pos.z = Math.max(-limit, Math.min(limit, rt.pos.z));
+      moving = true;
+    }
+    let animSpeed = 0;
+    if (moving) animSpeed = (ax < 0 && sr === 0) ? -moveSpeed : moveSpeed;
+    else if (rt.previewWalk) animSpeed = 1.15;
+    unit.root.position.copy(rt.pos);
+    unit.root.rotation.set(0, rt.yaw, 0);
+    unit.update(stepDt, time, animSpeed);
+    rt.zoom += (rt.zoomTarget - rt.zoom) * Math.min(1, stepDt * 12);
+    if (Math.abs(rt.zoom - rt.zoomTarget) < 0.0005) rt.zoom = rt.zoomTarget;
+    applyUnitCamera();
+  }
+
+  function enter() {
+    unitRuntime = rt;
+    unitActive = true;
+    unitDragging = false;
+    unitDragDist = 0;
+    if (controls) controls.enabled = false;
+    if (bloomPass) bloomPass.strength = 0.22;
+    if (gridHelper) { gridHelper.scale.setScalar(1); gridHelper.visible = gridOn; }
+    if (axesHelper) { axesHelper.scale.setScalar(1); axesHelper.visible = axesOn; }
+    const hint = $("unitHint");
+    if (hint) hint.classList.add("show");
+    resetUnitState();
+    applyUnitCamera();
+  }
+
+  function leave() {
+    if (unitRuntime === rt) unitRuntime = null;
+    unitActive = false;
+    unitDragging = false;
+    rt.keys.clear();
+    if (controls) controls.enabled = true;
+    if (document.pointerLockElement === renderer.domElement && typeof document.exitPointerLock === "function") {
+      document.exitPointerLock();
+    }
+    const hint = $("unitHint");
+    if (hint) hint.classList.remove("show");
+    if (bloomPass) bloomPass.strength = 0.55;
+    if (pointLight) pointLight.intensity = 3.0;
+    if (camera && camera.near !== 0.3) {
+      camera.near = 0.3;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function resetView() {
+    resetUnitState();
+    applyUnitCamera();
+  }
+
+  return {
+    root: wrapper,
+    unit: unit,
+    kind: "unit",
+    config: config,
+    update: update,
+    enter: enter,
+    leave: leave,
+    resetView: resetView,
+    dispose: function () {
+      if (unitRuntime === rt) unitRuntime = null;
+      if (unit && unit.dispose) unit.dispose();
+    }
+  };
+}
+
 function makeEnemyADemo(cfg) {
   const EnemyCtor = window.EnemyA;
   if (typeof EnemyCtor === "undefined") throw new Error("EnemyA not available");
@@ -854,6 +1126,10 @@ async function getStarModel(def, cfg) {
   if (def.name === "skystar.js") return makeSkyStarDemo(cfg);
   if (def.name === "ship.js" || def.name === "ship-b.js" || def.name === "ship-c.js" || def.name === "ship-d.js") return makeShipDemo(cfg, def.name);
   await loadScriptOnce(def.path);
+  if (def.name === "pers.js") {
+    if (!window.Pers || typeof window.Pers.createModel !== "function") throw new Error("pers.js: window.Pers.createModel не экспортирован");
+    return makePersDemo(cfg);
+  }
   if (def.name === "star-A.js") {
     if (!window.StarA || !window.StarA.generate) throw new Error("star-A.js: window.StarA не экспортирован");
     return makeStarADemo(cfg);
@@ -985,6 +1261,10 @@ function resizeView() {
 }
 
 function resetCamera() {
+  if (currentHandle && currentHandle.kind === "unit") {
+    if (typeof currentHandle.resetView === "function") currentHandle.resetView();
+    return;
+  }
   if (currentHandle && currentHandle.kind === "ship") {
     applyShipCamera(currentHandle);
     return;
@@ -1102,6 +1382,7 @@ function initScene() {
   controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
+  initUnitControls();
 
   // Свет как в игре: g-start-loop.html
   dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -1162,7 +1443,7 @@ function animate() {
   if (pointLight) pointLight.position.copy(camera.position);
   if (starfield && starfield.userData && starfield.userData.update) starfield.userData.update(dt, time);
   if (starfield) starfield.rotation.y += dt * 0.004;
-  controls.update();
+  if (controls && controls.enabled) controls.update();
   // Как в игре: кокпит рендерится напрямую, без bloom/composer
   if (composer && !(currentHandle && currentHandle.kind === "ship")) composer.render();
   else renderer.render(scene, camera);
@@ -1239,6 +1520,7 @@ function categoryOf(raw) {
   if (raw.type === "dust") return "Пыль";
   if (raw.type === "skystar") return "Небо";
   if (raw.type === "ship") return "Шаттлы";
+  if (raw.type === "unit") return "Юниты";
   if (raw.type === "model") {
     if (/shuttle/i.test(raw.name)) return "Корабли";
     if (/^ss/i.test(raw.name)) return "Корабли";
@@ -1597,6 +1879,8 @@ function getStarConfig(id, obj) {
       st.starCfg = { id: 22, name: "Sol", tech: 10, danger: 0.5, hue: 0.58, overrides: {} };
     } else if (obj && (obj.name === "ship.js" || obj.name === "ship-b.js" || obj.name === "ship-c.js" || obj.name === "ship-d.js")) {
       st.starCfg = { options: {} };
+    } else if (obj && obj.name === "pers.js") {
+      st.starCfg = { walkSpeed: 1.7, runSpeed: 3.6, previewWalk: true };
     } else {
       st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     }
@@ -1665,7 +1949,7 @@ function renderContextPanel() {
   title.className = "ctx-title";
   title.textContent = obj.name;
   div.appendChild(title);
-  if (obj.type === "model" || obj.type === "ship") {
+  if (obj.type === "model" || obj.type === "ship" || obj.type === "unit") {
     addField(div, "Масштаб (scale)", "scale", st.scale, "any", 0.01);
     addField(div, "Позиция X", "posX", st.pos.x, "any", 0.1);
     addField(div, "Позиция Y", "posY", st.pos.y, "any", 0.1);
@@ -1689,6 +1973,11 @@ function renderContextPanel() {
           : (st.partPos && st.partPos[part.id]) ? st.partPos[part.id] : part.pos;
         addPartPosRow(div, part.id, part.label, part.desc, pos);
       }
+    }
+    if (obj.type === "unit") {
+      addHint(div, "WASD / стрелки — ходьба, Shift — бег.");
+      addHint(div, "Мышь (клик — захват) или перетаскивание — обзор, колесо — зум.");
+      addHint(div, "Зум до 0 — вид от первого лица; без ввода — демо-ходьба на месте.");
     }
   } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
     const h = handlesById.get(selectedId);
@@ -1905,7 +2194,11 @@ async function rebuildStarObject(id) {
   const handle = handlesById.get(id);
   if (!obj || !handle || !["star","planet","station","meteor","enemy","dust","skystar"].includes(obj.type)) return;
   try {
-    if (currentHandle === handle) { scene.remove(handle.obj); currentHandle = null; }
+    if (currentHandle === handle) {
+      if (typeof handle.leave === "function") handle.leave();
+      scene.remove(handle.obj);
+      currentHandle = null;
+    }
     if (handle.dispose) handle.dispose();
   } catch (e) { console.warn(e); }
   handlesById.delete(id);
@@ -2048,7 +2341,7 @@ function applyFieldValue(input) {
     applySettingsToScene(id);
     const handle = handlesById.get(id);
     if (handle && handle.obj) {
-      if (handle.kind !== "ship") frameObject(handle.obj);
+      if (handle.kind !== "ship" && handle.kind !== "unit") frameObject(handle.obj);
       renderInfoPlaque(handle.obj, computeObjectInfo(handle.obj));
     }
   }
@@ -2160,11 +2453,11 @@ async function selectObject(id) {
   setObjectStatus(obj, "loading");
   showSceneStatus("Загрузка: " + obj.name + "…");
   try {
-    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship") {
+    if (obj.type === "model" || obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship" || obj.type === "unit") {
       let handle = handlesById.get(id);
       let m = null;
       if (!handle) {
-        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship") {
+        if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar" || obj.type === "ship" || obj.type === "unit") {
           m = await getStarModel(obj, getStarConfig(id, obj));
         } else {
           m = await getModel(obj.path);
@@ -2174,11 +2467,12 @@ async function selectObject(id) {
           mixer = new THREE.AnimationMixer(m.inner);
           mixer.clipAction(m.animations[0]).play();
         }
-        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles, parts: m.parts, partDefs: m.partDefs, cameraMode: m.cameraMode, cameraView: m.cameraView };
+        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, enter: m.enter, leave: m.leave, resetView: m.resetView, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles, parts: m.parts, partDefs: m.partDefs, cameraMode: m.cameraMode, cameraView: m.cameraView };
         handlesById.set(id, handle);
       }
       if (token !== selectToken) return;
       if (currentHandle) {
+        if (typeof currentHandle.leave === "function") currentHandle.leave();
         scene.remove(currentHandle.obj);
       }
       currentHandle = handle;
@@ -2196,6 +2490,8 @@ async function selectObject(id) {
         if (gridHelper) gridHelper.visible = false;
         if (axesHelper) axesHelper.visible = false;
         applyShipCamera(handle);
+      } else if (obj.type === "unit") {
+        if (typeof handle.enter === "function") handle.enter();
       } else {
         if (gridHelper) gridHelper.visible = gridOn;
         if (axesHelper) axesHelper.visible = axesOn;
@@ -2232,6 +2528,7 @@ async function selectObject(id) {
         handlesById.set(id, handle);
       }
       if (currentHandle) {
+        if (typeof currentHandle.leave === "function") currentHandle.leave();
         scene.remove(currentHandle.obj);
       }
       currentHandle = handle;
@@ -2250,6 +2547,7 @@ async function selectObject(id) {
     setObjectStatus(obj, "error");
     showSceneStatus("Ошибка загрузки: " + obj.name);
     if (currentHandle) {
+      if (typeof currentHandle.leave === "function") currentHandle.leave();
       scene.remove(currentHandle.obj);
       currentHandle = null;
     }
@@ -2260,6 +2558,7 @@ function deselect() {
   selectedId = null;
   selectToken++;
   if (currentHandle) {
+    if (typeof currentHandle.leave === "function") currentHandle.leave();
     scene.remove(currentHandle.obj);
     currentHandle = null;
   }
