@@ -457,6 +457,7 @@
     //  ★ HUD-элементы
     // ----------------------------------------------------
     const $ = (id) => document.getElementById(id);
+    const elHudRoot  = $("hud");
     const elHyper    = $("hyper");
     const elHyperTarget = $("hyper-target");
     const elHyperProgress = $("hyper-progress");
@@ -971,8 +972,14 @@ GJ.export("HUD", HUD);
     cockpitScene.add(new THREE.AmbientLight(0x334455, 0.6));
 
     let player = game.makePlayerModel();
+    syncShipHudMode();
     cockpitCamera.add(player);
     scene.add(camera);
+
+    function syncShipHudMode() {
+        if (!elHudRoot) return;
+        elHudRoot.classList.toggle("is-ship-c-cockpit", game.shipId === "ship-c.js");
+    }
 
     function disposeShipModel(root) {
         if (!root) return;
@@ -1047,6 +1054,7 @@ GJ.export("HUD", HUD);
         ship = newShip;
         if (GALAXY && typeof GALAXY.setShip === "function") GALAXY.setShip(newShip);
         if (typeof ShipsMan.setActive === "function") ShipsMan.setActive(normalized);
+        syncShipHudMode();
         updateHUD();
         return { ok: true, id: normalized };
     }
@@ -1920,6 +1928,8 @@ GJ.export("HUD", HUD);
     let   compassBehind   = false;
 
     function updateHUD() {
+      let hudHeading = 0;
+      let hudHeadingText = "000°";
       elSpeed.textContent = Math.round(ship.speed);
       elSpeedBar.style.width =
         Math.min(100, (Math.abs(ship.speed) / ship.maxSpeed) * 100) + "%";
@@ -1976,9 +1986,37 @@ GJ.export("HUD", HUD);
           elCompassNeedle.style.transform = `rotate(${compassAngle}deg)`;
         }
         if (elBrg) {
-          elBrg.textContent =
-            String(Math.round(targetDeg) % 360).padStart(3, "0") + "°";
+          hudHeading = ((Math.round(targetDeg) % 360) + 360) % 360;
+          hudHeadingText = String(hudHeading).padStart(3, "0") + "°";
+          elBrg.textContent = hudHeadingText;
         }
+      }
+
+      const hudApi = player && player.userData && player.userData.api;
+      if (hudApi && typeof hudApi.setHudData === "function") {
+        const speed = Number(ship.speed) || 0;
+        const speedMax = Math.max(1e-6, Number(ship.maxSpeed) || 0);
+        const shieldMax = Math.max(1, Number(ship.SHIELDMAX) || 0);
+        const shield = Math.max(0, Number(ship.shield) || 0);
+        const shieldFrac = Math.min(1, shield / shieldMax);
+        const fuel = Math.max(0, Math.min(100, Number(ship.fuel) || 0));
+        hudApi.setHudData({
+          speed: speed,
+          speedMax: ship.maxSpeed,
+          speedFrac: Math.min(1, Math.abs(speed) / speedMax),
+          speedMode: speedBoostActive ? `×${SPEED_BOOST}` : "THR",
+          shield: shield,
+          shieldMax: shieldMax,
+          shieldFrac: shieldFrac,
+          shieldStatus: shieldFrac < 0.25 ? "CRITICAL" : (shieldFrac < 0.5 ? "LOW POWER" : "NOMINAL"),
+          fuel: fuel,
+          fuelFrac: fuel / 100,
+          credits: pers.credits,
+          kills: pers.kills,
+          sector: `${pers.sector.x},${pers.sector.y}`,
+          heading: hudHeading,
+          headingText: hudHeadingText,
+        });
       }
     }
 

@@ -34,6 +34,23 @@
     t.needsUpdate = true;
     return t;
   }
+  function makeDynamicTexture(w, h, draw) {
+    const canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return {
+      texture: texture,
+      redraw: function (data) {
+        ctx.clearRect(0, 0, w, h);
+        draw(ctx, w, h, data || {});
+        texture.needsUpdate = true;
+      },
+    };
+  }
   function makeGlowTexture(hex) {
     return makeTexture(128, 128, function (ctx) {
       const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
@@ -624,6 +641,301 @@
     ctx.fillStyle = hexA(HEX.amber, 0.95);
     ctx.fillText("WPN READY", cx, h - 22);
   }
+  function clamp01(v) {
+    const n = Number(v);
+    if (!isFinite(n)) return 0;
+    return n < 0 ? 0 : (n > 1 ? 1 : n);
+  }
+  function shieldStatusFor(frac) {
+    const f = clamp01(frac);
+    if (f < 0.25) return { label: "CRITICAL", color: HEX.red };
+    if (f < 0.5) return { label: "LOW POWER", color: HEX.amber };
+    return { label: "NOMINAL", color: HEX.green };
+  }
+  function dashNum(v, def) {
+    const n = Number(v);
+    return isFinite(n) ? n : def;
+  }
+  function dashText(ctx, txt, x, y, size, color, align, weight, glow) {
+    ctx.font = (weight || "bold") + " " + size + "px Consolas, monospace";
+    ctx.textAlign = align || "left";
+    ctx.textBaseline = "middle";
+    if (glow === 0) {
+      ctx.fillStyle = color;
+      ctx.fillText(String(txt), x, y);
+    } else {
+      glowText(ctx, String(txt), x, y, color, glow == null ? 7 : glow);
+    }
+  }
+  function dashFit(ctx, txt, maxW, startSize, minSize, weight) {
+    let size = startSize;
+    const min = minSize || 14;
+    const fontOf = function (s) { return (weight || "bold") + " " + s + "px Consolas, monospace"; };
+    ctx.font = fontOf(size);
+    while (size > min && ctx.measureText(String(txt)).width > maxW) {
+      size -= 2;
+      ctx.font = fontOf(size);
+    }
+    return size;
+  }
+  function drawDashCell(ctx, x, y, w, h, accent, title, tag) {
+    ctx.save();
+    roundRect(ctx, x, y, w, h, 12);
+    ctx.fillStyle = hexA(accent, 0.055); ctx.fill();
+    ctx.strokeStyle = hexA(accent, 0.38); ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = hexA(accent, 0.85); ctx.fillRect(x + 2, y + 18, 5, 44);
+    ctx.fillStyle = hexA(accent, 0.18); ctx.fillRect(x + 22, y + 44, w - 44, 1.5);
+    dashText(ctx, title, x + 22, y + 24, 20, accent, "left", "bold", 6);
+    if (tag) dashText(ctx, tag, x + w - 22, y + 24, 14, hexA(accent, 0.72), "right", "bold", 3);
+    ctx.restore();
+  }
+  function paintDashPips(ctx, x, y, w, h, lit, color) {
+    const cols = 5, rows = 2, gap = 8;
+    const cw = (w - gap * (cols - 1)) / cols;
+    const ch = (h - gap * (rows - 1)) / rows;
+    for (let i = 0; i < cols * rows; i++) {
+      const r = Math.floor(i / cols), c = i % cols;
+      const px = x + c * (cw + gap), py = y + r * (ch + gap);
+      const on = i < lit;
+      roundRect(ctx, px, py, cw, ch, 5);
+      ctx.fillStyle = on ? hexA(color, 0.86) : hexA(color, 0.09); ctx.fill();
+      ctx.strokeStyle = hexA(color, on ? 0.95 : 0.32); ctx.lineWidth = 1.5; ctx.stroke();
+      if (on) {
+        ctx.fillStyle = "rgba(255,255,255,0.24)";
+        ctx.fillRect(px + 4, py + 3, cw - 8, 2);
+      }
+    }
+  }
+  function paintDashFrame(ctx, w, h, title, sub, accent) {
+    const P = accent || HEX.green;
+    ctx.fillStyle = "#030609"; ctx.fillRect(0, 0, w, h);
+    const g = ctx.createRadialGradient(w * 0.5, h * 0.46, 30, w * 0.5, h * 0.5, w * 0.72);
+    g.addColorStop(0, hexA(P, 0.15)); g.addColorStop(0.55, hexA(P, 0.04)); g.addColorStop(1, "rgba(0,0,0,0.62)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = hexA(P, 0.07); ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 32) { ctx.beginPath(); ctx.moveTo(x + 0.5, 0); ctx.lineTo(x + 0.5, h); ctx.stroke(); }
+    for (let y = 0; y <= h; y += 32) { ctx.beginPath(); ctx.moveTo(0, y + 0.5); ctx.lineTo(w, y + 0.5); ctx.stroke(); }
+    ctx.fillStyle = hexA(P, 0.14); ctx.fillRect(0, 0, w, 58);
+    ctx.fillStyle = hexA(P, 0.9); ctx.fillRect(0, 58, w, 3);
+    dashText(ctx, title, 40, 31, 24, P, "left", "bold", 9);
+    dashText(ctx, sub, w - 40, 32, 14, hexA(P, 0.78), "right", "bold", 5);
+    ctx.strokeStyle = hexA(P, 0.58); ctx.lineWidth = 3; ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.strokeStyle = hexA(P, 0.2); ctx.lineWidth = 1; ctx.strokeRect(10, 10, w - 20, h - 20);
+    const corners = [[16, 16, 1, 1], [w - 16, 16, -1, 1], [16, h - 16, 1, -1], [w - 16, h - 16, -1, -1]];
+    ctx.strokeStyle = hexA(P, 0.9); ctx.lineWidth = 2.5;
+    corners.forEach(function (k) {
+      ctx.beginPath();
+      ctx.moveTo(k[0] + k[2] * 14, k[1]); ctx.lineTo(k[0], k[1]); ctx.lineTo(k[0], k[1] + k[3] * 14);
+      ctx.stroke();
+    });
+  }
+  function paintLiveLeft(ctx, w, h, d) {
+    d = d || {};
+    const A = HEX.blue;
+    paintDashFrame(ctx, w, h, "FLIGHT // HELM", "SHIP-C TELEMETRY", A);
+    const X = 24, CW = 720, CH = 216, Y1 = 74, Y2 = 302;
+
+    const speed = Math.round(dashNum(d.speed, 0));
+    const speedMax = Math.max(1, dashNum(d.speedMax, 54));
+    const speedFrac = clamp01(d.speedFrac != null ? d.speedFrac : Math.abs(speed) / speedMax);
+    const mode = d.speedMode ? String(d.speedMode) : "THR";
+    const boost = /[×xX]/.test(mode);
+    const speedCol = boost ? HEX.amber : HEX.blue;
+
+    drawDashCell(ctx, X, Y1, CW, CH, A, "SPEED", "THR");
+    roundRect(ctx, X + CW - 190, Y1 + 52, 166, 38, 8);
+    ctx.fillStyle = hexA(speedCol, boost ? 0.28 : 0.12); ctx.fill();
+    ctx.strokeStyle = hexA(speedCol, 0.9); ctx.lineWidth = 2; ctx.stroke();
+    dashText(ctx, mode, X + CW - 107, Y1 + 72, 22, speedCol, "center", "bold", 8);
+
+    const spdText = String(speed);
+    const spdSize = dashFit(ctx, spdText, 380, 94, 48, "bold");
+    ctx.font = "bold " + spdSize + "px Consolas, monospace";
+    const spdW = ctx.measureText(spdText).width;
+    dashText(ctx, spdText, X + 28, Y1 + 118, spdSize, speedCol, "left", "bold", 14);
+    dashText(ctx, "M/S", X + 28 + spdW + 14, Y1 + 136, 26, hexA(speedCol, 0.9), "left", "bold", 6);
+    paintSegBar(ctx, X + 28, Y1 + 164, CW - 56, 18, speedFrac, speedCol, 30);
+    dashText(ctx, "THRUST VECTOR", X + 28, Y1 + 194, 13, hexA(A, 0.62), "left", "bold", 0);
+    dashText(ctx, "MAX " + Math.round(speedMax), X + CW - 28, Y1 + 194, 13, hexA(speedCol, 0.78), "right", "bold", 0);
+
+    const fuel = Math.max(0, Math.min(100, Math.round(dashNum(d.fuel, 100))));
+    const fuelFrac = clamp01(d.fuelFrac != null ? d.fuelFrac : fuel / 100);
+    const lowFuel = fuelFrac < 0.2;
+    const fuelCol = lowFuel ? HEX.red : HEX.amber;
+    drawDashCell(ctx, X, Y2, CW, CH, fuelCol, "FUEL", lowFuel ? "LOW" : "PWR");
+    roundRect(ctx, X + CW - 190, Y2 + 52, 166, 38, 8);
+    ctx.fillStyle = hexA(fuelCol, lowFuel ? 0.26 : 0.12); ctx.fill();
+    ctx.strokeStyle = hexA(fuelCol, 0.9); ctx.lineWidth = 2; ctx.stroke();
+    dashText(ctx, lowFuel ? "LOW FUEL" : "FEED OK", X + CW - 107, Y2 + 72, 20, fuelCol, "center", "bold", 8);
+
+    const fuelText = String(fuel);
+    const fuelSize = dashFit(ctx, fuelText, 380, 94, 48, "bold");
+    ctx.font = "bold " + fuelSize + "px Consolas, monospace";
+    const fuelW = ctx.measureText(fuelText).width;
+    dashText(ctx, fuelText, X + 28, Y2 + 118, fuelSize, fuelCol, "left", "bold", 14);
+    dashText(ctx, "%", X + 28 + fuelW + 14, Y2 + 134, 34, hexA(fuelCol, 0.92), "left", "bold", 6);
+    paintSegBar(ctx, X + 28, Y2 + 164, CW - 56, 18, fuelFrac, fuelCol, 24);
+    dashText(ctx, "H2 FEED // RESERVE", X + 28, Y2 + 194, 13, hexA(fuelCol, 0.62), "left", "bold", 0);
+    dashText(ctx, "TANK " + fuel + " / 100", X + CW - 28, Y2 + 194, 13, hexA(fuelCol, 0.78), "right", "bold", 0);
+    crtNoise(ctx, w, h, A, 55);
+  }
+  function paintLiveCenter(ctx, w, h, d) {
+    d = d || {};
+    const base = HEX.green;
+    paintDashFrame(ctx, w, h, "DEFENSE // SYSTEMS", "SHIP-C TELEMETRY", base);
+    const X = 24, CW = 720, CH = 216, Y1 = 74, Y2 = 302;
+
+    const shieldMax = Math.max(1, dashNum(d.shieldMax, 120));
+    const shield = Math.max(0, Math.round(dashNum(d.shield, shieldMax)));
+    const shieldFrac = clamp01(d.shieldFrac != null ? d.shieldFrac : shield / shieldMax);
+    const st = shieldStatusFor(shieldFrac);
+    const statusCol = st.color;
+    const statusLabel = d.shieldStatus ? String(d.shieldStatus) : st.label;
+
+    drawDashCell(ctx, X, Y1, CW, CH, statusCol, "SHIELD", "DEF");
+    const cx = X + 108, cy = Y1 + 112, r = 48;
+    ctx.save();
+    ctx.fillStyle = hexA(statusCol, 0.05);
+    ctx.beginPath(); ctx.arc(cx, cy, r + 18, 0, TAU); ctx.fill();
+    ctx.strokeStyle = hexA(statusCol, 0.15); ctx.lineWidth = 9;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = hexA(statusCol, 0.5); ctx.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const a = -PI / 2 + (i / 24) * TAU;
+      const r1 = r + 8, r2 = r + (i % 6 === 0 ? 18 : 13);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.stroke();
+    }
+    if (shieldFrac > 0.001) {
+      ctx.strokeStyle = statusCol; ctx.lineWidth = 9;
+      ctx.shadowColor = statusCol; ctx.shadowBlur = 12;
+      ctx.beginPath(); ctx.arc(cx, cy, r, -PI / 2, -PI / 2 + TAU * shieldFrac); ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+    ctx.strokeStyle = hexA(statusCol, 0.72); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 10, 0, TAU); ctx.stroke();
+    ctx.restore();
+
+    const shText = String(shield);
+    const shSize = dashFit(ctx, shText, 72, 38, 20, "bold");
+    dashText(ctx, shText, cx, cy - 3, shSize, statusCol, "center", "bold", 8);
+    dashText(ctx, "SHD", cx, cy + 27, 11, hexA(statusCol, 0.78), "center", "bold", 0);
+    const statusSize = dashFit(ctx, statusLabel, 104, 21, 13, "bold");
+    dashText(ctx, statusLabel, X + 22, Y1 + 190, statusSize, statusCol, "left", "bold", 7);
+
+    const xR = X + 236, wR = CW - 236 - 24;
+    dashText(ctx, "SHIELD INTEGRITY", xR, Y1 + 64, 13, hexA(statusCol, 0.62), "left", "bold", 0);
+    const pct = Math.round(shieldFrac * 100);
+    const pctSize = dashFit(ctx, pct + "%", 180, 36, 24, "bold");
+    dashText(ctx, pct + "%", xR, Y1 + 96, pctSize, statusCol, "left", "bold", 10);
+    dashText(ctx, statusLabel + " // " + shield + " / " + Math.round(shieldMax) + " SHD", xR, Y1 + 126, 17, hexA(statusCol, 0.85), "left", "bold", 0);
+    paintSegBar(ctx, xR, Y1 + 154, wR, 18, shieldFrac, statusCol, 26);
+    dashText(ctx, "FORE·AFT GRID", xR, Y1 + 190, 13, hexA(statusCol, 0.58), "left", "bold", 0);
+    dashText(ctx, "MAX " + Math.round(shieldMax), xR + wR, Y1 + 190, 13, hexA(statusCol, 0.72), "right", "bold", 0);
+
+    drawDashCell(ctx, X, Y2, CW, CH, base, "KILLS", "CTR");
+    const kills = Math.max(0, Math.floor(dashNum(d.kills, 0)));
+    const kText = String(kills);
+    const kSize = dashFit(ctx, kText, 330, 94, 48, "bold");
+    ctx.font = "bold " + kSize + "px Consolas, monospace";
+    const kW = ctx.measureText(kText).width;
+    dashText(ctx, kText, X + 28, Y2 + 118, kSize, base, "left", "bold", 14);
+    dashText(ctx, "FRG", X + 28 + kW + 14, Y2 + 136, 26, hexA(base, 0.9), "left", "bold", 6);
+    dashText(ctx, "CONFIRMED", X + 28, Y2 + 194, 13, hexA(base, 0.58), "left", "bold", 0);
+
+    const xK = X + 396, wK = 300;
+    dashText(ctx, "RATING", xK, Y2 + 64, 13, hexA(base, 0.62), "left", "bold", 0);
+    paintDashPips(ctx, xK, Y2 + 82, wK, 74, Math.min(kills, 10), base);
+    dashText(ctx, "FRG TRACK // " + Math.min(kills, 10) + " OF 10", xK, Y2 + 184, 13, hexA(base, 0.66), "left", "bold", 0);
+    crtNoise(ctx, w, h, base, 55);
+  }
+  function paintLiveRight(ctx, w, h, d) {
+    d = d || {};
+    const A = HEX.green;
+    paintDashFrame(ctx, w, h, "NAV // PLOT", "SHIP-C TELEMETRY", A);
+    const X = 24, CW = 720, CH = 216, Y1 = 74, Y2 = 302;
+
+    const heading = ((Math.round(dashNum(d.heading, 0)) % 360) + 360) % 360;
+    const headingText = d.headingText ? String(d.headingText) : String(heading).padStart(3, "0") + "°";
+    const sector = d.sector == null ? "0,0" : String(d.sector);
+
+    drawDashCell(ctx, X, Y1, CW, CH, A, "SECTOR", "NAV");
+    const cx = X + 108, cy = Y1 + 128, r = 56;
+    ctx.save();
+    ctx.fillStyle = hexA(A, 0.05);
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+    ctx.strokeStyle = hexA(A, 0.85); ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = hexA(A, 0.28); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(cx, cy, r - 10, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = hexA(A, 0.55); ctx.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const a = -PI / 2 + (i / 24) * TAU;
+      const r1 = r - 2, r2 = r - (i % 6 === 0 ? 13 : 8);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.stroke();
+    }
+    const card = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]];
+    for (let i = 0; i < card.length; i++) {
+      dashText(ctx, card[i][0], cx + card[i][1] * 72, cy + card[i][2] * 72, 13, hexA(A, 0.72), "center", "bold", 0);
+    }
+    ctx.translate(cx, cy);
+    ctx.rotate(heading * PI / 180);
+    ctx.strokeStyle = HEX.amber; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(0, -r * 0.66); ctx.stroke();
+    ctx.fillStyle = HEX.amber; ctx.shadowColor = HEX.amber; ctx.shadowBlur = 8;
+    ctx.beginPath(); ctx.moveTo(0, -r * 0.82); ctx.lineTo(-8, -r * 0.56); ctx.lineTo(8, -r * 0.56); ctx.closePath(); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = hexA(A, 0.7); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 12); ctx.lineTo(0, r * 0.42); ctx.stroke();
+    ctx.fillStyle = A; ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.fill();
+    ctx.fillStyle = HEX.crt; ctx.beginPath(); ctx.arc(0, 0, 2, 0, TAU); ctx.fill();
+    ctx.restore();
+
+    const xR = X + 236, wR = CW - 236 - 24;
+    dashText(ctx, "SECTOR COORDINATES", xR, Y1 + 64, 13, hexA(A, 0.62), "left", "bold", 0);
+    const secSize = dashFit(ctx, sector, wR, 62, 28, "bold");
+    dashText(ctx, sector, xR, Y1 + 102, secSize, A, "left", "bold", 10);
+    ctx.fillStyle = hexA(A, 0.22); ctx.fillRect(xR, Y1 + 134, wR, 1.5);
+    dashText(ctx, "BRG", xR, Y1 + 166, 16, hexA(A, 0.68), "left", "bold", 0);
+    const hdgSize = dashFit(ctx, headingText, wR * 0.72, 42, 24, "bold");
+    dashText(ctx, headingText, xR + wR, Y1 + 166, hdgSize, HEX.amber, "right", "bold", 8);
+    dashText(ctx, "STAR REF // TRUE", xR, Y1 + 190, 13, hexA(A, 0.52), "left", "bold", 0);
+
+    drawDashCell(ctx, X, Y2, CW, CH, A, "CREDITS", "FIN");
+    const credits = Math.round(dashNum(d.credits, 1000));
+    const crText = String(credits);
+    const crSize = dashFit(ctx, crText, 392, 72, 34, "bold");
+    ctx.font = "bold " + crSize + "px Consolas, monospace";
+    const crW = ctx.measureText(crText).width;
+    dashText(ctx, crText, X + 28, Y2 + 76, crSize, A, "left", "bold", 14);
+    dashText(ctx, "CR", X + 28 + crW + 14, Y2 + 84, 24, hexA(A, 0.9), "left", "bold", 6);
+    dashText(ctx, "AVAILABLE FUNDS", X + 28, Y2 + 118, 14, hexA(A, 0.55), "left", "bold", 0);
+    dashText(ctx, "ACCOUNT BALANCE", X + 28, Y2 + 194, 13, hexA(A, 0.58), "left", "bold", 0);
+
+    const xB = X + 456, wB = CW - 456 - 24;
+    const nBars = 8, bGap = 7, bW = (wB - bGap * (nBars - 1)) / nBars;
+    const baseY = Y2 + 158;
+    ctx.fillStyle = hexA(A, 0.2); ctx.fillRect(xB, baseY + 2, wB, 1.5);
+    for (let i = 0; i < nBars; i++) {
+      const bx = xB + i * (bW + bGap);
+      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
+      const bh = 20 + Math.round(v * 66);
+      const col = i % 3 === 2 ? HEX.amber : A;
+      ctx.fillStyle = hexA(col, 0.12);
+      ctx.fillRect(bx, baseY - 86, bW, 86);
+      ctx.fillStyle = hexA(col, 0.86);
+      ctx.fillRect(bx, baseY - bh, bW, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.3)";
+      ctx.fillRect(bx, baseY - bh, bW, 2);
+    }
+    dashText(ctx, "BANK LINK // LIVE", xB, Y2 + 190, 13, hexA(A, 0.62), "left", "bold", 0);
+    crtNoise(ctx, w, h, A, 55);
+  }
   function paintCrateLabel(ctx, w, h, label) {
     ctx.fillStyle = "#ddd6c4"; ctx.fillRect(0, 0, w, h);
     crtNoise(ctx, w, h, "#6b604c", 30);
@@ -859,6 +1171,7 @@
     }
 
     makePlayerShip() {
+      const self = this;
       const group = new THREE.Group();
       group.name = "ShipC_player";
       const U = makeShipUniforms();
@@ -1038,7 +1351,31 @@
       mats.hazard = new THREE.MeshBasicMaterial({ map: hazardTex, toneMapped: false, side: THREE.DoubleSide });
       const grateTex = makeGrateTexture();
       const grateMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: grateTex, metalness: 0.3, roughness: 0.7, envMap: env, envMapIntensity: 0.3 });
-      const flightTex = makeTexture(1024, 448, paintFlight);
+      const liveLeft = makeDynamicTexture(768, 544, paintLiveLeft);
+      const liveCenter = makeDynamicTexture(768, 544, paintLiveCenter);
+      const liveRight = makeDynamicTexture(768, 544, paintLiveRight);
+      const shieldMaxInit = self.SHIELDMAX > 0 ? self.SHIELDMAX : 1;
+      const shieldFracInit = clamp01(self.shield / shieldMaxInit);
+      const initialHud = {
+        speed: self.speed,
+        speedMax: self.maxSpeed,
+        speedFrac: clamp01(Math.abs(self.speed) / Math.max(1, self.maxSpeed)),
+        speedMode: "THR",
+        shield: self.shield,
+        shieldMax: self.SHIELDMAX,
+        shieldFrac: shieldFracInit,
+        shieldStatus: shieldStatusFor(shieldFracInit).label,
+        fuel: self.fuel,
+        fuelFrac: clamp01(self.fuel / 100),
+        credits: 1000,
+        kills: 0,
+        sector: "0,0",
+        heading: 0,
+        headingText: "000°",
+      };
+      liveLeft.redraw(initialHud);
+      liveCenter.redraw(initialHud);
+      liveRight.redraw(initialHud);
       const systemsTex = makeTexture(768, 384, paintSystems);
       const navTex = makeTexture(768, 384, paintNav);
       const livingTex = makeTexture(512, 288, paintLiving);
@@ -1180,9 +1517,9 @@
         [-1.7, -0.56, -1.335], [-1.1, -0.47, -1.355], [-0.5, -0.39, -1.37],
         [0, -0.36, -1.375], [0.5, -0.39, -1.37], [1.1, -0.47, -1.355], [1.7, -0.56, -1.335],
       ], 0.011, mats.lampAmber, 32, 5);
-      addCRT(cockpitGroup, flightTex, 0.62, 0.44, -0.78, -0.3, -1.3, -0.36, 0.24, 0.02, mats.lampBlue);
-      addCRT(cockpitGroup, systemsTex, 0.62, 0.44, 0, -0.27, -1.34, -0.36, 0, 0, mats.lampGreen);
-      addCRT(cockpitGroup, navTex, 0.62, 0.44, 0.78, -0.3, -1.3, -0.36, -0.24, -0.02, mats.lampGreen);
+      addCRT(cockpitGroup, liveLeft.texture, 0.62, 0.44, -0.78, -0.3, -1.3, -0.36, 0.24, 0.02, mats.lampBlue);
+      addCRT(cockpitGroup, liveCenter.texture, 0.62, 0.44, 0, -0.27, -1.34, -0.36, 0, 0, mats.lampGreen);
+      addCRT(cockpitGroup, liveRight.texture, 0.62, 0.44, 0.78, -0.3, -1.3, -0.36, -0.24, -0.02, mats.lampGreen);
       /* annunciator hood — raised ABOVE the pilot eye line so the forward view stays clear */
       const hood = addButtonPanel(cockpitGroup, 2.3, 0.34, 18, 3, 0, 0.8, -1.6, 0.95, 0, 0);
       addBox(cockpitGroup, 2.4, 0.06, 0.12, mats.frame, 0, 0.98, -1.66, 0.95, 0, 0);
@@ -1828,11 +2165,79 @@
       group.userData.shipModel = "ship-c.js";
       group.userData.cameraMode = "pilot";
       group.userData.cameraView = { position: [0, 0, 0], target: [0, 0, -10] };
+      const HUD_THROTTLE_MS = 70;
+      let hudTimer = 0, hudPending = null, hudLastAt = -1e9;
+      const hudKeys = { left: "", center: "", right: "" };
+      function normalizeHudData(src) {
+        src = src || {};
+        const speedMax = Math.max(1, dashNum(src.speedMax, self.maxSpeed || 54));
+        const speed = dashNum(src.speed, 0);
+        const shieldMax = Math.max(1, dashNum(src.shieldMax, self.SHIELDMAX || 120));
+        const shield = Math.max(0, dashNum(src.shield, shieldMax));
+        const shieldFrac = clamp01(src.shieldFrac != null ? src.shieldFrac : shield / shieldMax);
+        const fuel = Math.max(0, Math.min(100, dashNum(src.fuel, 100)));
+        const headingRaw = Math.round(dashNum(src.heading, 0));
+        const heading = ((headingRaw % 360) + 360) % 360;
+        return {
+          speed: speed,
+          speedMax: speedMax,
+          speedFrac: clamp01(src.speedFrac != null ? src.speedFrac : Math.abs(speed) / speedMax),
+          speedMode: src.speedMode ? String(src.speedMode) : "THR",
+          shield: shield,
+          shieldMax: shieldMax,
+          shieldFrac: shieldFrac,
+          shieldStatus: src.shieldStatus ? String(src.shieldStatus) : shieldStatusFor(shieldFrac).label,
+          fuel: fuel,
+          fuelFrac: clamp01(src.fuelFrac != null ? src.fuelFrac : fuel / 100),
+          credits: Math.round(dashNum(src.credits, 1000)),
+          kills: Math.max(0, Math.floor(dashNum(src.kills, 0))),
+          sector: src.sector == null ? "0,0" : String(src.sector),
+          heading: heading,
+          headingText: src.headingText ? String(src.headingText) : String(heading).padStart(3, "0") + "°",
+        };
+      }
+      function hudKeysFor(d) {
+        return {
+          left: Math.round(d.speed) + "|" + Math.round(d.speedFrac * 100) + "|" + d.speedMode + "|" + Math.round(d.speedMax) + "|" + Math.round(d.fuel) + "|" + Math.round(d.fuelFrac * 100),
+          center: Math.round(d.shield) + "|" + Math.round(d.shieldFrac * 100) + "|" + d.shieldStatus + "|" + d.kills + "|" + Math.round(d.shieldMax),
+          right: d.sector + "|" + d.heading + "|" + d.headingText + "|" + Math.round(d.credits),
+        };
+      }
+      function applyHudNow() {
+        if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
+        const src = hudPending;
+        hudPending = null;
+        if (!src) return;
+        hudLastAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const d = normalizeHudData(src);
+        const k = hudKeysFor(d);
+        if (k.left !== hudKeys.left) { hudKeys.left = k.left; liveLeft.redraw(d); }
+        if (k.center !== hudKeys.center) { hudKeys.center = k.center; liveCenter.redraw(d); }
+        if (k.right !== hudKeys.right) { hudKeys.right = k.right; liveRight.redraw(d); }
+      }
+      function setHudData(data) {
+        if (!data) return;
+        hudPending = data;
+        const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const wait = HUD_THROTTLE_MS - (now - hudLastAt);
+        if (wait > 0) {
+          if (!hudTimer) {
+            hudTimer = setTimeout(function () { hudTimer = 0; applyHudNow(); }, wait);
+          }
+          return;
+        }
+        applyHudNow();
+      }
+      const initHudKeys = hudKeysFor(normalizeHudData(initialHud));
+      hudKeys.left = initHudKeys.left;
+      hudKeys.center = initHudKeys.center;
+      hudKeys.right = initHudKeys.right;
       group.userData.api = {
         uniforms: U,
         finishes: FINISHES,
         lights: { cockpit: cockpitLight, living: livingLight, cargo: cargoLight, airlock: airlockLight, fill: corridorFill, gate: gateLight },
         setTime: function (t) { U.time.value = t; },
+        setHudData: setHudData,
         setNeonLevel: function (v) { U.neon.value = v; },
         setScreens: function (v) { U.screen.value = v; },
         setWear: function (v) { U.wear.value = Math.max(0, Math.min(1, v)); },
@@ -1880,6 +2285,8 @@
           mats.trim.color.set(f.trim);
         },
         dispose: function () {
+          if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
+          hudPending = null;
           const geos = new Set(), matsSet = new Set(), texs = new Set();
           group.traverse(function (o) {
             if (o.isInstancedMesh && o.dispose) o.dispose();
