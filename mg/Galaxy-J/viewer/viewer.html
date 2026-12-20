@@ -255,7 +255,7 @@
       <div id="sceneWrap">
         <div id="infoPlaque"></div>
         <div id="sceneStatus"></div>
-        <div id="unitHint">WASD / стрелки — ходьба · Shift — бег · Мышь (клик — захват) или перетаскивание — обзор · Колесо — зум · Esc — освободить мышь</div>
+        <div id="unitHint">W/S — вперёд/назад · A/D — поворот с шагом · Shift — бег · Мышь (клик — захват) или перетаскивание — обзор · Колесо — зум · Esc — освободить мышь</div>
       </div>
     </section>
   </div>
@@ -650,6 +650,7 @@ async function makeShipDemo(cfg, shipId) {
 const UNIT_ZOOM_MIN = 0;
 const UNIT_ZOOM_MAX = 14;
 const UNIT_ZOOM_DEFAULT = 3.0;
+const UNIT_TURN_SPEED = 2.4;
 const UNIT_MOVE_CODES = new Set([
   "KeyW", "KeyA", "KeyS", "KeyD",
   "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
@@ -754,7 +755,7 @@ function initUnitControls() {
 }
 
 function makePersDemo(cfg) {
-  const config = Object.assign({ walkSpeed: 1.7, runSpeed: 3.6, previewWalk: true }, cfg || {});
+  const config = Object.assign({ walkSpeed: 1.7, runSpeed: 3.6, previewWalk: false }, cfg || {});
   const PersCtor = window.Pers;
   if (typeof PersCtor === "undefined" || typeof PersCtor.createModel !== "function") {
     throw new Error("pers.js: window.Pers.createModel не экспортирован");
@@ -773,7 +774,7 @@ function makePersDemo(cfg) {
     keys: new Set(),
     walkSpeed: Math.max(0.2, Number(config.walkSpeed) || 1.7),
     runSpeed: Math.max(0.4, Number(config.runSpeed) || 3.6),
-    previewWalk: config.previewWalk !== false,
+    previewWalk: config.previewWalk === true,
   };
 
   const vAnchor = new THREE.Vector3();
@@ -819,31 +820,30 @@ function makePersDemo(cfg) {
       unit.update(stepDt, time, 0);
       return;
     }
-    let ax = 0, sr = 0;
+    let ax = 0, turn = 0;
     const k = rt.keys;
     if (k.has("KeyW") || k.has("ArrowUp")) ax += 1;
     if (k.has("KeyS") || k.has("ArrowDown")) ax -= 1;
-    if (k.has("KeyD") || k.has("ArrowRight")) sr += 1;
-    if (k.has("KeyA") || k.has("ArrowLeft")) sr -= 1;
+    if (k.has("KeyD") || k.has("ArrowRight")) turn += 1;
+    if (k.has("KeyA") || k.has("ArrowLeft")) turn -= 1;
     const running = k.has("ShiftLeft") || k.has("ShiftRight");
     let moving = false;
     let moveSpeed = 0;
-    if (ax !== 0 || sr !== 0) {
-      const len = Math.hypot(ax, sr);
-      ax /= len; sr /= len;
+    let forward = 0;
+    if (ax !== 0 || turn !== 0) {
+      rt.yaw -= turn * UNIT_TURN_SPEED * stepDt;
+      forward = ax !== 0 ? ax : 1;
       moveSpeed = running ? rt.runSpeed : rt.walkSpeed;
       const sy = Math.sin(rt.yaw), cy = Math.cos(rt.yaw);
-      const fx = -sy, fz = -cy;
-      const rx = cy, rz = -sy;
-      rt.pos.x += (fx * ax + rx * sr) * moveSpeed * stepDt;
-      rt.pos.z += (fz * ax + rz * sr) * moveSpeed * stepDt;
+      rt.pos.x += -sy * forward * moveSpeed * stepDt;
+      rt.pos.z += -cy * forward * moveSpeed * stepDt;
       const limit = 9.6;
       rt.pos.x = Math.max(-limit, Math.min(limit, rt.pos.x));
       rt.pos.z = Math.max(-limit, Math.min(limit, rt.pos.z));
       moving = true;
     }
     let animSpeed = 0;
-    if (moving) animSpeed = (ax < 0 && sr === 0) ? -moveSpeed : moveSpeed;
+    if (moving) animSpeed = forward < 0 ? -moveSpeed : moveSpeed;
     else if (rt.previewWalk) animSpeed = 1.15;
     unit.root.position.copy(rt.pos);
     unit.root.rotation.set(0, rt.yaw, 0);
@@ -1880,7 +1880,7 @@ function getStarConfig(id, obj) {
     } else if (obj && (obj.name === "ship.js" || obj.name === "ship-b.js" || obj.name === "ship-c.js" || obj.name === "ship-d.js")) {
       st.starCfg = { options: {} };
     } else if (obj && obj.name === "pers.js") {
-      st.starCfg = { walkSpeed: 1.7, runSpeed: 3.6, previewWalk: true };
+      st.starCfg = { walkSpeed: 1.7, runSpeed: 3.6, previewWalk: false };
     } else {
       st.starCfg = { id: 1, name: "Alpha", tech: 8, danger: 0.5, hue: 0.55, overrides: {} };
     }
@@ -1975,9 +1975,9 @@ function renderContextPanel() {
       }
     }
     if (obj.type === "unit") {
-      addHint(div, "WASD / стрелки — ходьба, Shift — бег.");
+      addHint(div, "W/S — вперёд/назад, A/D — поворот с шагом в сторону поворота, Shift — бег.");
       addHint(div, "Мышь (клик — захват) или перетаскивание — обзор, колесо — зум.");
-      addHint(div, "Зум до 0 — вид от первого лица; без ввода — демо-ходьба на месте.");
+      addHint(div, "Зум до 0 — вид от первого лица; без нажатых клавиш — покой на месте.");
     }
   } else if (obj.type === "star" || obj.type === "planet" || obj.type === "station" || obj.type === "meteor" || obj.type === "enemy" || obj.type === "dust" || obj.type === "skystar") {
     const h = handlesById.get(selectedId);
