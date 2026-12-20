@@ -535,6 +535,10 @@ function setShipDefaultCamera() {
 }
 
 function applyShipCamera(handle) {
+  if (handle && typeof handle.applyView === "function") {
+    handle.applyView();
+    return;
+  }
   const view = handle && handle.cameraView;
   if (view && view.position && view.target) {
     camera.position.fromArray(view.position);
@@ -547,6 +551,224 @@ function applyShipCamera(handle) {
     return;
   }
   setShipDefaultCamera();
+}
+
+const PILOT_SHIPS = {
+  "ship-c.js": {
+    floorY: -1.215,
+    seat: { hipY: -0.625, z: 0.54, yaw: 0, hip: 1.36, shin: 0.10, chest: 0.12, head: -0.06, arm: 0.38, armOut: 0.06, elbow: 0.90 },
+    stand: { x: -0.86, z: 0.42, yaw: -0.35 },
+    standCam: { position: [1.15, -0.05, -0.95], target: [-0.55, -0.38, 0.55] },
+  },
+  "ship-d.js": {
+    floorY: -1.215,
+    seat: { hipY: -0.50, z: 0.60, yaw: 0, hip: 1.16, shin: 0.06, chest: 0.14, head: -0.07, arm: 0.38, armOut: 0.06, elbow: 0.90 },
+    stand: { x: -0.95, z: 0.42, yaw: -0.35 },
+    standCam: { position: [1.35, -0.05, -0.85], target: [-0.62, -0.38, 0.45] },
+  },
+};
+const SHIP_PILOT_HINT_SEATED = "R — встать из кресла пилота · Мышь / колесо — обзор кабины · Сброс камеры — вид из глаз пилота";
+const SHIP_PILOT_HINT_STANDING = "R — сесть в кресло пилота · Мышь / колесо — обзор кабины";
+const SHIP_PILOT_TRANSITION = 0.65;
+const SHIP_PILOT_NEAR = 0.06;
+let shipPilotRuntime = null;
+
+function initShipPilotControls() {
+  window.addEventListener("keydown", function (e) {
+    if (!shipPilotRuntime) return;
+    if (e.code !== "KeyR" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (unitIsEditable(e.target)) return;
+    e.preventDefault();
+    shipPilotRuntime.toggle();
+  });
+}
+
+function createShipPilot(wrapper, shipId) {
+  const cfg = PILOT_SHIPS[shipId];
+  const PersCtor = window.Pers;
+  if (!cfg || !PersCtor || typeof PersCtor.createModel !== "function") return null;
+
+  const unit = PersCtor.createModel({});
+  const pilotRoot = new THREE.Group();
+  pilotRoot.name = "Ship_pilot";
+  pilotRoot.add(unit.root);
+  wrapper.add(pilotRoot);
+
+  const seat = cfg.seat;
+  const stand = cfg.stand;
+  const seatPos = new THREE.Vector3(0, seat.hipY - 0.93, seat.z);
+  const standPos = new THREE.Vector3(stand.x, cfg.floorY - 0.005, stand.z);
+  const seatYaw = seat.yaw || 0;
+  const standYaw = stand.yaw || 0;
+  const chestRecline = seat.chest || 0;
+  const headAbs = seat.head != null ? seat.head : -0.06;
+  const eyeOffY = 1.67 * Math.cos(chestRecline) + 0.13 * Math.sin(chestRecline);
+  const eyeOffZ = 1.67 * Math.sin(chestRecline) - 0.13 * Math.cos(chestRecline);
+
+  const rt = { seated: true, k: 1, flying: false };
+  const vPos = new THREE.Vector3();
+  const vEye = new THREE.Vector3();
+  const vDir = new THREE.Vector3();
+
+  const mix = function (a, b, t) { return a + (b - a) * t; };
+  const smooth = function (t) { return t * t * (3 - 2 * t); };
+
+  function applySeatPose(k) {
+    if (k <= 0) return;
+    const p = unit.parts;
+    const knee = -seat.hip + seat.shin;
+    const foot = -seat.shin;
+    p.legL.rotation.x = mix(p.legL.rotation.x, seat.hip, k);
+    p.legR.rotation.x = mix(p.legR.rotation.x, seat.hip, k);
+    p.legL.rotation.z = mix(p.legL.rotation.z, -0.06, k);
+    p.legR.rotation.z = mix(p.legR.rotation.z, 0.06, k);
+    p.kneeL.rotation.x = mix(p.kneeL.rotation.x, knee, k);
+    p.kneeR.rotation.x = mix(p.kneeR.rotation.x, knee, k);
+    p.footL.rotation.x = mix(p.footL.rotation.x, foot, k);
+    p.footR.rotation.x = mix(p.footR.rotation.x, foot, k);
+    p.armL.rotation.x = mix(p.armL.rotation.x, seat.arm, k);
+    p.armR.rotation.x = mix(p.armR.rotation.x, seat.arm, k);
+    p.armL.rotation.z = mix(p.armL.rotation.z, -0.12 - seat.armOut, k);
+    p.armR.rotation.z = mix(p.armR.rotation.z, 0.12 + seat.armOut, k);
+    p.elbowL.rotation.x = mix(p.elbowL.rotation.x, seat.elbow, k);
+    p.elbowR.rotation.x = mix(p.elbowR.rotation.x, seat.elbow, k);
+    p.chest.rotation.x = mix(p.chest.rotation.x, seat.chest, k);
+    p.head.rotation.x = mix(p.head.rotation.x, headAbs - seat.chest, k);
+  }
+
+  function applyPoseAndPlace(dt, time) {
+    const k = smooth(rt.k);
+    unit.update(dt, time || 0, 0);
+    applySeatPose(k);
+    vPos.lerpVectors(standPos, seatPos, k);
+    vPos.y += Math.sin(Math.PI * rt.k) * 0.05;
+    pilotRoot.position.copy(vPos);
+    pilotRoot.rotation.set(0, mix(standYaw, seatYaw, k), 0);
+  }
+
+  function update(dt, time) {
+    const stepDt = Math.min(Math.max(dt || 0, 0), 0.05);
+    const target = rt.seated ? 1 : 0;
+    if (rt.k < target) rt.k = Math.min(target, rt.k + stepDt / SHIP_PILOT_TRANSITION);
+    else if (rt.k > target) rt.k = Math.max(target, rt.k - stepDt / SHIP_PILOT_TRANSITION);
+    applyPoseAndPlace(stepDt, time);
+    if (rt.flying) {
+      if (rt.k === target) {
+        rt.flying = false;
+        applyView();
+      } else {
+        applyBlendCamera(smooth(rt.k));
+      }
+    }
+  }
+
+  function seatedEye(out) {
+    const c = Math.cos(seatYaw), s = Math.sin(seatYaw);
+    out.set(seatPos.x + eyeOffZ * s, seatPos.y + eyeOffY, seatPos.z + eyeOffZ * c);
+    return out;
+  }
+
+  function seatedDir(out) {
+    const cp = Math.cos(headAbs), sp = Math.sin(headAbs);
+    out.set(-Math.sin(seatYaw) * cp, sp, -Math.cos(seatYaw) * cp);
+    return out;
+  }
+
+  function applyBlendCamera(s) {
+    if (!camera || !controls) return;
+    seatedEye(vEye);
+    seatedDir(vDir);
+    const sp = cfg.standCam.position;
+    const st = cfg.standCam.target;
+    camera.position.set(
+      mix(sp[0], vEye.x, s),
+      mix(sp[1], vEye.y, s),
+      mix(sp[2], vEye.z, s)
+    );
+    controls.target.set(
+      mix(st[0], vEye.x + vDir.x * 10, s),
+      mix(st[1], vEye.y + vDir.y * 10, s),
+      mix(st[2], vEye.z + vDir.z * 10, s)
+    );
+    controls.update();
+  }
+
+  function applyView() {
+    if (!camera || !controls) return;
+    if (rt.seated) {
+      seatedEye(vEye);
+      seatedDir(vDir);
+      camera.position.copy(vEye);
+      controls.target.copy(vEye).addScaledVector(vDir, 10);
+    } else {
+      camera.position.fromArray(cfg.standCam.position);
+      controls.target.fromArray(cfg.standCam.target);
+    }
+    controls.update();
+  }
+
+  function setHint() {
+    showUnitHint(rt.seated ? SHIP_PILOT_HINT_SEATED : SHIP_PILOT_HINT_STANDING);
+  }
+
+  function enter() {
+    shipPilotRuntime = api;
+    rt.seated = true;
+    rt.k = 1;
+    rt.flying = false;
+    if (typeof unit.reset === "function") unit.reset();
+    applyPoseAndPlace(0, 0);
+    if (camera && camera.near !== SHIP_PILOT_NEAR) {
+      camera.near = SHIP_PILOT_NEAR;
+      camera.updateProjectionMatrix();
+    }
+    setHint();
+    applyView();
+  }
+
+  function leave() {
+    if (shipPilotRuntime === api) shipPilotRuntime = null;
+    hideUnitHint();
+    if (camera && camera.near !== 0.3) {
+      camera.near = 0.3;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function toggle() {
+    rt.seated = !rt.seated;
+    rt.flying = true;
+    setHint();
+  }
+
+  function resetView() {
+    applyView();
+  }
+
+  function dispose() {
+    if (shipPilotRuntime === api) shipPilotRuntime = null;
+    if (typeof unit.dispose === "function") unit.dispose();
+    if (pilotRoot.parent) pilotRoot.parent.remove(pilotRoot);
+  }
+
+  const api = {
+    kind: "pilot",
+    seated: function () { return rt.seated; },
+    progress: function () { return rt.k; },
+    toggle: toggle,
+    update: update,
+    enter: enter,
+    leave: leave,
+    resetView: resetView,
+    applyView: applyView,
+    dispose: dispose,
+    pilotRoot: pilotRoot,
+    unit: unit,
+  };
+
+  applyPoseAndPlace(0, 0);
+
+  return api;
 }
 
 async function makeShipDemo(cfg, shipId) {
@@ -606,8 +828,18 @@ async function makeShipDemo(cfg, shipId) {
     engMat.color.setRGB(0.4 * intensity, 0.8 * intensity, 1.0 * intensity);
   }
 
+  const wrapper = new THREE.Group();
+  wrapper.name = "Ship_demo";
+  wrapper.add(model);
+
+  let pilotCtrl = null;
+  if (PILOT_SHIPS[id]) {
+    await loadScriptOnce("person/pers.js");
+    pilotCtrl = createShipPilot(wrapper, id);
+  }
+
   const envTex = getShipEnvTexture();
-  model.traverse(function (o) {
+  wrapper.traverse(function (o) {
     if (!o.isMesh) return;
     const mats = Array.isArray(o.material) ? o.material : [o.material];
     for (let i = 0; i < mats.length; i++) {
@@ -616,9 +848,8 @@ async function makeShipDemo(cfg, shipId) {
     }
   });
 
-  const wrapper = new THREE.Group();
-  wrapper.name = "Ship_demo";
-  wrapper.add(model);
+  const cameraMode = model.userData.cameraMode || "cockpit";
+  const cameraView = model.userData.cameraView || null;
   return {
     root: wrapper,
     ship: ship,
@@ -626,11 +857,35 @@ async function makeShipDemo(cfg, shipId) {
     parts: parts,
     partDefs: partDefs,
     kind: "ship",
-    cameraMode: model.userData.cameraMode || "cockpit",
-    cameraView: model.userData.cameraView || null,
+    cameraMode: cameraMode,
+    cameraView: cameraView,
     config: config,
-    update: function () {},
+    pilot: pilotCtrl,
+    update: function (dt, time) {
+      if (pilotCtrl) pilotCtrl.update(dt, time);
+    },
+    enter: function () {
+      if (pilotCtrl) pilotCtrl.enter();
+    },
+    leave: function () {
+      if (pilotCtrl) pilotCtrl.leave();
+    },
+    resetView: function () {
+      if (pilotCtrl) pilotCtrl.resetView();
+    },
+    applyView: function () {
+      if (pilotCtrl) { pilotCtrl.applyView(); return; }
+      if (cameraView && cameraView.position && cameraView.target) {
+        camera.position.fromArray(cameraView.position);
+        controls.target.fromArray(cameraView.target);
+        controls.update();
+        return;
+      }
+      if (cameraMode === "orbit") { frameObject(wrapper); return; }
+      setShipDefaultCamera();
+    },
     dispose: function () {
+      if (pilotCtrl) pilotCtrl.dispose();
       wrapper.traverse(function (o) {
         if (o.geometry) o.geometry.dispose();
         if (o.material) {
@@ -667,6 +922,21 @@ function unitIsEditable(t) {
   if (!t) return false;
   const tag = t.tagName;
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || t.isContentEditable === true;
+}
+
+const UNIT_HINT_DEFAULT = "W/S — вперёд/назад · A/D — поворот с шагом · Shift — бег · Мышь (клик — захват) или перетаскивание — обзор · Колесо — зум · Esc — освободить мышь";
+
+function showUnitHint(text) {
+  const hint = $("unitHint");
+  if (!hint) return;
+  const next = text || UNIT_HINT_DEFAULT;
+  if (hint.textContent !== next) hint.textContent = next;
+  hint.classList.add("show");
+}
+
+function hideUnitHint() {
+  const hint = $("unitHint");
+  if (hint) hint.classList.remove("show");
 }
 
 function unitApplyLook(dx, dy) {
@@ -862,8 +1132,7 @@ function makePersDemo(cfg) {
     if (bloomPass) bloomPass.strength = 0.22;
     if (gridHelper) { gridHelper.scale.setScalar(1); gridHelper.visible = gridOn; }
     if (axesHelper) { axesHelper.scale.setScalar(1); axesHelper.visible = axesOn; }
-    const hint = $("unitHint");
-    if (hint) hint.classList.add("show");
+    showUnitHint(UNIT_HINT_DEFAULT);
     resetUnitState();
     applyUnitCamera();
   }
@@ -877,8 +1146,7 @@ function makePersDemo(cfg) {
     if (document.pointerLockElement === renderer.domElement && typeof document.exitPointerLock === "function") {
       document.exitPointerLock();
     }
-    const hint = $("unitHint");
-    if (hint) hint.classList.remove("show");
+    hideUnitHint();
     if (bloomPass) bloomPass.strength = 0.55;
     if (pointLight) pointLight.intensity = 3.0;
     if (camera && camera.near !== 0.3) {
@@ -1383,6 +1651,7 @@ function initScene() {
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   initUnitControls();
+  initShipPilotControls();
 
   // Свет как в игре: g-start-loop.html
   dirLight = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -1960,6 +2229,9 @@ function renderContextPanel() {
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
     if (obj.type === "ship") {
+      if (PILOT_SHIPS[obj.name]) {
+        addHint(div, "Пилот в кабине. R — встать из кресла пилота / сесть обратно.");
+      }
       addHint(div, "Позиции деталей (X / Y / Z, локально в модели):");
       const handle = handlesById.get(selectedId);
       const defs = (handle && Array.isArray(handle.partDefs) && handle.partDefs.length)
@@ -2467,7 +2739,7 @@ async function selectObject(id) {
           mixer = new THREE.AnimationMixer(m.inner);
           mixer.clipAction(m.animations[0]).play();
         }
-        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, enter: m.enter, leave: m.leave, resetView: m.resetView, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles, parts: m.parts, partDefs: m.partDefs, cameraMode: m.cameraMode, cameraView: m.cameraView };
+        handle = { obj: m.root, info: m, id: id, mixer: mixer, update: m.update, enter: m.enter, leave: m.leave, resetView: m.resetView, applyView: m.applyView, dispose: m.dispose, ctrl: m.ctrl, kind: m.kind, config: m.config, instances: m.instances, handles: m.handles, parts: m.parts, partDefs: m.partDefs, cameraMode: m.cameraMode, cameraView: m.cameraView, pilot: m.pilot };
         handlesById.set(id, handle);
       }
       if (token !== selectToken) return;
@@ -2489,6 +2761,7 @@ async function selectObject(id) {
         // Вид как в игре: кокпит (камера в начале координат смотрит в -Z)
         if (gridHelper) gridHelper.visible = false;
         if (axesHelper) axesHelper.visible = false;
+        if (typeof handle.enter === "function") handle.enter();
         applyShipCamera(handle);
       } else if (obj.type === "unit") {
         if (typeof handle.enter === "function") handle.enter();
