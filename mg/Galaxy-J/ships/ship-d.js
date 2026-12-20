@@ -29,6 +29,30 @@
     return texture;
   }
 
+  function makeDynamicTexture(w, h, draw) {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return {
+      texture: texture,
+      redraw: function (data) {
+        ctx.clearRect(0, 0, w, h);
+        draw(ctx, w, h, data || {});
+        texture.needsUpdate = true;
+      },
+    };
+  }
+
+  function hexA(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+  }
+
   function cutPath(ctx, x, y, w, h, c) {
     ctx.beginPath();
     ctx.moveTo(x + c, y);
@@ -133,6 +157,483 @@
     ctx.fillStyle = color;
     ctx.font = "bold 9px Consolas, monospace";
     ctx.fillText(label, x + w / 2, y - 15);
+  }
+
+  function dClamp01(v) {
+    return v < 0 ? 0 : v > 1 ? 1 : v;
+  }
+
+  function dNum(v, def) {
+    const n = Number(v);
+    return isFinite(n) ? n : def;
+  }
+
+  function dShieldStatus(frac) {
+    if (frac < 0.25) return { label: "CRITICAL", color: UI.red };
+    if (frac < 0.5) return { label: "LOW POWER", color: UI.warm };
+    return { label: "NOMINAL", color: UI.mint };
+  }
+
+  function dText(ctx, txt, x, y, size, color, align, weight, glow) {
+    ctx.save();
+    ctx.font = (weight || "bold") + " " + size + "px Consolas, monospace";
+    ctx.textAlign = align || "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    if (glow) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = glow;
+    }
+    ctx.fillText(String(txt), x, y);
+    ctx.restore();
+  }
+
+  function dFit(ctx, txt, maxW, startSize, minSize, weight) {
+    let size = startSize;
+    while (size > minSize) {
+      ctx.font = (weight || "bold") + " " + size + "px Consolas, monospace";
+      if (ctx.measureText(String(txt)).width <= maxW) break;
+      size -= 2;
+    }
+    return size;
+  }
+
+  function dFrame(ctx, w, h, title, sub, accent, padL, padR) {
+    const P = accent || UI.mint;
+    const L = padL == null ? 16 : padL;
+    const R = padR == null ? 16 : padR;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, UI.bgTop);
+    g.addColorStop(0.55, UI.bgMid);
+    g.addColorStop(1, UI.bgBot);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    const rad = ctx.createRadialGradient(w * 0.5, h * 0.55, 10, w * 0.5, h * 0.55, w * 0.62);
+    rad.addColorStop(0, hexA(P, 0.10));
+    rad.addColorStop(0.55, hexA(P, 0.025));
+    rad.addColorStop(1, "rgba(0,0,0,0.36)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = UI.grid;
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(0,0,0,0.09)";
+    for (let y = 33; y < h; y += 3) ctx.fillRect(0, y, w, 1);
+    ctx.fillStyle = hexA(P, 0.12);
+    ctx.fillRect(0, 0, w, 30);
+    ctx.fillStyle = hexA(P, 0.85);
+    ctx.fillRect(0, 30, w, 2);
+    ctx.fillStyle = hexA(P, 0.32);
+    ctx.fillRect(w - 120, 30, 120, 2);
+    dText(ctx, title, L, 15, 16, P, "left", "bold", 5);
+    if (sub) dText(ctx, sub, w - R, 15, 10, hexA(P, 0.62), "right", "bold", 2);
+    ctx.strokeStyle = hexA(P, 0.28);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(1.5, 1.5, w - 3, h - 3);
+    ctx.strokeStyle = hexA(P, 0.85);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(1, 17);
+    ctx.lineTo(1, 1);
+    ctx.lineTo(17, 1);
+    ctx.moveTo(w - 17, h - 1);
+    ctx.lineTo(w - 1, h - 1);
+    ctx.lineTo(w - 1, h - 17);
+    ctx.stroke();
+  }
+
+  function dCard(ctx, x, y, w, h, accent, title, tag) {
+    ctx.save();
+    cutPath(ctx, x, y, w, h, 9);
+    ctx.fillStyle = hexA(accent, 0.055);
+    ctx.fill();
+    ctx.strokeStyle = hexA(accent, 0.36);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = hexA(accent, 0.82);
+    ctx.fillRect(x + 3, y + 12, 4, 17);
+    ctx.fillStyle = hexA(accent, 0.22);
+    ctx.fillRect(x + 13, y + 28, w - 26, 1.5);
+    dText(ctx, title, x + 12, y + 15, 14, accent, "left", "bold", 4);
+    if (tag) dText(ctx, tag, x + w - 12, y + 15, 10, hexA(accent, 0.72), "right", "bold", 0);
+    ctx.restore();
+  }
+
+  function dSegBar(ctx, x, y, w, h, frac, color, segs) {
+    const n = Math.max(1, segs || 18);
+    const gap = n > 16 ? 2 : 3;
+    const cw = (w - gap * (n - 1)) / n;
+    const f = dClamp01(frac);
+    const lit = Math.round(f * n);
+    for (let i = 0; i < n; i++) {
+      const px = x + i * (cw + gap);
+      const on = i < lit;
+      ctx.fillStyle = on ? hexA(color, 0.86) : hexA(color, 0.10);
+      ctx.fillRect(px, y, cw, h);
+      ctx.strokeStyle = hexA(color, on ? 0.92 : 0.24);
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px + 0.5, y + 0.5, cw - 1, h - 1);
+      if (on) {
+        ctx.fillStyle = "rgba(255,255,255,0.20)";
+        ctx.fillRect(px + 1, y + 1, cw - 2, 2);
+      }
+    }
+  }
+
+  function dHBar(ctx, x, y, w, h, frac, color) {
+    ctx.fillStyle = "rgba(93,255,176,0.08)";
+    ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = hexA(color, 0.85);
+    ctx.fillRect(x, y, w * dClamp01(frac), h);
+    ctx.strokeStyle = "rgba(205,255,228,0.26)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    for (let i = 1; i < 4; i++) {
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.fillRect(x + Math.round((w * i) / 4), y + 1, 1, h - 2);
+    }
+  }
+
+  function dPips(ctx, x, y, w, h, lit, total, color) {
+    const gap = 3;
+    const pw = (w - gap * (total - 1)) / total;
+    for (let i = 0; i < total; i++) {
+      const px = x + i * (pw + gap);
+      const on = i < lit;
+      ctx.save();
+      cutPath(ctx, px, y, pw, h, 3);
+      ctx.fillStyle = on ? hexA(color, 0.8) : hexA(color, 0.08);
+      ctx.fill();
+      ctx.strokeStyle = hexA(color, on ? 0.95 : 0.28);
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      if (on) {
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(px + 2, y + 2, pw - 4, 2);
+      }
+      ctx.restore();
+    }
+  }
+
+  function paintLiveFlight(ctx, w, h, d) {
+    d = d || {};
+    dFrame(ctx, w, h, "SHIP-D // FLIGHT CORE", "D-07 · FLIGHT LINK", UI.mint, 68, 76);
+
+    const speed = Math.round(dNum(d.speed, 0));
+    const speedMax = Math.max(1, dNum(d.speedMax, 54));
+    const speedFrac = dClamp01(d.speedFrac != null ? d.speedFrac : Math.abs(speed) / speedMax);
+    const mode = d.speedMode ? String(d.speedMode) : "THR";
+    const boost = /[×xX]/.test(mode);
+    const spCol = boost ? UI.warm : UI.mint;
+
+    const shieldMax = Math.max(1, dNum(d.shieldMax, 120));
+    const shield = Math.max(0, Math.round(dNum(d.shield, shieldMax)));
+    const shieldFrac = dClamp01(d.shieldFrac != null ? d.shieldFrac : shield / shieldMax);
+    const st = dShieldStatus(shieldFrac);
+    const statusCol = st.color;
+    const statusLabel = d.shieldStatus ? String(d.shieldStatus) : st.label;
+
+    const fuel = Math.max(0, Math.min(100, Math.round(dNum(d.fuel, 100))));
+    const fuelFrac = dClamp01(d.fuelFrac != null ? d.fuelFrac : fuel / 100);
+    const lowFuel = fuelFrac < 0.2;
+    const fuelCol = lowFuel ? UI.red : UI.warm;
+
+    const heading = ((Math.round(dNum(d.heading, 0)) % 360) + 360) % 360;
+    const headingText = d.headingText ? String(d.headingText) : String(heading).padStart(3, "0") + "°";
+    const sector = d.sector == null ? "0,0" : String(d.sector);
+
+    const cy = 38;
+    const ch = 108;
+    const cw = 206;
+
+    dCard(ctx, 62, cy, cw, ch, spCol, "SPEED", boost ? "BOOST" : mode);
+    let txt = String(speed);
+    let size = dFit(ctx, txt, 150, 52, 26, "bold");
+    ctx.font = "bold " + size + "px Consolas, monospace";
+    let tw = ctx.measureText(txt).width;
+    dText(ctx, txt, 74, cy + 62, size, spCol, "left", "bold", 10);
+    dText(ctx, "M/S", 74 + tw + 6, cy + 72, 15, hexA(spCol, 0.85), "left", "bold", 3);
+    dSegBar(ctx, 74, cy + 88, 182, 10, speedFrac, spCol, 18);
+
+    dCard(ctx, 276, cy, cw, ch, statusCol, "SHIELD", statusLabel);
+    txt = String(shield);
+    size = dFit(ctx, txt, 150, 52, 26, "bold");
+    ctx.font = "bold " + size + "px Consolas, monospace";
+    tw = ctx.measureText(txt).width;
+    dText(ctx, txt, 288, cy + 62, size, statusCol, "left", "bold", 10);
+    dText(ctx, "SHD", 288 + tw + 6, cy + 72, 15, hexA(statusCol, 0.85), "left", "bold", 3);
+    dSegBar(ctx, 288, cy + 88, 182, 10, shieldFrac, statusCol, 18);
+
+    dCard(ctx, 490, cy, cw, ch, fuelCol, "FUEL", lowFuel ? "LOW" : "PWR");
+    txt = String(fuel);
+    size = dFit(ctx, txt, 168, 52, 26, "bold");
+    ctx.font = "bold " + size + "px Consolas, monospace";
+    tw = ctx.measureText(txt).width;
+    dText(ctx, txt, 502, cy + 62, size, fuelCol, "left", "bold", 10);
+    dText(ctx, "%", 502 + tw + 6, cy + 72, 17, hexA(fuelCol, 0.85), "left", "bold", 3);
+    dSegBar(ctx, 502, cy + 88, 182, 10, fuelFrac, fuelCol, 18);
+
+    const LX = 64;
+    const LY = 154;
+    const LW = 230;
+    const LH = 128;
+    ctx.save();
+    cutPath(ctx, LX, LY, LW, LH, 10);
+    ctx.clip();
+    const sky = ctx.createLinearGradient(0, LY, 0, LY + LH);
+    sky.addColorStop(0, "#08231d");
+    sky.addColorStop(0.5, "#051510");
+    sky.addColorStop(1, "#020b07");
+    ctx.fillStyle = sky;
+    ctx.fillRect(LX, LY, LW, LH);
+    const pcx = LX + LW * 0.5;
+    const pcy = LY + 72;
+    ctx.strokeStyle = hexA(UI.mint, 0.1);
+    ctx.lineWidth = 1;
+    for (let i = 1; i < 5; i++) {
+      const yy = LY + 22 + i * 18;
+      ctx.beginPath();
+      ctx.moveTo(LX, yy);
+      ctx.lineTo(LX + LW, yy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = hexA(UI.mint, 0.7);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(LX + 16, pcy);
+    ctx.lineTo(pcx - 46, pcy);
+    ctx.lineTo(pcx - 32, pcy - 7);
+    ctx.moveTo(LX + LW - 16, pcy);
+    ctx.lineTo(pcx + 46, pcy);
+    ctx.lineTo(pcx + 32, pcy - 7);
+    ctx.stroke();
+    ctx.strokeStyle = hexA(UI.mint, 0.34);
+    ctx.lineWidth = 1;
+    for (let i = -2; i <= 2; i++) {
+      if (!i) continue;
+      const yy = pcy + i * 15;
+      const ww = 24 - Math.abs(i) * 5;
+      ctx.beginPath();
+      ctx.moveTo(pcx - ww, yy);
+      ctx.lineTo(pcx + ww, yy);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = UI.mintBright;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(pcx, pcy - 10);
+    ctx.lineTo(pcx + 10, pcy);
+    ctx.lineTo(pcx, pcy + 10);
+    ctx.lineTo(pcx - 10, pcy);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = UI.mint;
+    ctx.fillRect(pcx - 1.5, pcy - 1.5, 3, 3);
+    ctx.restore();
+
+    ctx.save();
+    cutPath(ctx, LX, LY, LW, LH, 10);
+    ctx.strokeStyle = hexA(UI.mint, 0.34);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+
+    dText(ctx, "VECTOR " + headingText, LX + 12, LY + 16, 10, hexA(UI.mint, 0.8), "left", "bold", 0);
+    const secLabel = "SEC " + sector;
+    const secSize = dFit(ctx, secLabel, 80, 10, 8, "bold");
+    dText(ctx, secLabel, LX + LW - 12, LY + 16, secSize, hexA(UI.mint, 0.8), "right", "bold", 0);
+    dText(ctx, "MODE " + mode, LX + 12, LY + LH - 15, 10, hexA(spCol, 0.85), "left", "bold", 0);
+    dText(ctx, "LIVE", LX + LW - 12, LY + LH - 15, 10, hexA(UI.mintBright, 0.7), "right", "bold", 0);
+
+    const RX = 456;
+    const RY = 154;
+    const RW = 280;
+    const RH = 128;
+    ctx.save();
+    cutPath(ctx, RX, RY, RW, RH, 10);
+    ctx.fillStyle = hexA(UI.mint, 0.05);
+    ctx.fill();
+    ctx.strokeStyle = hexA(UI.mint, 0.34);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    dText(ctx, "FLIGHT BUS", RX + 14, RY + 16, 12, hexA(UI.mint, 0.85), "left", "bold", 3);
+    dText(ctx, "LIVE", RX + RW - 14, RY + 16, 9, hexA(UI.mintBright, 0.6), "right", "bold", 0);
+    ctx.fillStyle = hexA(UI.mint, 0.2);
+    ctx.fillRect(RX + 14, RY + 28, RW - 28, 1.5);
+    const rows = [
+      ["THRUST", speedFrac, spCol, Math.round(speedFrac * 100) + "%"],
+      ["SHIELD", shieldFrac, statusCol, Math.round(shieldFrac * 100) + "%"],
+      ["FUEL", fuelFrac, fuelCol, fuel + "%"],
+    ];
+    for (let i = 0; i < rows.length; i++) {
+      const ry = RY + 50 + i * 26;
+      dText(ctx, rows[i][0], RX + 14, ry, 10, hexA(UI.mintBright, 0.82), "left", "bold", 0);
+      dHBar(ctx, RX + 82, ry - 5, 138, 10, rows[i][1], rows[i][2]);
+      dText(ctx, rows[i][3], RX + RW - 14, ry, 10, rows[i][2], "right", "bold", 2);
+    }
+  }
+
+  function paintLiveTac(ctx, w, h, d) {
+    d = d || {};
+    const MINT = UI.mint;
+    const BRIGHT = UI.mintBright;
+    const WARM = UI.warm;
+    dFrame(ctx, w, h, "SHIP-D // TACTICAL LOG", "D-07 · CREW LEDGER", WARM);
+    const X = 14;
+    const GAP = 10;
+    const y = 42;
+    const cw = (w - X * 2 - GAP) / 2;
+    const ch = h - y - 12;
+    const x1 = X;
+    const x2 = X + cw + GAP;
+
+    const kills = Math.max(0, Math.floor(dNum(d.kills, 0)));
+    const lit = Math.min(kills, 10);
+    dCard(ctx, x1, y, cw, ch, MINT, "KILLS", "CTR");
+    const kText = String(kills);
+    const kSize = dFit(ctx, kText, 152, 58, 28, "bold");
+    ctx.font = "bold " + kSize + "px Consolas, monospace";
+    const kW = ctx.measureText(kText).width;
+    dText(ctx, kText, x1 + 14, y + 74, kSize, MINT, "left", "bold", 9);
+    dText(ctx, "FRG", x1 + 14 + kW + 8, y + 88, 15, hexA(MINT, 0.88), "left", "bold", 3);
+    dText(ctx, "CONFIRMED", x1 + 14, y + 108, 10, hexA(MINT, 0.55), "left", "bold", 0);
+    dPips(ctx, x1 + 14, y + 122, cw - 28, 20, lit, 10, MINT);
+    dText(ctx, "FRG TRACK // " + lit + " OF 10", x1 + 14, y + 172, 10, hexA(MINT, 0.64), "left", "bold", 0);
+
+    const credits = Math.round(dNum(d.credits, 1000));
+    dCard(ctx, x2, y, cw, ch, WARM, "CREDITS", "FIN");
+    const crText = String(credits);
+    const crSize = dFit(ctx, crText, 168, 56, 26, "bold");
+    ctx.font = "bold " + crSize + "px Consolas, monospace";
+    const crW = ctx.measureText(crText).width;
+    dText(ctx, crText, x2 + 14, y + 74, crSize, WARM, "left", "bold", 9);
+    dText(ctx, "CR", x2 + 14 + crW + 8, y + 88, 15, hexA(WARM, 0.88), "left", "bold", 3);
+    dText(ctx, "AVAILABLE FUNDS", x2 + 14, y + 108, 10, hexA(WARM, 0.58), "left", "bold", 0);
+    const nBars = 7;
+    const bGap = 5;
+    const bAll = cw - 28;
+    const bW = (bAll - bGap * (nBars - 1)) / nBars;
+    const baseY = y + 160;
+    ctx.fillStyle = hexA(WARM, 0.22);
+    ctx.fillRect(x2 + 14, baseY + 2, bAll, 1.5);
+    for (let i = 0; i < nBars; i++) {
+      const bx = x2 + 14 + i * (bW + bGap);
+      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
+      const bh = 8 + Math.round(v * 30);
+      const col = i % 3 === 2 ? MINT : WARM;
+      ctx.fillStyle = hexA(col, 0.12);
+      ctx.fillRect(bx, baseY - 38, bW, 38);
+      ctx.fillStyle = hexA(col, 0.84);
+      ctx.fillRect(bx, baseY - bh, bW, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.24)";
+      ctx.fillRect(bx, baseY - bh, bW, 2);
+    }
+    dText(ctx, "BANK LINK // LIVE", x2 + 14, y + 176, 10, hexA(WARM, 0.62), "left", "bold", 0);
+  }
+
+  function paintLiveNav(ctx, w, h, d) {
+    d = d || {};
+    const MINT = UI.mint;
+    const BRIGHT = UI.mintBright;
+    const WARM = UI.warm;
+    dFrame(ctx, w, h, "SHIP-D // NAV PLOT", "D-07 · SECTOR", MINT, 32, 16);
+    const X = 14;
+    const GAP = 10;
+    const y = 42;
+    const cwL = 232;
+    const cwR = w - X * 2 - GAP - cwL;
+    const ch = h - y - 12;
+    const xL = X;
+    const xR = X + cwL + GAP;
+    const heading = ((Math.round(dNum(d.heading, 0)) % 360) + 360) % 360;
+    const headingText = d.headingText ? String(d.headingText) : String(heading).padStart(3, "0") + "°";
+    const sector = d.sector == null ? "0,0" : String(d.sector);
+
+    dCard(ctx, xL, y, cwL, ch, MINT, "SECTOR DIAL", "NAV");
+    const cx = xL + cwL * 0.5;
+    const cy = y + 122;
+    const r = 46;
+    ctx.save();
+    ctx.fillStyle = hexA(MINT, 0.05);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = hexA(MINT, 0.85);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hexA(MINT, 0.26);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 8, 0, PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hexA(MINT, 0.55);
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 24; i++) {
+      const a = (i * PI) / 12;
+      const major = i % 3 === 0;
+      const r1 = r - (major ? 9 : 5);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1);
+      ctx.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r);
+      ctx.stroke();
+    }
+    const card = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]];
+    for (let i = 0; i < card.length; i++) {
+      dText(ctx, card[i][0], cx + card[i][1] * 62, cy + card[i][2] * 62, 11, hexA(MINT, 0.78), "center", "bold", 0);
+    }
+    ctx.translate(cx, cy);
+    ctx.rotate((heading * PI) / 180);
+    ctx.strokeStyle = WARM;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -r * 0.62);
+    ctx.stroke();
+    ctx.fillStyle = WARM;
+    ctx.shadowColor = WARM;
+    ctx.shadowBlur = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.8);
+    ctx.lineTo(-7, -r * 0.5);
+    ctx.lineTo(7, -r * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = MINT;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, PI * 2);
+    ctx.fill();
+    ctx.fillStyle = UI.bgBot;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.7, 0, PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    dCard(ctx, xR, y, cwR, ch, MINT, "SECTOR", "COORD");
+    dText(ctx, "COORDINATES", xR + 14, y + 56, 10, hexA(MINT, 0.58), "left", "bold", 0);
+    const secSize = dFit(ctx, sector, cwR - 28, 52, 24, "bold");
+    dText(ctx, sector, xR + 14, y + 94, secSize, BRIGHT, "left", "bold", 8);
+    ctx.fillStyle = hexA(MINT, 0.22);
+    ctx.fillRect(xR + 14, y + 122, cwR - 28, 1.5);
+    dText(ctx, "BEARING", xR + 14, y + 144, 10, hexA(MINT, 0.6), "left", "bold", 0);
+    const hdgSize = dFit(ctx, headingText, 132, 38, 22, "bold");
+    dText(ctx, headingText, xR + cwR - 14, y + 144, hdgSize, WARM, "right", "bold", 7);
+    dText(ctx, "STAR REF // TRUE", xR + 14, y + 176, 9, hexA(MINT, 0.5), "left", "bold", 0);
+    dText(ctx, "LOCK", xR + cwR - 14, y + 176, 9, hexA(BRIGHT, 0.7), "right", "bold", 0);
   }
 
   function paintFlight(ctx, w, h) {
@@ -640,9 +1141,6 @@
   }
 
   function makeTextures() {
-    const flight = makeTexture(768, 300, paintFlight);
-    const systems = makeTexture(512, 256, paintSystems);
-    const nav = makeTexture(512, 256, paintNav);
     const habitat = makeTexture(384, 192, paintHabitat);
     const cargo = makeTexture(512, 256, paintCargo);
     const airlock = makeTexture(512, 256, paintAirlock);
@@ -678,9 +1176,6 @@
     };
 
     return {
-      flight,
-      systems,
-      nav,
       habitat,
       cargo,
       airlock,
@@ -2338,8 +2833,38 @@
     makePlayerShip() {
       const group = new THREE.Group();
       group.name = "ShipD_player";
+      const self = this;
       const mats = makeMaterials();
       const tex = makeTextures();
+
+      const liveFlight = makeDynamicTexture(768, 300, paintLiveFlight);
+      const liveLog = makeDynamicTexture(512, 256, paintLiveTac);
+      const liveNav = makeDynamicTexture(512, 256, paintLiveNav);
+      const shieldMaxInit = self.SHIELDMAX > 0 ? self.SHIELDMAX : 120;
+      const shieldFracInit = dClamp01(self.shield / shieldMaxInit);
+      const initialHud = {
+        speed: self.speed,
+        speedMax: self.maxSpeed,
+        speedFrac: dClamp01(Math.abs(self.speed) / Math.max(1, self.maxSpeed)),
+        speedMode: "THR",
+        shield: self.shield,
+        shieldMax: self.SHIELDMAX,
+        shieldFrac: shieldFracInit,
+        shieldStatus: dShieldStatus(shieldFracInit).label,
+        fuel: self.fuel,
+        fuelFrac: dClamp01(self.fuel / 100),
+        credits: 1000,
+        kills: 0,
+        sector: "0,0",
+        heading: 0,
+        headingText: "000°",
+      };
+      liveFlight.redraw(initialHud);
+      liveLog.redraw(initialHud);
+      liveNav.redraw(initialHud);
+      tex.flight = liveFlight.texture;
+      tex.systems = liveLog.texture;
+      tex.nav = liveNav.texture;
 
       const floorGroup = buildFloor(group, mats);
       const ceilingGroup = buildCeiling(group, mats);
@@ -2391,6 +2916,79 @@
       group.userData.cameraView = {
         position: [0, 0, 0],
         target: [0, 0, -10],
+      };
+
+      const HUD_THROTTLE_MS = 70;
+      let hudTimer = 0, hudPending = null, hudLastAt = -1e9;
+      const hudKeys = { flight: "", log: "", nav: "" };
+      function normalizeHudData(src) {
+        src = src || {};
+        const speedMax = Math.max(1, dNum(src.speedMax, self.maxSpeed || 54));
+        const speed = dNum(src.speed, 0);
+        const shieldMax = Math.max(1, dNum(src.shieldMax, self.SHIELDMAX || 120));
+        const shield = Math.max(0, dNum(src.shield, shieldMax));
+        const shieldFrac = dClamp01(src.shieldFrac != null ? src.shieldFrac : shield / shieldMax);
+        const fuel = Math.max(0, Math.min(100, dNum(src.fuel, 100)));
+        const headingRaw = Math.round(dNum(src.heading, 0));
+        const heading = ((headingRaw % 360) + 360) % 360;
+        return {
+          speed: speed,
+          speedMax: speedMax,
+          speedFrac: dClamp01(src.speedFrac != null ? src.speedFrac : Math.abs(speed) / speedMax),
+          speedMode: src.speedMode ? String(src.speedMode) : "THR",
+          shield: shield,
+          shieldMax: shieldMax,
+          shieldFrac: shieldFrac,
+          shieldStatus: src.shieldStatus ? String(src.shieldStatus) : dShieldStatus(shieldFrac).label,
+          fuel: fuel,
+          fuelFrac: dClamp01(src.fuelFrac != null ? src.fuelFrac : fuel / 100),
+          credits: Math.round(dNum(src.credits, 1000)),
+          kills: Math.max(0, Math.floor(dNum(src.kills, 0))),
+          sector: src.sector == null ? "0,0" : String(src.sector),
+          heading: heading,
+          headingText: src.headingText ? String(src.headingText) : String(heading).padStart(3, "0") + "°",
+        };
+      }
+      function hudKeysFor(d) {
+        return {
+          flight: [
+            Math.round(d.speed), Math.round(d.speedFrac * 100), d.speedMode, Math.round(d.speedMax),
+            Math.round(d.shield), Math.round(d.shieldFrac * 100), d.shieldStatus, Math.round(d.shieldMax),
+            Math.round(d.fuel), Math.round(d.fuelFrac * 100), d.sector, d.heading, d.headingText,
+          ].join("|"),
+          log: d.kills + "|" + Math.round(d.credits),
+          nav: d.sector + "|" + d.heading + "|" + d.headingText,
+        };
+      }
+      function applyHudNow() {
+        if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
+        const src = hudPending;
+        hudPending = null;
+        if (!src) return;
+        hudLastAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const d = normalizeHudData(src);
+        const k = hudKeysFor(d);
+        if (k.flight !== hudKeys.flight) { hudKeys.flight = k.flight; liveFlight.redraw(d); }
+        if (k.log !== hudKeys.log) { hudKeys.log = k.log; liveLog.redraw(d); }
+        if (k.nav !== hudKeys.nav) { hudKeys.nav = k.nav; liveNav.redraw(d); }
+      }
+      function setHudData(data) {
+        if (!data) return;
+        hudPending = data;
+        const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const wait = HUD_THROTTLE_MS - (now - hudLastAt);
+        if (wait > 0) {
+          if (!hudTimer) hudTimer = setTimeout(function () { hudTimer = 0; applyHudNow(); }, wait);
+          return;
+        }
+        applyHudNow();
+      }
+      const initHudKeys = hudKeysFor(normalizeHudData(initialHud));
+      hudKeys.flight = initHudKeys.flight;
+      hudKeys.log = initHudKeys.log;
+      hudKeys.nav = initHudKeys.nav;
+      group.userData.api = {
+        setHudData: setHudData,
       };
 
       return group;
