@@ -14,6 +14,39 @@
     return texture;
   }
 
+  function makeDynamicTexture(w, h, draw) {
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    texture.needsUpdate = true;
+    return {
+      texture: texture,
+      redraw: function (data) {
+        ctx.clearRect(0, 0, w, h);
+        draw(ctx, w, h, data || {});
+        texture.needsUpdate = true;
+      },
+    };
+  }
+
+  function hexA(hex, a) {
+    const n = parseInt(hex.slice(1), 16);
+    return "rgba(" + ((n >> 16) & 255) + "," + ((n >> 8) & 255) + "," + (n & 255) + "," + a + ")";
+  }
+
+  const BCOL = {
+    cyan: "#5fe8ff",
+    green: "#72ffc0",
+    amber: "#ffbd5c",
+    red: "#ff5d70",
+    soft: "#bfefff",
+    ink: "#03090f",
+  };
+
   function roundRect(ctx, x, y, w, h, r) {
     const rr = Math.min(r, w * 0.5, h * 0.5);
     ctx.beginPath();
@@ -436,6 +469,376 @@
     }
   }
 
+  function clamp01B(v) {
+    const n = Number(v);
+    if (!isFinite(n)) return 0;
+    return n < 0 ? 0 : (n > 1 ? 1 : n);
+  }
+
+  function shieldStatusForB(frac) {
+    const f = clamp01B(frac);
+    if (f < 0.25) return { label: "CRITICAL", color: BCOL.red };
+    if (f < 0.5) return { label: "LOW POWER", color: BCOL.amber };
+    return { label: "NOMINAL", color: BCOL.green };
+  }
+
+  function hudNum(v, def) {
+    const n = Number(v);
+    return isFinite(n) ? n : def;
+  }
+
+  function bText(ctx, txt, x, y, size, color, align, weight, glow) {
+    ctx.save();
+    ctx.font = (weight || "bold") + " " + size + "px Consolas, monospace";
+    ctx.textAlign = align || "left";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = color;
+    if (glow) {
+      ctx.shadowColor = color;
+      ctx.shadowBlur = glow;
+    }
+    ctx.fillText(String(txt), x, y);
+    ctx.restore();
+  }
+
+  function bFit(ctx, txt, maxW, startSize, minSize, weight) {
+    let size = startSize;
+    const min = minSize || 14;
+    const fontOf = function (s) {
+      return (weight || "bold") + " " + s + "px Consolas, monospace";
+    };
+    ctx.font = fontOf(size);
+    while (size > min && ctx.measureText(String(txt)).width > maxW) {
+      size -= 2;
+      ctx.font = fontOf(size);
+    }
+    return size;
+  }
+
+  function bFrame(ctx, w, h, title, sub, accent) {
+    const P = accent || BCOL.cyan;
+    const g = ctx.createLinearGradient(0, 0, 0, h);
+    g.addColorStop(0, "#06131c");
+    g.addColorStop(1, "#02070b");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    const rad = ctx.createRadialGradient(w * 0.5, h * 0.55, 12, w * 0.5, h * 0.55, w * 0.62);
+    rad.addColorStop(0, hexA(P, 0.12));
+    rad.addColorStop(0.6, hexA(P, 0.03));
+    rad.addColorStop(1, "rgba(0,0,0,0.42)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = hexA(P, 0.07);
+    ctx.lineWidth = 1;
+    for (let x = 0; x <= w; x += 24) {
+      ctx.beginPath();
+      ctx.moveTo(x + 0.5, 0);
+      ctx.lineTo(x + 0.5, h);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= h; y += 24) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + 0.5);
+      ctx.lineTo(w, y + 0.5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(0,0,0,0.1)";
+    for (let y = 38; y < h; y += 3) ctx.fillRect(0, y, w, 1);
+    ctx.fillStyle = hexA(P, 0.13);
+    ctx.fillRect(0, 0, w, 34);
+    ctx.fillStyle = hexA(P, 0.9);
+    ctx.fillRect(0, 34, w, 2.5);
+    ctx.strokeStyle = hexA(P, 0.72);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(22, 39);
+    ctx.lineTo(w - 22, 39);
+    ctx.stroke();
+    bText(ctx, title, 22, 18, 19, P, "left", "bold", 6);
+    bText(ctx, sub, w - 22, 18, 12, hexA(P, 0.72), "right", "bold", 3);
+    ctx.strokeStyle = hexA(P, 0.58);
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(2, 2, w - 4, h - 4);
+    ctx.strokeStyle = hexA(P, 0.18);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(7, 7, w - 14, h - 14);
+    const corners = [[8, 8, 1, 1], [w - 8, 8, -1, 1], [8, h - 8, 1, -1], [w - 8, h - 8, -1, -1]];
+    ctx.strokeStyle = hexA(P, 0.9);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < corners.length; i++) {
+      const k = corners[i];
+      ctx.beginPath();
+      ctx.moveTo(k[0] + k[2] * 10, k[1]);
+      ctx.lineTo(k[0], k[1]);
+      ctx.lineTo(k[0], k[1] + k[3] * 10);
+      ctx.stroke();
+    }
+  }
+
+  function bCell(ctx, x, y, w, h, accent, title, tag) {
+    ctx.save();
+    roundRect(ctx, x, y, w, h, 10);
+    ctx.fillStyle = hexA(accent, 0.06);
+    ctx.fill();
+    ctx.strokeStyle = hexA(accent, 0.38);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.fillStyle = hexA(accent, 0.88);
+    ctx.fillRect(x + 2, y + 12, 4, Math.min(26, h * 0.16));
+    ctx.fillStyle = hexA(accent, 0.2);
+    ctx.fillRect(x + 14, y + 34, w - 28, 1.5);
+    bText(ctx, title, x + 14, y + 19, 17, accent, "left", "bold", 5);
+    if (tag) bText(ctx, tag, x + w - 14, y + 19, 12, hexA(accent, 0.72), "right", "bold", 2);
+    ctx.restore();
+  }
+
+  function bSegBar(ctx, x, y, w, h, frac, color, segs) {
+    const n = Math.max(1, segs || 18);
+    const gap = n > 18 ? 2 : 3;
+    const cw = (w - gap * (n - 1)) / n;
+    const f = clamp01B(frac);
+    const lit = Math.round(f * n);
+    for (let i = 0; i < n; i++) {
+      const px = x + i * (cw + gap);
+      const on = i < lit;
+      roundRect(ctx, px, y, cw, h, 3);
+      ctx.fillStyle = on ? hexA(color, 0.86) : hexA(color, 0.1);
+      ctx.fill();
+      ctx.strokeStyle = hexA(color, on ? 0.94 : 0.28);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (on) {
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(px + 2, y + 2, Math.max(1, cw - 4), 2);
+      }
+    }
+  }
+
+  function bPips(ctx, x, y, w, h, lit, total, color) {
+    const n = Math.max(1, total || 10);
+    const gap = 3;
+    const cw = (w - gap * (n - 1)) / n;
+    for (let i = 0; i < n; i++) {
+      const px = x + i * (cw + gap);
+      const on = i < lit;
+      roundRect(ctx, px, y, cw, h, 3);
+      ctx.fillStyle = on ? hexA(color, 0.88) : hexA(color, 0.1);
+      ctx.fill();
+      ctx.strokeStyle = hexA(color, on ? 0.95 : 0.3);
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      if (on) {
+        ctx.fillStyle = "rgba(255,255,255,0.25)";
+        ctx.fillRect(px + 2, y + 2, cw - 4, 2);
+      }
+    }
+  }
+
+  function paintLivePfd(ctx, w, h, d) {
+    d = d || {};
+    const CY = BCOL.cyan, AM = BCOL.amber;
+    bFrame(ctx, w, h, "FLIGHT // CORE", "SHIP-B TELEMETRY", CY);
+    const X = 14, GAP = 10;
+    const cw = (w - X * 2 - GAP * 2) / 3;
+    const y = 44, ch = h - y - 12;
+    const x1 = X, x2 = X + cw + GAP, x3 = X + (cw + GAP) * 2;
+
+    const speed = Math.round(hudNum(d.speed, 0));
+    const speedMax = Math.max(1, hudNum(d.speedMax, 60));
+    const speedFrac = clamp01B(d.speedFrac != null ? d.speedFrac : Math.abs(speed) / speedMax);
+    const mode = d.speedMode ? String(d.speedMode) : "THR";
+    const boost = /[×xX]/.test(mode);
+    const spCol = boost ? AM : CY;
+    bCell(ctx, x1, y, cw, ch, spCol, "SPEED", boost ? "BOOST" : "THR");
+    const spText = String(speed);
+    const spSize = bFit(ctx, spText, 160, 68, 34, "bold");
+    ctx.font = "bold " + spSize + "px Consolas, monospace";
+    const spW = ctx.measureText(spText).width;
+    bText(ctx, spText, x1 + 14, y + 82, spSize, spCol, "left", "bold", 12);
+    bText(ctx, "M/S", x1 + 14 + spW + 8, y + 96, 18, hexA(spCol, 0.9), "left", "bold", 5);
+    bSegBar(ctx, x1 + 14, y + 136, cw - 28, 14, speedFrac, spCol, 24);
+    roundRect(ctx, x1 + 14, y + 162, 62, 22, 6);
+    ctx.fillStyle = hexA(spCol, boost ? 0.26 : 0.12);
+    ctx.fill();
+    ctx.strokeStyle = hexA(spCol, 0.88);
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    bText(ctx, mode, x1 + 45, y + 173, 13, spCol, "center", "bold", boost ? 7 : 3);
+    bText(ctx, "MAX " + Math.round(speedMax), x1 + cw - 14, y + 173, 12, hexA(spCol, 0.72), "right", "bold", 0);
+
+    const shieldMax = Math.max(1, hudNum(d.shieldMax, 100));
+    const shield = Math.max(0, Math.round(hudNum(d.shield, shieldMax)));
+    const shieldFrac = clamp01B(d.shieldFrac != null ? d.shieldFrac : shield / shieldMax);
+    const st = shieldStatusForB(shieldFrac);
+    const statusCol = st.color;
+    const statusLabel = d.shieldStatus ? String(d.shieldStatus) : st.label;
+    bCell(ctx, x2, y, cw, ch, statusCol, "SHIELD", "DEF");
+    const shText = String(shield);
+    const shSize = bFit(ctx, shText, 156, 68, 34, "bold");
+    ctx.font = "bold " + shSize + "px Consolas, monospace";
+    const shW = ctx.measureText(shText).width;
+    bText(ctx, shText, x2 + 14, y + 82, shSize, statusCol, "left", "bold", 12);
+    bText(ctx, "SHD", x2 + 14 + shW + 8, y + 96, 16, hexA(statusCol, 0.9), "left", "bold", 5);
+    bSegBar(ctx, x2 + 14, y + 136, cw - 28, 14, shieldFrac, statusCol, 24);
+    const stSize = bFit(ctx, statusLabel, 96, 13, 10, "bold");
+    bText(ctx, statusLabel, x2 + 14, y + 173, stSize, statusCol, "left", "bold", 4);
+    const pct = Math.round(shieldFrac * 100);
+    bText(ctx, pct + "% INTEGRITY", x2 + cw - 14, y + 173, 11, hexA(statusCol, 0.8), "right", "bold", 0);
+
+    const fuel = Math.max(0, Math.min(100, Math.round(hudNum(d.fuel, 100))));
+    const fuelFrac = clamp01B(d.fuelFrac != null ? d.fuelFrac : fuel / 100);
+    const lowFuel = fuelFrac < 0.2;
+    const fuelCol = lowFuel ? BCOL.red : AM;
+    bCell(ctx, x3, y, cw, ch, fuelCol, "FUEL", lowFuel ? "LOW" : "PWR");
+    const fText = String(fuel);
+    const fSize = bFit(ctx, fText, 172, 68, 34, "bold");
+    ctx.font = "bold " + fSize + "px Consolas, monospace";
+    const fW = ctx.measureText(fText).width;
+    bText(ctx, fText, x3 + 14, y + 82, fSize, fuelCol, "left", "bold", 12);
+    bText(ctx, "%", x3 + 14 + fW + 8, y + 96, 22, hexA(fuelCol, 0.9), "left", "bold", 5);
+    bSegBar(ctx, x3 + 14, y + 136, cw - 28, 14, fuelFrac, fuelCol, 24);
+    bText(ctx, lowFuel ? "LOW FUEL" : "FEED OK", x3 + 14, y + 173, 13, fuelCol, "left", "bold", 4);
+    bText(ctx, "TANK " + fuel + "/100", x3 + cw - 14, y + 173, 11, hexA(fuelCol, 0.72), "right", "bold", 0);
+  }
+
+  function paintLiveNav(ctx, w, h, d) {
+    d = d || {};
+    const CY = BCOL.cyan, GR = BCOL.green, AM = BCOL.amber;
+    bFrame(ctx, w, h, "NAV // SECTOR", "SHIP-B TELEMETRY", CY);
+    const X = 14, GAP = 10, y = 44;
+    const cwL = 232, cwR = w - X * 2 - GAP - cwL;
+    const ch = h - y - 12;
+    const xL = X, xR = X + cwL + GAP;
+
+    const heading = ((Math.round(hudNum(d.heading, 0)) % 360) + 360) % 360;
+    const headingText = d.headingText ? String(d.headingText) : String(heading).padStart(3, "0") + "°";
+    const sector = d.sector == null ? "0,0" : String(d.sector);
+
+    bCell(ctx, xL, y, cwL, ch, CY, "SECTOR DIAL", "NAV");
+    const cx = xL + cwL * 0.5, cy = y + 122, r = 46;
+    ctx.save();
+    ctx.fillStyle = hexA(CY, 0.05);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = hexA(CY, 0.85);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hexA(CY, 0.26);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r - 8, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = hexA(CY, 0.55);
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 24; i++) {
+      const a = -Math.PI / 2 + (i / 24) * Math.PI * 2;
+      const r1 = r - 1.5, r2 = r - (i % 6 === 0 ? 11 : 7);
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2);
+      ctx.stroke();
+    }
+    const card = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]];
+    for (let i = 0; i < card.length; i++) {
+      bText(ctx, card[i][0], cx + card[i][1] * 62, cy + card[i][2] * 62, 12, hexA(CY, 0.78), "center", "bold", 0);
+    }
+    ctx.translate(cx, cy);
+    ctx.rotate(heading * Math.PI / 180);
+    ctx.strokeStyle = AM;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -r * 0.62);
+    ctx.stroke();
+    ctx.fillStyle = AM;
+    ctx.shadowColor = AM;
+    ctx.shadowBlur = 7;
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.8);
+    ctx.lineTo(-7, -r * 0.5);
+    ctx.lineTo(7, -r * 0.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = CY;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = BCOL.ink;
+    ctx.beginPath();
+    ctx.arc(0, 0, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    bCell(ctx, xR, y, cwR, ch, CY, "SECTOR", "COORD");
+    bText(ctx, "COORDINATES", xR + 14, y + 58, 12, hexA(CY, 0.62), "left", "bold", 0);
+    const secSize = bFit(ctx, sector, cwR - 28, 52, 24, "bold");
+    bText(ctx, sector, xR + 14, y + 96, secSize, GR, "left", "bold", 9);
+    ctx.fillStyle = hexA(CY, 0.22);
+    ctx.fillRect(xR + 14, y + 122, cwR - 28, 1.5);
+    bText(ctx, "BEARING", xR + 14, y + 144, 12, hexA(CY, 0.65), "left", "bold", 0);
+    const hdgSize = bFit(ctx, headingText, 132, 38, 22, "bold");
+    bText(ctx, headingText, xR + cwR - 14, y + 144, hdgSize, AM, "right", "bold", 8);
+    bText(ctx, "STAR REF // TRUE", xR + 14, y + 176, 11, hexA(CY, 0.52), "left", "bold", 0);
+    bText(ctx, "LOCK", xR + cwR - 14, y + 176, 11, hexA(GR, 0.7), "right", "bold", 0);
+  }
+
+  function paintLiveTac(ctx, w, h, d) {
+    d = d || {};
+    const CY = BCOL.cyan, GR = BCOL.green, AM = BCOL.amber;
+    bFrame(ctx, w, h, "TACTICAL // LOG", "SHIP-B TELEMETRY", AM);
+    const X = 14, GAP = 10, y = 44;
+    const cw = (w - X * 2 - GAP) / 2;
+    const ch = h - y - 12;
+    const x1 = X, x2 = X + cw + GAP;
+
+    const kills = Math.max(0, Math.floor(hudNum(d.kills, 0)));
+    const lit = Math.min(kills, 10);
+    bCell(ctx, x1, y, cw, ch, GR, "KILLS", "CTR");
+    const kText = String(kills);
+    const kSize = bFit(ctx, kText, 158, 64, 30, "bold");
+    ctx.font = "bold " + kSize + "px Consolas, monospace";
+    const kW = ctx.measureText(kText).width;
+    bText(ctx, kText, x1 + 14, y + 74, kSize, GR, "left", "bold", 11);
+    bText(ctx, "FRG", x1 + 14 + kW + 8, y + 88, 16, hexA(GR, 0.9), "left", "bold", 5);
+    bText(ctx, "CONFIRMED", x1 + 14, y + 108, 11, hexA(GR, 0.56), "left", "bold", 0);
+    bPips(ctx, x1 + 14, y + 122, cw - 28, 20, lit, 10, GR);
+    bText(ctx, "FRG TRACK // " + lit + " OF 10", x1 + 14, y + 172, 11, hexA(GR, 0.66), "left", "bold", 0);
+
+    const credits = Math.round(hudNum(d.credits, 1000));
+    bCell(ctx, x2, y, cw, ch, CY, "CREDITS", "FIN");
+    const crText = String(credits);
+    const crSize = bFit(ctx, crText, 176, 60, 28, "bold");
+    ctx.font = "bold " + crSize + "px Consolas, monospace";
+    const crW = ctx.measureText(crText).width;
+    bText(ctx, crText, x2 + 14, y + 74, crSize, CY, "left", "bold", 11);
+    bText(ctx, "CR", x2 + 14 + crW + 8, y + 88, 16, hexA(CY, 0.9), "left", "bold", 5);
+    bText(ctx, "AVAILABLE FUNDS", x2 + 14, y + 108, 11, hexA(CY, 0.56), "left", "bold", 0);
+
+    const nBars = 7, bGap = 5;
+    const wB = cw - 28;
+    const bW = (wB - bGap * (nBars - 1)) / nBars;
+    const baseY = y + 160;
+    ctx.fillStyle = hexA(CY, 0.22);
+    ctx.fillRect(x2 + 14, baseY + 2, wB, 1.5);
+    for (let i = 0; i < nBars; i++) {
+      const bx = x2 + 14 + i * (bW + bGap);
+      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
+      const bh = 8 + Math.round(v * 30);
+      const col = i % 3 === 2 ? AM : CY;
+      ctx.fillStyle = hexA(col, 0.12);
+      ctx.fillRect(bx, baseY - 38, bW, 38);
+      ctx.fillStyle = hexA(col, 0.86);
+      ctx.fillRect(bx, baseY - bh, bW, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.28)";
+      ctx.fillRect(bx, baseY - bh, bW, 2);
+    }
+    bText(ctx, "BANK LINK // LIVE", x2 + 14, y + 176, 11, hexA(CY, 0.62), "left", "bold", 0);
+  }
+
   function addMesh(parent, geometry, material, x, y, z, rx, ry, rz) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.set(x || 0, y || 0, z || 0);
@@ -605,6 +1008,7 @@
 
     makePlayerShip()
     {
+      const self = this;
       const group = new THREE.Group();
       group.name = "ShipB_player";
       const mats = makeMaterials();
@@ -658,9 +1062,31 @@
         [1.28, -0.505, -1.327],
       ], 0.009, mats.glowCyan, 32, 5);
 
-      const pfdTex = makeTexture(768, 256, paintPfd);
-      const sysTex = makeTexture(512, 256, paintSystems);
-      const radarTex = makeTexture(512, 256, paintRadar);
+      const livePfd = makeDynamicTexture(768, 256, paintLivePfd);
+      const liveNav = makeDynamicTexture(512, 256, paintLiveNav);
+      const liveTac = makeDynamicTexture(512, 256, paintLiveTac);
+      const shieldMaxInit = self.SHIELDMAX > 0 ? self.SHIELDMAX : 100;
+      const shieldFracInit = clamp01B(self.shield / shieldMaxInit);
+      const initialHud = {
+        speed: self.speed,
+        speedMax: self.maxSpeed,
+        speedFrac: clamp01B(Math.abs(self.speed) / Math.max(1, self.maxSpeed)),
+        speedMode: "THR",
+        shield: self.shield,
+        shieldMax: self.SHIELDMAX,
+        shieldFrac: shieldFracInit,
+        shieldStatus: shieldStatusForB(shieldFracInit).label,
+        fuel: self.fuel,
+        fuelFrac: clamp01B(self.fuel / 100),
+        credits: 1000,
+        kills: 0,
+        sector: "0,0",
+        heading: 0,
+        headingText: "000°",
+      };
+      livePfd.redraw(initialHud);
+      liveNav.redraw(initialHud);
+      liveTac.redraw(initialHud);
       const auxLeftTex = makeTexture(320, 180, function (ctx, w, h) {
         paintAux(ctx, w, h, "THRUST VECTOR", "#5fe8ff", 0);
       });
@@ -668,9 +1094,9 @@
         paintAux(ctx, w, h, "COMMS // CARGO", "#ffb454", 1);
       });
 
-      addScreen(dashGroup, pfdTex, 0.82, 0.28, mats.frame, 0, -0.575, -1.20, -0.42, 0, 0, mats.glowCyan);
-      addScreen(dashGroup, sysTex, 0.54, 0.27, mats.frame, -0.82, -0.59, -1.18, -0.42, 0.30, 0.04, mats.glowCyan);
-      addScreen(dashGroup, radarTex, 0.54, 0.27, mats.frame, 0.82, -0.59, -1.18, -0.42, -0.30, -0.04, mats.glowAmber);
+      addScreen(dashGroup, livePfd.texture, 0.82, 0.28, mats.frame, 0, -0.575, -1.20, -0.42, 0, 0, mats.glowCyan);
+      addScreen(dashGroup, liveNav.texture, 0.54, 0.27, mats.frame, -0.82, -0.59, -1.18, -0.42, 0.30, 0.04, mats.glowCyan);
+      addScreen(dashGroup, liveTac.texture, 0.54, 0.27, mats.frame, 0.82, -0.59, -1.18, -0.42, -0.30, -0.04, mats.glowAmber);
 
       for (let i = 0; i < 6; i++) {
         const x = 0.78 + i * 0.06;
@@ -855,6 +1281,79 @@
         { id: "muzzle2", label: "muzzle R", desc: "дуло правой пушки", obj: muzzleR },
       ];
       group.userData.shipModel = "ship-b.js";
+
+      const HUD_THROTTLE_MS = 70;
+      let hudTimer = 0, hudPending = null, hudLastAt = -1e9;
+      const hudKeys = { pfd: "", nav: "", tac: "" };
+      function normalizeHudData(src) {
+        src = src || {};
+        const speedMax = Math.max(1, hudNum(src.speedMax, self.maxSpeed || 60));
+        const speed = hudNum(src.speed, 0);
+        const shieldMax = Math.max(1, hudNum(src.shieldMax, self.SHIELDMAX || 100));
+        const shield = Math.max(0, hudNum(src.shield, shieldMax));
+        const shieldFrac = clamp01B(src.shieldFrac != null ? src.shieldFrac : shield / shieldMax);
+        const fuel = Math.max(0, Math.min(100, hudNum(src.fuel, 100)));
+        const headingRaw = Math.round(hudNum(src.heading, 0));
+        const heading = ((headingRaw % 360) + 360) % 360;
+        return {
+          speed: speed,
+          speedMax: speedMax,
+          speedFrac: clamp01B(src.speedFrac != null ? src.speedFrac : Math.abs(speed) / speedMax),
+          speedMode: src.speedMode ? String(src.speedMode) : "THR",
+          shield: shield,
+          shieldMax: shieldMax,
+          shieldFrac: shieldFrac,
+          shieldStatus: src.shieldStatus ? String(src.shieldStatus) : shieldStatusForB(shieldFrac).label,
+          fuel: fuel,
+          fuelFrac: clamp01B(src.fuelFrac != null ? src.fuelFrac : fuel / 100),
+          credits: Math.round(hudNum(src.credits, 1000)),
+          kills: Math.max(0, Math.floor(hudNum(src.kills, 0))),
+          sector: src.sector == null ? "0,0" : String(src.sector),
+          heading: heading,
+          headingText: src.headingText ? String(src.headingText) : String(heading).padStart(3, "0") + "°",
+        };
+      }
+      function hudKeysFor(d) {
+        return {
+          pfd: [
+            Math.round(d.speed), Math.round(d.speedFrac * 100), d.speedMode, Math.round(d.speedMax),
+            Math.round(d.shield), Math.round(d.shieldFrac * 100), d.shieldStatus, Math.round(d.shieldMax),
+            Math.round(d.fuel), Math.round(d.fuelFrac * 100),
+          ].join("|"),
+          nav: d.sector + "|" + d.heading + "|" + d.headingText,
+          tac: d.kills + "|" + Math.round(d.credits),
+        };
+      }
+      function applyHudNow() {
+        if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
+        const src = hudPending;
+        hudPending = null;
+        if (!src) return;
+        hudLastAt = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const d = normalizeHudData(src);
+        const k = hudKeysFor(d);
+        if (k.pfd !== hudKeys.pfd) { hudKeys.pfd = k.pfd; livePfd.redraw(d); }
+        if (k.nav !== hudKeys.nav) { hudKeys.nav = k.nav; liveNav.redraw(d); }
+        if (k.tac !== hudKeys.tac) { hudKeys.tac = k.tac; liveTac.redraw(d); }
+      }
+      function setHudData(data) {
+        if (!data) return;
+        hudPending = data;
+        const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        const wait = HUD_THROTTLE_MS - (now - hudLastAt);
+        if (wait > 0) {
+          if (!hudTimer) hudTimer = setTimeout(function () { hudTimer = 0; applyHudNow(); }, wait);
+          return;
+        }
+        applyHudNow();
+      }
+      const initHudKeys = hudKeysFor(normalizeHudData(initialHud));
+      hudKeys.pfd = initHudKeys.pfd;
+      hudKeys.nav = initHudKeys.nav;
+      hudKeys.tac = initHudKeys.tac;
+      group.userData.api = {
+        setHudData: setHudData,
+      };
 
       return group;
     }
