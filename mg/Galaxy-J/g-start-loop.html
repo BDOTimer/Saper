@@ -1049,6 +1049,8 @@ GJ.export("HUD", HUD);
             return { ok: false, message: "ОШИБКА СОЗДАНИЯ МОДЕЛИ" };
         }
 
+        const oldPilot = player && player.userData ? player.userData.pilot : null;
+        if (oldPilot && typeof oldPilot.dispose === "function") oldPilot.dispose();
         if (player && player.parent) player.parent.remove(player);
         disposeShipModel(player);
         player = newPlayer;
@@ -1056,6 +1058,9 @@ GJ.export("HUD", HUD);
         ship = newShip;
         if (GALAXY && typeof GALAXY.setShip === "function") GALAXY.setShip(newShip);
         if (typeof ShipsMan.setActive === "function") ShipsMan.setActive(normalized);
+        pilotState.applied = false;
+        syncPilotCameraNear();
+        resetPilotView();
         syncShipHudMode();
         updateHUD();
         return { ok: true, id: normalized };
@@ -1095,6 +1100,265 @@ GJ.export("HUD", HUD);
         renderer.render(cockpitScene, cockpitCamera);
         renderer.autoClear = true;
     }
+
+    const PILOT_WALK_CODES = ["KeyW", "KeyS", "KeyA", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"];
+    const PILOT_NEAR = (window.ShipPilot && window.ShipPilot.NEAR) || 0.06;
+    const _pilotUp = new THREE.Vector3(0, 1, 0);
+    const _pilotTmp = new THREE.Vector3();
+    const _pilotOffset = new THREE.Vector3();
+    const _pilotSph = new THREE.Spherical();
+    const _pilotViewPos = new THREE.Vector3();
+    const _pilotViewQuat = new THREE.Quaternion();
+    const _pilotLandQuat = new THREE.Quaternion();
+    const pilotState = {
+        cam: new THREE.Vector3(),
+        target: new THREE.Vector3(),
+        pos: new THREE.Vector3(),
+        look: new THREE.Vector3(),
+        fromPos: new THREE.Vector3(),
+        fromTarget: new THREE.Vector3(),
+        toPos: new THREE.Vector3(),
+        toTarget: new THREE.Vector3(),
+        dir: new THREE.Vector3(),
+        savedPos: new THREE.Vector3(),
+        savedQuat: new THREE.Quaternion(),
+        savedPlayerPos: new THREE.Vector3(),
+        savedPlayerQuat: new THREE.Quaternion(),
+        land: new THREE.Quaternion(),
+        invLand: new THREE.Quaternion(),
+        mat4: new THREE.Matrix4(),
+        drag: false,
+        lastX: 0,
+        lastY: 0,
+        applied: false,
+    };
+
+    function getPilot() {
+        const p = player && player.userData ? player.userData.pilot : null;
+        return p && typeof p.toggle === "function" ? p : null;
+    }
+
+    function pilotFlightReady() {
+        const p = getPilot();
+        return !p || (p.isSeated() && !p.isFlying());
+    }
+
+    function pilotOrbitAllowed() {
+        const p = getPilot();
+        return !!p && !p.isSeated() && !p.isFlying() && !pers.dead
+            && !HELP.isOpen() && !F4PANEL.isOpen() && !F5PANEL.isOpen()
+            && !SHIP_TEST.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
+    }
+
+    function pilotLandQuat(outQ) {
+        pilotState.mat4.lookAt(pilotState.pos, pilotState.look, _pilotUp);
+        return outQ.setFromRotationMatrix(pilotState.mat4);
+    }
+
+    function pilotSeatedPose(p) {
+        p.seatedEye(pilotState.pos);
+        p.seatedDir(pilotState.dir);
+        pilotState.look.copy(pilotState.pos).addScaledVector(pilotState.dir, 10);
+        pilotState.cam.copy(pilotState.pos);
+        pilotState.target.copy(pilotState.look);
+    }
+
+    function pilotSnapPose(p) {
+        if (p.isSeated()) {
+            pilotSeatedPose(p);
+            return;
+        }
+        p.standCamPose(pilotState.cam, pilotState.target);
+        p.clampCamPos(pilotState.cam);
+        p.resetBoom();
+        p.syncAnchor();
+        pilotState.pos.copy(pilotState.cam);
+        pilotState.look.copy(pilotState.target);
+    }
+
+    function resetPilotView() {
+        pilotState.drag = false;
+        pilotState.applied = false;
+        const p = getPilot();
+        if (!p) return;
+        pilotSnapPose(p);
+    }
+
+    function togglePilot() {
+        const p = getPilot();
+        if (!p || p.isFlying()) return;
+        pilotState.fromPos.copy(pilotState.pos);
+        pilotState.fromTarget.copy(pilotState.look);
+        if (p.isSeated()) {
+            p.standCamPose(pilotState.toPos, pilotState.toTarget);
+            p.clampCamPos(pilotState.toPos);
+        } else {
+            p.seatedEye(pilotState.toPos);
+            p.seatedDir(pilotState.dir);
+            pilotState.toTarget.copy(pilotState.toPos).addScaledVector(pilotState.dir, 10);
+        }
+        pilotState.drag = false;
+        p.toggle();
+        p.clearKeys();
+    }
+
+    function pilotSyncKeys(p) {
+        for (let i = 0; i < PILOT_WALK_CODES.length; i++) {
+            const code = PILOT_WALK_CODES[i];
+            if (keys[code]) p.keyDown(code);
+            else p.keyUp(code);
+        }
+    }
+
+    function updatePilot(dt, time) {
+        const p = getPilot();
+        if (!p) return;
+        const wasFlying = p.isFlying();
+        if (!p.isSeated() && !p.isFlying() && !pers.dead) pilotSyncKeys(p);
+        else p.clearKeys();
+        p.update(dt, time);
+        if (wasFlying && !p.isFlying()) {
+            pilotSnapPose(p);
+        } else if (p.isFlying()) {
+            const s = p.blendProgress();
+            const e = s * s * (3 - 2 * s);
+            pilotState.pos.lerpVectors(pilotState.fromPos, pilotState.toPos, e);
+            pilotState.look.lerpVectors(pilotState.fromTarget, pilotState.toTarget, e);
+            if (p.isSeated()) {
+                pilotState.cam.copy(pilotState.pos);
+                pilotState.target.copy(pilotState.look);
+            }
+        } else if (p.isSeated()) {
+            pilotSeatedPose(p);
+        } else {
+            const stepDt = Math.min(Math.max(dt, 0), 0.05);
+            p.followAnchor(pilotState.cam, pilotState.target);
+            p.clipStandCamera(stepDt, pilotState.cam, pilotState.pos);
+            pilotState.look.copy(pilotState.target);
+        }
+    }
+
+    function applyPilotView() {
+        const p = getPilot();
+        if (!p || !player) return;
+        pilotState.savedPos.copy(camera.position);
+        pilotState.savedQuat.copy(camera.quaternion);
+        pilotState.savedPlayerPos.copy(player.position);
+        pilotState.savedPlayerQuat.copy(player.quaternion);
+        pilotLandQuat(pilotState.land);
+        pilotState.invLand.copy(pilotState.land).invert();
+        _pilotTmp.copy(pilotState.pos);
+        _pilotTmp.x *= player.scale.x;
+        _pilotTmp.y *= player.scale.y;
+        _pilotTmp.z *= player.scale.z;
+        _pilotTmp.applyQuaternion(pilotState.invLand);
+        player.position.copy(_pilotTmp).negate();
+        player.quaternion.copy(pilotState.invLand);
+        _pilotTmp.copy(pilotState.pos);
+        _pilotTmp.x *= player.scale.x;
+        _pilotTmp.y *= player.scale.y;
+        _pilotTmp.z *= player.scale.z;
+        _pilotTmp.add(pilotState.savedPlayerPos);
+        _pilotTmp.applyQuaternion(camera.quaternion);
+        camera.position.add(_pilotTmp);
+        camera.quaternion.multiply(pilotState.land);
+        pilotState.applied = true;
+    }
+
+    function restorePilotView() {
+        if (!pilotState.applied) return;
+        pilotState.applied = false;
+        camera.position.copy(pilotState.savedPos);
+        camera.quaternion.copy(pilotState.savedQuat);
+        if (player) {
+            player.position.copy(pilotState.savedPlayerPos);
+            player.quaternion.copy(pilotState.savedPlayerQuat);
+        }
+    }
+
+    function syncPilotCameraNear() {
+        const near = getPilot() ? PILOT_NEAR : 0.1;
+        if (cockpitCamera.near !== near) {
+            cockpitCamera.near = near;
+            cockpitCamera.updateProjectionMatrix();
+        }
+    }
+
+    function pilotOrbit(dx, dy) {
+        _pilotOffset.copy(pilotState.cam).sub(pilotState.target);
+        _pilotSph.setFromVector3(_pilotOffset);
+        const k = Math.PI * 2 / Math.max(1, innerHeight);
+        _pilotSph.theta -= dx * k;
+        _pilotSph.phi = THREE.MathUtils.clamp(_pilotSph.phi - dy * k, 0.2, Math.PI - 0.2);
+        _pilotSph.radius = THREE.MathUtils.clamp(_pilotSph.radius, 0.35, 4.5);
+        _pilotOffset.setFromSpherical(_pilotSph);
+        pilotState.cam.copy(pilotState.target).add(_pilotOffset);
+    }
+
+    function pilotZoom(deltaY) {
+        _pilotOffset.copy(pilotState.cam).sub(pilotState.target);
+        _pilotSph.setFromVector3(_pilotOffset);
+        _pilotSph.radius = THREE.MathUtils.clamp(_pilotSph.radius * Math.exp(deltaY * 0.0012), 0.35, 4.5);
+        _pilotOffset.setFromSpherical(_pilotSph);
+        pilotState.cam.copy(pilotState.target).add(_pilotOffset);
+    }
+
+    renderer.domElement.addEventListener("mousedown", (e) => {
+        if (e.button !== 0 || !pilotOrbitAllowed()) return;
+        pilotState.drag = true;
+        pilotState.lastX = e.clientX;
+        pilotState.lastY = e.clientY;
+    });
+
+    addEventListener("mousemove", (e) => {
+        if (!pilotState.drag) return;
+        if (!pilotOrbitAllowed()) {
+            pilotState.drag = false;
+            return;
+        }
+        const dx = e.clientX - pilotState.lastX;
+        const dy = e.clientY - pilotState.lastY;
+        pilotState.lastX = e.clientX;
+        pilotState.lastY = e.clientY;
+        if (dx !== 0 || dy !== 0) pilotOrbit(dx, dy);
+    });
+
+    addEventListener("mouseup", () => { pilotState.drag = false; });
+    addEventListener("blur", () => { pilotState.drag = false; });
+
+    renderer.domElement.addEventListener("wheel", (e) => {
+        if (!pilotOrbitAllowed()) return;
+        e.preventDefault();
+        pilotZoom(e.deltaY);
+    }, { passive: false });
+
+    syncPilotCameraNear();
+    resetPilotView();
+
+    window.__gamePilot = function () {
+        const p = getPilot();
+        if (!p) return null;
+        syncCockpitCamera();
+        const s = p.state();
+        s.cam = pilotState.cam.toArray();
+        s.target = pilotState.target.toArray();
+        s.pos = pilotState.pos.toArray();
+        s.look = pilotState.look.toArray();
+        s.near = cockpitCamera.near;
+        s.applied = pilotState.applied;
+        s.drag = pilotState.drag;
+        s.playerPos = player.position.toArray();
+        s.playerQuat = player.quaternion.toArray();
+        const wp = new THREE.Vector3();
+        const wq = new THREE.Quaternion();
+        player.getWorldPosition(wp);
+        player.getWorldQuaternion(wq);
+        s.playerWorld = wp.toArray();
+        s.playerWorldQuat = wq.toArray();
+        s.camPosWorld = camera.position.toArray();
+        s.camQuatWorld = camera.quaternion.toArray();
+        return s;
+    };
 
     // ------------------------------------------------------------------------|
     //  Система текущей звезды: светило + планеты
@@ -1524,7 +1788,7 @@ GJ.export("HUD", HUD);
       // там J больше не открывает карту и не подтверждает прыжок (это M и Enter).
       if (e.code === "KeyJ") {
         e.preventDefault();
-        if (!e.repeat && !GALAXY.isOpen() && !game.hyper.active) {
+        if (!e.repeat && !GALAXY.isOpen() && !game.hyper.active && pilotFlightReady()) {
           toggleSpeedBoost();
         }
         return;
@@ -1545,6 +1809,14 @@ GJ.export("HUD", HUD);
       }
 
       // Игра
+      if (e.code === "KeyR" && getPilot()) {
+        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen()) {
+          togglePilot();
+        }
+        e.preventDefault();
+        return;
+      }
+      if (e.code === "Space" && !pilotFlightReady()) { e.preventDefault(); return; }
       keys[e.code] = true;
       if (e.code === "Space") { --pers.credits; e.preventDefault(); }
       if (e.code === "ArrowUp" || e.code === "ArrowDown") e.preventDefault();
@@ -1567,6 +1839,10 @@ GJ.export("HUD", HUD);
     function tryHyperJump()
     {
       if (pers.dead || game.hyper.active) return;
+      if (getPilot() && !pilotFlightReady()) {
+        console.log("HYPER: пилот не в кресле");
+        return;
+      }
 
       // Прыжок возможен только из открытой карты.
       if (!GALAXY.isOpen()) return;
@@ -1793,6 +2069,11 @@ GJ.export("HUD", HUD);
       
         game.reset();
         setSpeedBoost(false);
+        const resetPilot = getPilot();
+        if (resetPilot) {
+            resetPilot.enter();
+            resetPilotView();
+        }
 
         // Сброс на «докручивание» после респавна / гиперпрыжка,
         ship.angVel.pitch = ship.angVel.yaw = ship.angVel.roll = 0;
@@ -1954,13 +2235,20 @@ GJ.export("HUD", HUD);
       //  Компас: стрелка и BRG — направление на {0,0,0}
       //  0° = вверх = нос смотрит точно на звезду
       // ----------------------------------------
-      _compassLocal.set(0, 0, 0).sub(camera.position);
+      const compassPilot = getPilot();
+      if (compassPilot) {
+        _pilotViewPos.copy(pilotState.pos).applyQuaternion(camera.quaternion).add(camera.position);
+        _pilotViewQuat.copy(camera.quaternion).multiply(pilotLandQuat(_pilotLandQuat));
+        _compassLocal.set(0, 0, 0).sub(_pilotViewPos);
+      } else {
+        _compassLocal.set(0, 0, 0).sub(camera.position);
+      }
 
       const dist = _compassLocal.length();
       if (dist > 1e-3) {
         // Оси камеры: +X вправо, +Y вверх, −Z вперёд
         _compassLocal.applyQuaternion(
-          _compassInvQuat.copy(camera.quaternion).invert(),
+          _compassInvQuat.copy(compassPilot ? _pilotViewQuat : camera.quaternion).invert(),
         );
 
         // Гистерезис на границе экрана: не дёргаем стрелку при z ≈ 0
@@ -2028,7 +2316,7 @@ GJ.export("HUD", HUD);
     let fireCooldown = 0;
 
     function fire()
-    {   if (fireCooldown > 0 || pers.dead) return;
+    {   if (fireCooldown > 0 || pers.dead || !pilotFlightReady()) return;
         fireCooldown = 0.12;
         const laser = spawnLaser();
         lasers.push(laser);
@@ -2089,6 +2377,12 @@ GJ.export("HUD", HUD);
     function setOnDock()
     {
         if(game.isDock === true) return;
+
+        const dockPilot = getPilot();
+        if (dockPilot && !dockPilot.isSeated()) {
+            dockPilot.enter();
+            resetPilotView();
+        }
 
         game.isDock = true;
         console.log("DOCK: стыковка к станции");
@@ -2214,8 +2508,10 @@ function animate()
     if (jumping) {
       if (F4PANEL) F4PANEL.hideMarker();
       BREATH.end(camera, time);
+      applyPilotView();
       composer.render();
       renderCockpit();
+      restorePilotView();
       requestAnimationFrame(animate);
       return;
     }
@@ -2223,11 +2519,15 @@ function animate()
     if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen())
     {   if (F4PANEL) F4PANEL.hideMarker();
         BREATH.end(camera, time);
+        applyPilotView();
         composer.render();
         renderCockpit();
+        restorePilotView();
         requestAnimationFrame(animate);
         return;
     }
+
+    updatePilot(dt, time);
 
     player.getWorldPosition(playerWorldPos);
 
@@ -2240,7 +2540,8 @@ function animate()
 ///////////////////////////////////////////////////////////////////// 🔍 .keys:
 
 // ------- Плавная тяга с инерцией -------
-const thrustIn = (keys["ArrowUp"] ? 1 : 0) - (keys["ArrowDown"] ? 1 : 0);
+const pilotReady = pilotFlightReady();
+const thrustIn = pilotReady ? (keys["ArrowUp"] ? 1 : 0) - (keys["ArrowDown"] ? 1 : 0) : 0;
 
 // Топливо
 if (thrustIn !== 0)
@@ -2267,9 +2568,9 @@ if (Math.abs(ship.speed) < 0.05 && thrustIn === 0) ship.speed = 0;
 if (!game.isDock)
 {
   // ------- Плавное вращение с инерцией -------
-  const ax = (keys["KeyW"     ] ? 1 : 0) - (keys["KeyS"      ] ? 1 : 0); // pitch
-  const ay = (keys["ArrowLeft"] ? 1 : 0) - (keys["ArrowRight"] ? 1 : 0); // yaw
-  const az = (keys["KeyA"     ] ? 1 : 0) - (keys["KeyD"      ] ? 1 : 0); // roll
+  const ax = pilotReady ? (keys["KeyW"     ] ? 1 : 0) - (keys["KeyS"      ] ? 1 : 0) : 0; // pitch
+  const ay = pilotReady ? (keys["ArrowLeft"] ? 1 : 0) - (keys["ArrowRight"] ? 1 : 0) : 0; // yaw
+  const az = pilotReady ? (keys["KeyA"     ] ? 1 : 0) - (keys["KeyD"      ] ? 1 : 0) : 0; // roll
 
   // Разгон по осям
   ship.angVel.pitch += ax * ship.ROT.accel * dt;
@@ -2444,7 +2745,7 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         
         // Стрельба
         fireCooldown -= dt;
-        if (keys["Space"])
+        if (keys["Space"] && pilotReady)
         {   fire();
         }
             
@@ -2579,11 +2880,14 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
 
         BREATH.end(camera, time);   // «дыхание» камеры перед рендером
 
+        applyPilotView();
+
         // Маркер станции считаем уже по финальной камере этого кадра.
         updateStationMarker();
 
         composer.render();
         renderCockpit();
+        restorePilotView();
         explosionSystem.update(dt);
         radar.render(); 
 

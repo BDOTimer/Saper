@@ -150,6 +150,24 @@
     return loadScript("ship-cargo-a.js");
   }
 
+  function ensurePers() {
+    const Pers = root.Pers || (root.GJ && typeof root.GJ.get === "function" ? root.GJ.get("Pers") : null);
+    if (Pers && typeof Pers.createModel === "function") return Promise.resolve();
+    return loadScript("../person/pers.js");
+  }
+
+  function ensurePilot() {
+    return ensurePers().then(function () {
+      const ShipPilot = root.ShipPilot || (root.GJ && typeof root.GJ.get === "function" ? root.GJ.get("ShipPilot") : null);
+      if (ShipPilot && typeof ShipPilot.create === "function") return;
+      return loadScript("ship-pilot.js");
+    });
+  }
+
+  function ensureRuntime() {
+    return ensureCargoA().then(ensurePilot);
+  }
+
   function load(id) {
     const entry = getEntry(id);
     if (!entry) {
@@ -159,7 +177,7 @@
     if (ready) return Promise.resolve(ready);
     if (entry.loadPromise) return entry.loadPromise;
 
-    entry.loadPromise = ensureCargoA()
+    entry.loadPromise = ensureRuntime()
       .then(function () {
         const existing = resolveCtor(entry);
         if (existing) return existing;
@@ -180,7 +198,7 @@
   }
 
   function loadAll() {
-    return ensureCargoA().then(function () {
+    return ensureRuntime().then(function () {
       return Promise.all(Object.keys(CATALOG).map(load));
     });
   }

@@ -2754,6 +2754,18 @@
     };
   }
 
+  const PILOT = {
+    floorY: -1.215,
+    seat: { hipY: -0.50, z: 0.60, yaw: 0, hip: 1.16, shin: 0.06, chest: 0.14, head: -0.07, arm: 0.38, armOut: 0.06, elbow: 0.90 },
+    stand: { x: -0.95, z: 0.42, yaw: -0.35 },
+    standCam: { position: [1.35, -0.05, -0.85], target: [-0.62, -0.38, 0.45] },
+    sills: [
+      { z: 2.85, rise: 0.115, half: 0.27 },
+      { z: 8.2, rise: 0.115, half: 0.27 },
+      { z: 15.7, rise: 0.115, half: 0.27 },
+    ],
+  };
+
   class ShipD {
     constructor(options = {}) {
       this.SHIELDMAX = options.SHIELDMAX ?? 120;
@@ -2990,6 +3002,12 @@
       group.userData.api = {
         setHudData: setHudData,
       };
+
+      const ShipPilot = (root && root.ShipPilot) || (typeof window !== "undefined" && window.ShipPilot) || null;
+      if (ShipPilot && typeof ShipPilot.create === "function") {
+        const pilot = ShipPilot.create(group, PILOT);
+        if (pilot) group.userData.pilot = pilot;
+      }
 
       return group;
     }

@@ -1129,6 +1129,15 @@
     return mats;
   }
 
+  /* ================================ Pilot ================================== */
+  const PILOT = {
+    floorY: -1.215,
+    seat: { hipY: -0.625, z: 0.54, yaw: 0, hip: 1.36, shin: 0.10, chest: 0.12, head: -0.06, arm: 0.38, armOut: 0.06, elbow: 0.90 },
+    stand: { x: -0.86, z: 0.42, yaw: -0.35 },
+    standCam: { position: [1.15, -0.05, -0.95], target: [-0.55, -0.38, 0.55] },
+    sills: [],
+  };
+
   /* ================================ ShipC ================================== */
   class ShipC {
     constructor(options = {}) {
@@ -2287,6 +2296,9 @@
         dispose: function () {
           if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
           hudPending = null;
+          const pilot = group.userData.pilot;
+          if (pilot && typeof pilot.dispose === "function") pilot.dispose();
+          group.userData.pilot = null;
           const geos = new Set(), matsSet = new Set(), texs = new Set();
           group.traverse(function (o) {
             if (o.isInstancedMesh && o.dispose) o.dispose();
@@ -2306,6 +2318,11 @@
           if (group.parent) group.parent.remove(group);
         },
       };
+      const ShipPilot = (root && root.ShipPilot) || (typeof window !== "undefined" && window.ShipPilot) || null;
+      if (ShipPilot && typeof ShipPilot.create === "function") {
+        const pilot = ShipPilot.create(group, PILOT);
+        if (pilot) group.userData.pilot = pilot;
+      }
       return group;
     }
   }

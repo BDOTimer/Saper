@@ -553,105 +553,11 @@ function applyShipCamera(handle) {
   setShipDefaultCamera();
 }
 
-const PILOT_SHIPS = {
-  "ship-c.js": {
-    floorY: -1.215,
-    seat: { hipY: -0.625, z: 0.54, yaw: 0, hip: 1.36, shin: 0.10, chest: 0.12, head: -0.06, arm: 0.38, armOut: 0.06, elbow: 0.90 },
-    stand: { x: -0.86, z: 0.42, yaw: -0.35 },
-    standCam: { position: [1.15, -0.05, -0.95], target: [-0.55, -0.38, 0.55] },
-    sills: [],
-  },
-  "ship-d.js": {
-    floorY: -1.215,
-    seat: { hipY: -0.50, z: 0.60, yaw: 0, hip: 1.16, shin: 0.06, chest: 0.14, head: -0.07, arm: 0.38, armOut: 0.06, elbow: 0.90 },
-    stand: { x: -0.95, z: 0.42, yaw: -0.35 },
-    standCam: { position: [1.35, -0.05, -0.85], target: [-0.62, -0.38, 0.45] },
-    sills: [
-      { z: 2.85, rise: 0.115, half: 0.27 },
-      { z: 8.2, rise: 0.115, half: 0.27 },
-      { z: 15.7, rise: 0.115, half: 0.27 },
-    ],
-  },
-};
+const PILOT_IDS = { "ship-c.js": true, "ship-d.js": true };
 const SHIP_PILOT_HINT_SEATED = "R — встать из кресла пилота · Мышь / колесо — обзор кабины · Сброс камеры — вид из глаз пилота";
 const SHIP_PILOT_HINT_STANDING = "W/S — вперёд/назад · A/D — поворот с шагом · Shift — бег · R — сесть в кресло пилота · Мышь / колесо — обзор · Сброс камеры — вид за пилотом";
-const SHIP_PILOT_TRANSITION = 0.65;
 const SHIP_PILOT_NEAR = 0.06;
-const SHIP_PILOT_WALK_SPEED = 1.7;
-const SHIP_PILOT_RUN_SPEED = 2.9;
-const SHIP_PILOT_RADIUS = 0.28;
-const SHIP_PILOT_ANCHOR_Y = 1.05;
-const SHIP_PILOT_CAM_MARGIN = 0.08;
-const SHIP_COLLIDER_SKIP = ["hud", "canopy", "hull", "wing", "engine", "nose", "spine", "fins", "gun", "muzzle", "exhaust"];
-const SHIP_COLLIDER_SOLID = ["floor", "wall", "cockpit", "chair", "living", "habitat", "cargo", "airlock", "gate", "bulkhead"];
 let shipPilotRuntime = null;
-
-function shipNameMatches(name, list) {
-  const lower = String(name || "").toLowerCase();
-  if (!lower) return false;
-  for (let i = 0; i < list.length; i++) {
-    if (lower.indexOf(list[i]) >= 0) return true;
-  }
-  return false;
-}
-
-function buildShipColliders(model, floorY) {
-  const boxes = [];
-  if (!model || typeof model.traverse !== "function") return boxes;
-  if (typeof model.updateMatrixWorld === "function") model.updateMatrixWorld(true);
-  const bandMin = floorY + 0.25;
-  const bandMax = floorY + 1.85;
-  function visit(o, inheritedSolid) {
-    if (!o) return;
-    const name = o.name || "";
-    if (shipNameMatches(name, SHIP_COLLIDER_SKIP)) return;
-    const solid = inheritedSolid || shipNameMatches(name, SHIP_COLLIDER_SOLID);
-    if (o.isMesh && o.geometry) {
-      if (!solid) return;
-      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
-      const bb = o.geometry.boundingBox;
-      if (!bb) return;
-      const box = bb.clone().applyMatrix4(o.matrixWorld);
-      if (box.max.y > bandMin && box.min.y < bandMax) {
-        boxes.push({
-          minX: box.min.x, maxX: box.max.x,
-          minY: box.min.y, maxY: box.max.y,
-          minZ: box.min.z, maxZ: box.max.z,
-        });
-      }
-      return;
-    }
-    const children = o.children || [];
-    for (let i = 0; i < children.length; i++) visit(children[i], solid);
-  }
-  visit(model, false);
-  return boxes;
-}
-
-function shipRaySlab(origin, delta, box, margin, range) {
-  const oa = [origin.x, origin.y, origin.z];
-  const da = [delta.x, delta.y, delta.z];
-  const lo = [box.minX - margin, box.minY - margin, box.minZ - margin];
-  const hi = [box.maxX + margin, box.maxY + margin, box.maxZ + margin];
-  let tmin = range[0];
-  let tmax = range[1];
-  for (let i = 0; i < 3; i++) {
-    if (Math.abs(da[i]) < 1e-9) {
-      if (oa[i] < lo[i] || oa[i] > hi[i]) return false;
-      continue;
-    }
-    const inv = 1 / da[i];
-    let t1 = (lo[i] - oa[i]) * inv;
-    let t2 = (hi[i] - oa[i]) * inv;
-    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
-    if (t1 > tmin) tmin = t1;
-    if (t2 < tmax) tmax = t2;
-    if (tmin > tmax) return false;
-  }
-  range[0] = tmin;
-  range[1] = tmax;
-  return true;
-}
 
 function initShipPilotControls() {
   window.addEventListener("keydown", function (e) {
@@ -680,264 +586,18 @@ function initShipPilotControls() {
 }
 
 function createShipPilot(wrapper, shipId, model) {
-  const cfg = PILOT_SHIPS[shipId];
-  const PersCtor = window.Pers;
-  if (!cfg || !PersCtor || typeof PersCtor.createModel !== "function") return null;
+  const sim = model && model.userData ? model.userData.pilot : null;
+  if (!sim) return null;
 
-  const unit = PersCtor.createModel({});
-  const pilotRoot = new THREE.Group();
-  pilotRoot.name = "Ship_pilot";
-  pilotRoot.add(unit.root);
-  wrapper.add(pilotRoot);
-
-  const seat = cfg.seat;
-  const stand = cfg.stand;
-  const floorY = cfg.floorY;
-  const sills = cfg.sills || [];
-  const colliders = buildShipColliders(model, floorY);
-  const standY = floorY - 0.005;
-  const seatPos = new THREE.Vector3(0, seat.hipY - 0.93, seat.z);
-  const seatYaw = seat.yaw || 0;
-  const standYaw = stand.yaw || 0;
-  const chestRecline = seat.chest || 0;
-  const headAbs = seat.head != null ? seat.head : -0.06;
-  const eyeOffY = 1.67 * Math.cos(chestRecline) + 0.13 * Math.sin(chestRecline);
-  const eyeOffZ = 1.67 * Math.sin(chestRecline) - 0.13 * Math.cos(chestRecline);
-
-  const rt = {
-    seated: true,
-    k: 1,
-    flying: false,
-    pos: new THREE.Vector3(stand.x, 0, stand.z),
-    yaw: standYaw,
-    keys: new Set(),
-    animSpeed: 0,
-    boom: 1,
-  };
-  const vPos = new THREE.Vector3();
   const vEye = new THREE.Vector3();
   const vDir = new THREE.Vector3();
-  const vAnchor = new THREE.Vector3();
-  const vPrevAnchor = new THREE.Vector3();
   const vCamWant = new THREE.Vector3();
   const vFlyFrom = new THREE.Vector3();
   const vFlyTargetFrom = new THREE.Vector3();
   const vFlyTo = new THREE.Vector3();
   const vFlyTargetTo = new THREE.Vector3();
-  const vRayDelta = new THREE.Vector3();
-  const camOff = new THREE.Vector3(
-    cfg.standCam.position[0] - stand.x,
-    cfg.standCam.position[1] - (standY + SHIP_PILOT_ANCHOR_Y),
-    cfg.standCam.position[2] - stand.z
-  );
-  const tgtOff = new THREE.Vector3(
-    cfg.standCam.target[0] - stand.x,
-    cfg.standCam.target[1] - (standY + SHIP_PILOT_ANCHOR_Y),
-    cfg.standCam.target[2] - stand.z
-  );
-  const rayRange = [0, 1];
-  const camYMin = floorY + 0.15;
-  const camYMax = floorY + 2.45;
 
-  const mix = function (a, b, t) { return a + (b - a) * t; };
   const smooth = function (t) { return t * t * (3 - 2 * t); };
-
-  function walkY(z) {
-    let y = standY;
-    for (let i = 0; i < sills.length; i++) {
-      const s = sills[i];
-      const q = Math.abs(z - s.z) / s.half;
-      if (q < 1) y += s.rise * (1 - smooth(q));
-    }
-    return y;
-  }
-
-  function clampCamY(v) {
-    if (v.y < camYMin) v.y = camYMin;
-    else if (v.y > camYMax) v.y = camYMax;
-    return v;
-  }
-
-  function anchorAt(x, z, out) {
-    out.set(x, walkY(z) + SHIP_PILOT_ANCHOR_Y, z);
-    return out;
-  }
-
-  function applySeatPose(k) {
-    if (k <= 0) return;
-    const p = unit.parts;
-    const knee = -seat.hip + seat.shin;
-    const foot = -seat.shin;
-    p.legL.rotation.x = mix(p.legL.rotation.x, seat.hip, k);
-    p.legR.rotation.x = mix(p.legR.rotation.x, seat.hip, k);
-    p.legL.rotation.z = mix(p.legL.rotation.z, -0.06, k);
-    p.legR.rotation.z = mix(p.legR.rotation.z, 0.06, k);
-    p.kneeL.rotation.x = mix(p.kneeL.rotation.x, knee, k);
-    p.kneeR.rotation.x = mix(p.kneeR.rotation.x, knee, k);
-    p.footL.rotation.x = mix(p.footL.rotation.x, foot, k);
-    p.footR.rotation.x = mix(p.footR.rotation.x, foot, k);
-    p.armL.rotation.x = mix(p.armL.rotation.x, seat.arm, k);
-    p.armR.rotation.x = mix(p.armR.rotation.x, seat.arm, k);
-    p.armL.rotation.z = mix(p.armL.rotation.z, -0.12 - seat.armOut, k);
-    p.armR.rotation.z = mix(p.armR.rotation.z, 0.12 + seat.armOut, k);
-    p.elbowL.rotation.x = mix(p.elbowL.rotation.x, seat.elbow, k);
-    p.elbowR.rotation.x = mix(p.elbowR.rotation.x, seat.elbow, k);
-    p.chest.rotation.x = mix(p.chest.rotation.x, seat.chest, k);
-    p.head.rotation.x = mix(p.head.rotation.x, headAbs - seat.chest, k);
-  }
-
-  function resolveShipCollision(pos, radius) {
-    for (let pass = 0; pass < 3; pass++) {
-      for (let i = 0; i < colliders.length; i++) {
-        const b = colliders[i];
-        const cx = Math.max(b.minX, Math.min(pos.x, b.maxX));
-        const cz = Math.max(b.minZ, Math.min(pos.z, b.maxZ));
-        const dx = pos.x - cx;
-        const dz = pos.z - cz;
-        const d2 = dx * dx + dz * dz;
-        if (d2 >= radius * radius) continue;
-        if (d2 > 1e-10) {
-          const d = Math.sqrt(d2);
-          const push = radius - d;
-          pos.x += (dx / d) * push;
-          pos.z += (dz / d) * push;
-        } else {
-          const left = pos.x - b.minX;
-          const right = b.maxX - pos.x;
-          const back = pos.z - b.minZ;
-          const front = b.maxZ - pos.z;
-          const px = Math.min(left, right);
-          const pz = Math.min(back, front);
-          if (px <= pz) pos.x += left < right ? -(left + radius) : (right + radius);
-          else pos.z += back < front ? -(back + radius) : (front + radius);
-        }
-      }
-    }
-  }
-
-  function stepWalk(dt) {
-    const k = rt.keys;
-    let ax = 0, turn = 0;
-    if (k.has("KeyW") || k.has("ArrowUp")) ax += 1;
-    if (k.has("KeyS") || k.has("ArrowDown")) ax -= 1;
-    if (k.has("KeyD") || k.has("ArrowRight")) turn += 1;
-    if (k.has("KeyA") || k.has("ArrowLeft")) turn -= 1;
-    const running = k.has("ShiftLeft") || k.has("ShiftRight");
-    let moveSpeed = 0;
-    let forward = 0;
-    if (ax !== 0 || turn !== 0) {
-      rt.yaw -= turn * UNIT_TURN_SPEED * dt;
-      forward = ax !== 0 ? ax : 1;
-      moveSpeed = running ? SHIP_PILOT_RUN_SPEED : SHIP_PILOT_WALK_SPEED;
-      const sy = Math.sin(rt.yaw), cy = Math.cos(rt.yaw);
-      rt.pos.x += -sy * forward * moveSpeed * dt;
-      rt.pos.z += -cy * forward * moveSpeed * dt;
-      resolveShipCollision(rt.pos, SHIP_PILOT_RADIUS);
-    }
-    rt.animSpeed = moveSpeed > 0 ? (forward < 0 ? -moveSpeed : moveSpeed) : 0;
-  }
-
-  function followCamera() {
-    if (!camera || !controls) return;
-    anchorAt(rt.pos.x, rt.pos.z, vAnchor);
-    const dx = vAnchor.x - vPrevAnchor.x;
-    const dy = vAnchor.y - vPrevAnchor.y;
-    const dz = vAnchor.z - vPrevAnchor.z;
-    if (dx !== 0 || dy !== 0 || dz !== 0) {
-      vCamWant.x += dx;
-      vCamWant.y += dy;
-      vCamWant.z += dz;
-      controls.target.x += dx;
-      controls.target.y += dy;
-      controls.target.z += dz;
-    }
-    clampCamY(vCamWant);
-    vPrevAnchor.copy(vAnchor);
-    camera.position.copy(vCamWant);
-  }
-
-  function postUpdate(dt) {
-    if (!camera || !controls || rt.seated || rt.flying) return;
-    const stepDt = Math.min(Math.max(dt || 0, 0), 0.05);
-    vCamWant.copy(camera.position);
-    clampCamY(vCamWant);
-    anchorAt(rt.pos.x, rt.pos.z, vAnchor);
-    vRayDelta.copy(vCamWant).sub(vAnchor);
-    let t = 1;
-    for (let i = 0; i < colliders.length; i++) {
-      rayRange[0] = 0;
-      rayRange[1] = 1;
-      if (shipRaySlab(vAnchor, vRayDelta, colliders[i], SHIP_PILOT_CAM_MARGIN, rayRange)) {
-        if (rayRange[0] < t) t = rayRange[0];
-      }
-    }
-    if (t < rt.boom) rt.boom = t;
-    else {
-      rt.boom += (t - rt.boom) * Math.min(1, stepDt * 8);
-      if (Math.abs(t - rt.boom) < 0.002) rt.boom = t;
-    }
-    if (rt.boom >= 0.9995) {
-      rt.boom = 1;
-      camera.position.copy(vCamWant);
-    } else {
-      camera.position.copy(vAnchor).addScaledVector(vRayDelta, rt.boom);
-    }
-    camera.lookAt(controls.target);
-  }
-
-  function applyPoseAndPlace(dt, time) {
-    const k = smooth(rt.k);
-    unit.update(dt, time || 0, rt.animSpeed);
-    applySeatPose(k);
-    vPos.set(rt.pos.x, walkY(rt.pos.z), rt.pos.z);
-    vPos.lerp(seatPos, k);
-    vPos.y += Math.sin(Math.PI * rt.k) * 0.05;
-    pilotRoot.position.copy(vPos);
-    pilotRoot.rotation.set(0, mix(rt.yaw, seatYaw, k), 0);
-  }
-
-  function blendProgress() {
-    return rt.seated ? rt.k : 1 - rt.k;
-  }
-
-  function update(dt, time) {
-    const stepDt = Math.min(Math.max(dt || 0, 0), 0.05);
-    const target = rt.seated ? 1 : 0;
-    if (rt.k < target) rt.k = Math.min(target, rt.k + stepDt / SHIP_PILOT_TRANSITION);
-    else if (rt.k > target) rt.k = Math.max(target, rt.k - stepDt / SHIP_PILOT_TRANSITION);
-    if (!rt.seated && !rt.flying) stepWalk(stepDt);
-    else if (rt.flying) rt.animSpeed = 0;
-    applyPoseAndPlace(stepDt, time);
-    if (rt.flying) {
-      if (rt.k === target) {
-        rt.flying = false;
-        applyView();
-      } else {
-        applyBlendCamera(smooth(blendProgress()));
-      }
-    } else if (!rt.seated) {
-      followCamera();
-    }
-  }
-
-  function seatedEye(out) {
-    const c = Math.cos(seatYaw), s = Math.sin(seatYaw);
-    out.set(seatPos.x + eyeOffZ * s, seatPos.y + eyeOffY, seatPos.z + eyeOffZ * c);
-    return out;
-  }
-
-  function seatedDir(out) {
-    const cp = Math.cos(headAbs), sp = Math.sin(headAbs);
-    out.set(-Math.sin(seatYaw) * cp, sp, -Math.cos(seatYaw) * cp);
-    return out;
-  }
-
-  function standCamPose(outPos, outTarget) {
-    anchorAt(rt.pos.x, rt.pos.z, vAnchor);
-    outPos.copy(vAnchor).add(camOff);
-    outTarget.copy(vAnchor).add(tgtOff);
-    return outPos;
-  }
 
   function applyBlendCamera(s) {
     if (!camera || !controls) return;
@@ -948,66 +608,36 @@ function createShipPilot(wrapper, shipId, model) {
 
   function applyView() {
     if (!camera || !controls) return;
-    if (rt.seated) {
-      seatedEye(vEye);
-      seatedDir(vDir);
+    if (sim.isSeated()) {
+      sim.seatedEye(vEye);
+      sim.seatedDir(vDir);
       camera.position.copy(vEye);
       controls.target.copy(vEye).addScaledVector(vDir, 10);
     } else {
-      standCamPose(vCamWant, controls.target);
-      clampCamY(vCamWant);
-      rt.boom = 1;
-      anchorAt(rt.pos.x, rt.pos.z, vPrevAnchor);
+      sim.standCamPose(vCamWant, controls.target);
+      sim.clampCamPos(vCamWant);
+      sim.resetBoom();
+      sim.syncAnchor();
       camera.position.copy(vCamWant);
     }
     controls.update();
   }
 
   function setHint() {
-    showUnitHint(rt.seated ? SHIP_PILOT_HINT_SEATED : SHIP_PILOT_HINT_STANDING);
-  }
-
-  function keyDown(code) {
-    rt.keys.add(code);
-  }
-
-  function keyUp(code) {
-    rt.keys.delete(code);
-  }
-
-  function clearKeys() {
-    rt.keys.clear();
+    showUnitHint(sim.isSeated() ? SHIP_PILOT_HINT_SEATED : SHIP_PILOT_HINT_STANDING);
   }
 
   function state() {
-    return {
-      seated: rt.seated,
-      progress: rt.k,
-      flying: rt.flying,
-      x: rt.pos.x,
-      z: rt.pos.z,
-      yaw: rt.yaw,
-      floor: walkY(rt.pos.z),
-      boom: rt.boom,
-      colliders: colliders.length,
-      camX: camera ? camera.position.x : 0,
-      camY: camera ? camera.position.y : 0,
-      camZ: camera ? camera.position.z : 0,
-    };
+    const s = sim.state();
+    s.camX = camera ? camera.position.x : 0;
+    s.camY = camera ? camera.position.y : 0;
+    s.camZ = camera ? camera.position.z : 0;
+    return s;
   }
 
   function enter() {
     shipPilotRuntime = api;
-    rt.seated = true;
-    rt.k = 1;
-    rt.flying = false;
-    rt.pos.set(stand.x, 0, stand.z);
-    rt.yaw = standYaw;
-    rt.animSpeed = 0;
-    rt.boom = 1;
-    rt.keys.clear();
-    if (typeof unit.reset === "function") unit.reset();
-    applyPoseAndPlace(0, 0);
+    sim.enter();
     if (camera && camera.near !== SHIP_PILOT_NEAR) {
       camera.near = SHIP_PILOT_NEAR;
       camera.updateProjectionMatrix();
@@ -1018,9 +648,7 @@ function createShipPilot(wrapper, shipId, model) {
 
   function leave() {
     if (shipPilotRuntime === api) shipPilotRuntime = null;
-    rt.keys.clear();
-    rt.animSpeed = 0;
-    rt.flying = false;
+    sim.leave();
     hideUnitHint();
     if (camera && camera.near !== 0.3) {
       camera.near = 0.3;
@@ -1029,24 +657,41 @@ function createShipPilot(wrapper, shipId, model) {
   }
 
   function toggle() {
-    if (rt.flying) return;
+    if (sim.isFlying()) return;
     if (!camera || !controls) return;
     vFlyFrom.copy(camera.position);
     vFlyTargetFrom.copy(controls.target);
-    if (rt.seated) {
-      standCamPose(vFlyTo, vFlyTargetTo);
-      clampCamY(vFlyTo);
+    if (sim.isSeated()) {
+      sim.standCamPose(vFlyTo, vFlyTargetTo);
+      sim.clampCamPos(vFlyTo);
     } else {
-      seatedEye(vFlyTo);
-      seatedDir(vDir);
+      sim.seatedEye(vFlyTo);
+      sim.seatedDir(vDir);
       vFlyTargetTo.copy(vFlyTo).addScaledVector(vDir, 10);
     }
-    rt.seated = !rt.seated;
-    rt.flying = true;
-    rt.animSpeed = 0;
-    rt.keys.clear();
+    sim.toggle();
     setHint();
-    applyBlendCamera(smooth(blendProgress()));
+    applyBlendCamera(smooth(sim.blendProgress()));
+  }
+
+  function update(dt, time) {
+    const wasFlying = sim.isFlying();
+    sim.update(dt, time);
+    if (wasFlying && !sim.isFlying()) {
+      applyView();
+    } else if (sim.isFlying()) {
+      applyBlendCamera(smooth(sim.blendProgress()));
+    } else if (!sim.isSeated()) {
+      sim.followAnchor(vCamWant, controls.target);
+      if (camera) camera.position.copy(vCamWant);
+    }
+  }
+
+  function postUpdate(dt) {
+    if (!camera || !controls || sim.isSeated() || sim.isFlying()) return;
+    vCamWant.copy(camera.position);
+    sim.clipStandCamera(dt, vCamWant, camera.position);
+    camera.lookAt(controls.target);
   }
 
   function resetView() {
@@ -1055,31 +700,29 @@ function createShipPilot(wrapper, shipId, model) {
 
   function dispose() {
     if (shipPilotRuntime === api) shipPilotRuntime = null;
-    if (typeof unit.dispose === "function") unit.dispose();
-    if (pilotRoot.parent) pilotRoot.parent.remove(pilotRoot);
+    sim.dispose();
   }
 
   const api = {
     kind: "pilot",
-    seated: function () { return rt.seated; },
-    progress: function () { return rt.k; },
+    seated: function () { return sim.isSeated(); },
+    progress: function () { return sim.progress(); },
     toggle: toggle,
     update: update,
     postUpdate: postUpdate,
-    keyDown: keyDown,
-    keyUp: keyUp,
-    clearKeys: clearKeys,
+    keyDown: sim.keyDown,
+    keyUp: sim.keyUp,
+    clearKeys: sim.clearKeys,
     state: state,
     enter: enter,
     leave: leave,
     resetView: resetView,
     applyView: applyView,
     dispose: dispose,
-    pilotRoot: pilotRoot,
-    unit: unit,
+    pilotRoot: sim.pilotRoot,
+    unit: sim.unit,
+    sim: sim,
   };
-
-  applyPoseAndPlace(0, 0);
 
   return api;
 }
@@ -1146,8 +789,7 @@ async function makeShipDemo(cfg, shipId) {
   wrapper.add(model);
 
   let pilotCtrl = null;
-  if (PILOT_SHIPS[id]) {
-    await loadScriptOnce("person/pers.js");
+  if (PILOT_IDS[id] && model.userData && model.userData.pilot) {
     pilotCtrl = createShipPilot(wrapper, id, model);
   }
 
@@ -2546,7 +2188,7 @@ function renderContextPanel() {
     addField(div, "Свет (интенсивность)", "lightIntensity", dirLight ? dirLight.intensity : 1, "any", 0);
     addColorField(div, "Цвет материала", st.color || "#ffffff", "color");
     if (obj.type === "ship") {
-      if (PILOT_SHIPS[obj.name]) {
+      if (PILOT_IDS[obj.name]) {
         addHint(div, "Пилот в кабине: R — встать из кресла / сесть обратно. Стоя: W/S — вперёд/назад, A/D — поворот с шагом, Shift — бег; сквозь стены и мебель пилот не проходит.");
       }
       addHint(div, "Позиции деталей (X / Y / Z, локально в модели):");
