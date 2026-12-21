@@ -280,6 +280,7 @@
 <script defer src="./person/pers.js"></script>
 <script defer src="./ships/ship-cargo-a.js"></script>
 <script defer src="./ships/ships-man.js"></script>
+<script defer src="./ships/ship-interact.js"></script>
 <script defer src="./js/game.js"></script>
 
 <!-- Классические скрипты: кладут GALAXY, StarA, PLANET, HELP в глобал -->
@@ -305,6 +306,7 @@
 <script defer src="./ui/f5-overlay.js"></script>
 <script defer src="./ui/ship-test-panel.js?v=2"></script>
 <script defer src="./ui/equipment-panel.js?v=4"></script>
+<script defer src="./ui/interact-hint.js"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
 
 <!-- Собираем публичные имена классических скриптов в единый namespace GJ -->
@@ -381,6 +383,7 @@
       F5PANEL,
       SHIP_TEST,
       EQUIPMENT,
+      INTERACT_HUD,
       SNDS,
       ModelTradeA,
       Settings,
@@ -1051,6 +1054,9 @@ GJ.export("HUD", HUD);
 
         const oldPilot = player && player.userData ? player.userData.pilot : null;
         if (oldPilot && typeof oldPilot.dispose === "function") oldPilot.dispose();
+        const oldInteract = player && player.userData ? player.userData.interact : null;
+        if (oldInteract && typeof oldInteract.dispose === "function") oldInteract.dispose();
+        if (interactBound === oldInteract) interactBound = null;
         if (player && player.parent) player.parent.remove(player);
         disposeShipModel(player);
         player = newPlayer;
@@ -1200,6 +1206,41 @@ GJ.export("HUD", HUD);
         pilotState.drag = false;
         p.toggle();
         p.clearKeys();
+    }
+
+    let interactBound = null;
+
+    function interactionBlocked() {
+        return !!pers.dead || !!game.isDock || !!game.hyper.active
+            || HELP.isOpen() || F4PANEL.isOpen() || F5PANEL.isOpen()
+            || SHIP_TEST.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
+    }
+
+    function getInteract() {
+        const it = player && player.userData ? player.userData.interact : null;
+        if (!it || typeof it.update !== "function") return null;
+        if (interactBound !== it) {
+            interactBound = it;
+            if (typeof it.setSeatToggle === "function") it.setSeatToggle(togglePilot);
+            if (INTERACT_HUD && typeof INTERACT_HUD.notify === "function" && typeof it.setNotify === "function") {
+                it.setNotify(INTERACT_HUD.notify);
+            }
+        }
+        return it;
+    }
+
+    function updateInteraction(dt) {
+        const it = getInteract();
+        if (!it) {
+            if (INTERACT_HUD && typeof INTERACT_HUD.show === "function") INTERACT_HUD.show(null);
+            return;
+        }
+        const blocked = interactionBlocked();
+        if (typeof it.suspend === "function") it.suspend(blocked);
+        it.update(dt);
+        if (INTERACT_HUD && typeof INTERACT_HUD.show === "function") {
+            INTERACT_HUD.show(blocked ? null : it.prompt());
+        }
     }
 
     function pilotSyncKeys(p) {
@@ -1810,8 +1851,10 @@ GJ.export("HUD", HUD);
 
       // Игра
       if (e.code === "KeyR" && getPilot()) {
-        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen()) {
-          togglePilot();
+        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen() && !HELP.isOpen() && !SHIP_TEST.isOpen()) {
+          const it = getInteract();
+          const handled = it && !interactionBlocked() ? it.trigger() : false;
+          if (!handled) togglePilot();
         }
         e.preventDefault();
         return;
@@ -2503,6 +2546,7 @@ function animate()
 
     // F4-панель обновляется даже в гиперпрыжке и при открытых оверлеях.
     updateStationPanel();
+    updateInteraction(dt);
 
     // Пока идёт гиперпрыжок — мир заморожен, но рендер идёт
     if (jumping) {

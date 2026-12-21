@@ -1741,6 +1741,7 @@
     const light = new THREE.PointLight(0xa6ffd4, 1.1, 5.4, 2);
     light.position.set(0, 0.55, 0.15);
     g.add(light);
+    g.userData.light = light;
     return g;
   }
 
@@ -2048,6 +2049,7 @@
     const light = new THREE.PointLight(0xc8ffe0, 1.8, 5.8, 2);
     light.position.set(0, 1.35, 5.5);
     g.add(light);
+    g.userData.light = light;
     return g;
   }
 
@@ -2189,6 +2191,7 @@
     const l2 = new THREE.PointLight(0xffe1bd, 1.05, 7, 2);
     l2.position.set(0.15, 1.48, 14.1);
     g.add(l2);
+    g.userData.lights = { main: l1, second: l2 };
 
     return g;
   }
@@ -2297,14 +2300,19 @@
       addBox(g, 0.075, 0.075, 0.06, mats.alloyDark,
         Math.cos(a + PI / 8) * 1.08, 0.1 + Math.sin(a + PI / 8) * 1.08, 19.44, 0, 0, a);
     }
-    addTorus(g, 0.24, 0.04, 6, 16, mats.alloy, 0, 0.1, 19.3, 0, 0, 0);
-    addSphere(g, 0.075, 10, 8, mats.alloy, 0, 0.1, 19.28);
+    const hatchWheel = new THREE.Group();
+    hatchWheel.name = "ShipD_hatchWheel";
+    hatchWheel.position.set(0, 0.1, 19.3);
+    g.add(hatchWheel);
+    addTorus(hatchWheel, 0.24, 0.04, 6, 16, mats.alloy, 0, 0, 0, 0, 0, 0);
+    addSphere(hatchWheel, 0.075, 10, 8, mats.alloy, 0, 0, -0.02);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * PI * 2 + PI / 6;
-      addBar(g, [0, 0.1, 19.29],
-        [Math.cos(a) * 0.23, 0.1 + Math.sin(a) * 0.23, 19.29],
+      addBar(hatchWheel, [0, 0, -0.01],
+        [Math.cos(a) * 0.23, Math.sin(a) * 0.23, -0.01],
         0.028, mats.alloy, 6);
     }
+    g.userData.hatchWheel = hatchWheel;
     for (let s = -1; s <= 1; s += 2) {
       addCyl(g, 0.22, 0.22, 0.05, 16, mats.glass, s * 1.85, 0.86, 19.535, PI / 2, 0, 0);
       addTorus(g, 0.24, 0.04, 6, 20, mats.alloyDark, s * 1.85, 0.86, 19.51, 0, 0, 0);
@@ -2318,6 +2326,7 @@
     const l2 = new THREE.PointLight(0xb9ffe4, 1.25, 5.4, 2);
     l2.position.set(0.35, 1.42, 18.4);
     g.add(l2);
+    g.userData.lights = { main: l1, second: l2 };
 
     return g;
   }
@@ -3004,9 +3013,118 @@
       };
 
       const ShipPilot = (root && root.ShipPilot) || (typeof window !== "undefined" && window.ShipPilot) || null;
+      let pilot = null;
       if (ShipPilot && typeof ShipPilot.create === "function") {
-        const pilot = ShipPilot.create(group, PILOT);
+        pilot = ShipPilot.create(group, PILOT);
         if (pilot) group.userData.pilot = pilot;
+      }
+
+      const cockpitLight = cockpitGroup.userData.light || null;
+      const habitatLight = habitatGroup.userData.light || null;
+      const cargoLights = cargoGroup.userData.lights || {};
+      const airlockLights = airlockGroup.userData.lights || {};
+      const hatchWheel = airlockGroup.userData.hatchWheel || null;
+      const hatchAnim = { value: 0, target: 0 };
+
+      const ShipInteract = (root && root.ShipInteract) || (typeof window !== "undefined" && window.ShipInteract) || null;
+      let interact = null;
+      if (pilot && ShipInteract && typeof ShipInteract.create === "function") {
+        const interactFocus = typeof ShipInteract.makeFocus === "function"
+          ? ShipInteract.makeFocus()
+          : { x: 0, y: 0, z: 0, yaw: 0, seated: false, flying: false, canUse: true };
+        interact = ShipInteract.create({
+          frame: group,
+          focus: function () {
+            return ShipInteract.focusFromPilot(pilot, interactFocus);
+          },
+          toggleSeat: function () { return pilot.toggle(); },
+        });
+        interact.onUpdate(function (dt) {
+          if (!hatchWheel || hatchAnim.value === hatchAnim.target) return;
+          const diff = hatchAnim.target - hatchAnim.value;
+          const step = 2.6 * dt;
+          if (Math.abs(diff) <= step) hatchAnim.value = hatchAnim.target;
+          else hatchAnim.value += (diff > 0 ? 1 : -1) * step;
+          hatchWheel.rotation.z = hatchAnim.value;
+        });
+        interact.addMany([
+          {
+            id: "chair", kind: "seat", label: "кресло пилота", hint: "кресло пилота",
+            pos: [PILOT.stand.x, -0.35, PILOT.stand.z], radius: 1.15, priority: 5,
+          },
+          {
+            id: "cockpit_light", kind: "toggle", label: "подсветка кабины", hint: "верхняя консоль",
+            pos: [-1.05, -0.25, -0.85], radius: 1.15, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Приглушить свет кабины" : "Включить свет кабины"; },
+            onChange: function (on) {
+              if (cockpitLight) cockpitLight.intensity = on ? 1.1 : 0.25;
+              return on ? "Кабина: свет включён" : "Кабина: свет приглушён";
+            },
+          },
+          {
+            id: "yoke", kind: "press", label: "штурвал", hint: "органы управления",
+            pos: [0, -0.3, -0.85], radius: 1.0,
+            prompt: "Взяться за штурвал",
+            run: function () { return "Штурвал: автопилот удерживает курс"; },
+          },
+          {
+            id: "habitat_light", kind: "toggle", label: "свет жилого отсека", hint: "потолочная панель",
+            pos: [2.1, 0.0, 5.3], radius: 1.25, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Приглушить свет жилого отсека" : "Включить свет жилого отсека"; },
+            onChange: function (on) {
+              if (habitatLight) habitatLight.intensity = on ? 1.8 : 0.3;
+              return on ? "Жилой отсек: свет включён" : "Жилой отсек: свет приглушён";
+            },
+          },
+          {
+            id: "hydroponics", kind: "press", label: "оранжерея", hint: "стеллаж с растениями",
+            pos: [2.6, -0.1, 6.88], radius: 1.3,
+            prompt: "Осмотреть оранжерею",
+            run: function () { return "Оранжерея: 9 растений · полив в норме"; },
+          },
+          {
+            id: "crate_d02", kind: "press", label: "контейнер D-02", hint: "штабель в грузовом трюме",
+            pos: [-1.7, -0.4, 11.35], radius: 1.35,
+            prompt: "Осмотреть контейнер D-02",
+            run: function () { return "D-02: 180 кг · руда · пломба цела"; },
+          },
+          {
+            id: "crate_d05", kind: "press", label: "контейнер D-05", hint: "ящик в грузовом трюме",
+            pos: [2.15, -0.45, 9.78], radius: 1.35,
+            prompt: "Осмотреть контейнер D-05",
+            run: function () { return "D-05: 96 кг · медоборудование · пломба цела"; },
+          },
+          {
+            id: "cargo_light", kind: "toggle", label: "свет грузового отсека", hint: "потолочные панели",
+            pos: [0.25, -0.2, 14.8], radius: 1.15, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Погасить свет в трюме" : "Включить свет в трюме"; },
+            onChange: function (on) {
+              const k = on ? 1 : 0.22;
+              if (cargoLights.main) cargoLights.main.intensity = 1.15 * k;
+              if (cargoLights.second) cargoLights.second.intensity = 1.05 * k;
+              return on ? "Грузовой трюм: освещение включено" : "Грузовой трюм: дежурное освещение";
+            },
+          },
+          {
+            id: "airlock_locker", kind: "press", label: "шкаф скафандров", hint: "EVA-пост в шлюзе",
+            pos: [-1.9, -0.2, 17.1], radius: 1.4,
+            prompt: "Проверить скафандр EVA-02",
+            run: function () { return "Скафандр EVA-02: кислород 96% · герметичность в норме"; },
+          },
+          {
+            id: "airlock_hatch", kind: "toggle", label: "гермодверь", hint: "кормовой люк",
+            pos: [0, -0.25, 19.3], radius: 1.4, initial: false,
+            prompt: function (ctx) { return ctx.state.on ? "Закрыть гермодверь" : "Открыть гермодверь"; },
+            onChange: function (on) {
+              hatchAnim.target = on ? (PI * 3) / 4 : 0;
+              if (airlockLights.main) airlockLights.main.color.set(on ? 0xffe08a : 0xb9ffe4);
+              if (airlockLights.second) airlockLights.second.color.set(on ? 0xffe08a : 0xb9ffe4);
+              return on ? "Гермодверь: шкив провёрнут · люк разблокирован" : "Гермодверь: шкив затянут · люк загерметизирован";
+            },
+          },
+        ]);
+        group.userData.interact = interact;
+        if (group.userData.api) group.userData.api.interact = interact;
       }
 
       return group;

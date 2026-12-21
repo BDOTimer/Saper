@@ -164,8 +164,14 @@
     });
   }
 
+  function ensureInteract() {
+    const ShipInteract = root.ShipInteract || (root.GJ && typeof root.GJ.get === "function" ? root.GJ.get("ShipInteract") : null);
+    if (ShipInteract && typeof ShipInteract.create === "function") return Promise.resolve();
+    return loadScript("ship-interact.js");
+  }
+
   function ensureRuntime() {
-    return ensureCargoA().then(ensurePilot);
+    return ensureCargoA().then(ensurePilot).then(ensureInteract);
   }
 
   function load(id) {

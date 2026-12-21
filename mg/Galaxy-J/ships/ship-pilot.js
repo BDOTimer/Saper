@@ -385,6 +385,13 @@
       };
     }
 
+    function refreshColliders() {
+      const fresh = buildColliders(T, group, floorY);
+      colliders.length = 0;
+      for (let i = 0; i < fresh.length; i++) colliders.push(fresh[i]);
+      return colliders.length;
+    }
+
     function dispose() {
       rt.keys.clear();
       if (typeof unit.dispose === "function") unit.dispose();
@@ -409,6 +416,7 @@
       keyUp: keyUp,
       clearKeys: clearKeys,
       state: state,
+      refreshColliders: refreshColliders,
       walkY: walkY,
       clampCamPos: clampCamPos,
       anchorAt: anchorAt,

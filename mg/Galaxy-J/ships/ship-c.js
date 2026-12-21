@@ -1940,6 +1940,17 @@
       gateLight.position.set(0, 0.2, 15.5);
       gateGroup.add(gateLight);
       gateGroup.userData.open = 0;
+      const gateAnim = { value: 0, target: 0, colliderClock: 0 };
+      function applyGate(k) {
+        const v = Math.max(0, Math.min(1, k));
+        gateGroup.userData.open = v;
+        doorL.position.x = -(0.6 + v * 1.18);
+        doorR.position.x = 0.6 + v * 1.18;
+        ramp.position.z = 14.1 + v * 1.15;
+        gateLampMat.color.copy(gateGreen).lerp(gateRed, v);
+        gateLight.intensity = v * 1.3;
+        return v;
+      }
 
       /* ------------------------------ bulkheads ---------------------------- */
       function buildBulkhead(z, signTexture, accent) {
@@ -2268,12 +2279,12 @@
         },
         setGate: function (v) {
           const k = Math.max(0, Math.min(1, v));
-          gateGroup.userData.open = k;
-          doorL.position.x = -(0.6 + k * 1.18);
-          doorR.position.x = (0.6 + k * 1.18);
-          ramp.position.z = 14.1 + k * 1.15;
-          gateLampMat.color.copy(gateGreen).lerp(gateRed, k);
-          gateLight.intensity = k * 1.3;
+          gateAnim.value = k;
+          gateAnim.target = k;
+          gateAnim.colliderClock = 0;
+          applyGate(k);
+          const pilot = group.userData.pilot;
+          if (pilot && typeof pilot.refreshColliders === "function") pilot.refreshColliders();
         },
         setTheme: function (a, b) {
           mats.lampWarm.color.set(a);
@@ -2296,6 +2307,10 @@
         dispose: function () {
           if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
           hudPending = null;
+          const interact = group.userData.interact;
+          if (interact && typeof interact.dispose === "function") interact.dispose();
+          group.userData.interact = null;
+          if (group.userData.api) group.userData.api.interact = null;
           const pilot = group.userData.pilot;
           if (pilot && typeof pilot.dispose === "function") pilot.dispose();
           group.userData.pilot = null;
@@ -2319,9 +2334,132 @@
         },
       };
       const ShipPilot = (root && root.ShipPilot) || (typeof window !== "undefined" && window.ShipPilot) || null;
+      let pilot = null;
       if (ShipPilot && typeof ShipPilot.create === "function") {
-        const pilot = ShipPilot.create(group, PILOT);
+        pilot = ShipPilot.create(group, PILOT);
         if (pilot) group.userData.pilot = pilot;
+      }
+
+      const ShipInteract = (root && root.ShipInteract) || (typeof window !== "undefined" && window.ShipInteract) || null;
+      let interact = null;
+      if (pilot && ShipInteract && typeof ShipInteract.create === "function") {
+        const interactFocus = typeof ShipInteract.makeFocus === "function"
+          ? ShipInteract.makeFocus()
+          : { x: 0, y: 0, z: 0, yaw: 0, seated: false, flying: false, canUse: true };
+        interact = ShipInteract.create({
+          frame: group,
+          focus: function () {
+            return ShipInteract.focusFromPilot(pilot, interactFocus);
+          },
+          toggleSeat: function () { return pilot.toggle(); },
+        });
+        interact.onUpdate(function (dt) {
+          if (gateAnim.value === gateAnim.target) return;
+          const dir = gateAnim.target > gateAnim.value ? 1 : -1;
+          const step = dt / 0.9;
+          gateAnim.value = dir > 0
+            ? Math.min(gateAnim.target, gateAnim.value + step)
+            : Math.max(gateAnim.target, gateAnim.value - step);
+          applyGate(gateAnim.value);
+          gateAnim.colliderClock += dt;
+          const done = gateAnim.value === gateAnim.target;
+          if (done || gateAnim.colliderClock >= 0.08) {
+            gateAnim.colliderClock = 0;
+            if (typeof pilot.refreshColliders === "function") pilot.refreshColliders();
+          }
+        });
+        interact.addMany([
+          {
+            id: "chair", kind: "seat", label: "кресло пилота", hint: "кресло пилота",
+            pos: [PILOT.stand.x, -0.35, PILOT.stand.z], radius: 1.15, priority: 5,
+          },
+          {
+            id: "holo", kind: "toggle", label: "голосфера", hint: "навигационный голограф",
+            pos: [0, -0.2, -0.95], radius: 1.25, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Свернуть голосферу" : "Развернуть голосферу"; },
+            onChange: function (on) {
+              if (animated.holo) animated.holo.visible = on;
+              return on ? "Голосфера: проекция активна" : "Голосфера: проекция свёрнута";
+            },
+          },
+          {
+            id: "light_panel", kind: "toggle", label: "пульт освещения", hint: "щиток у переборки",
+            pos: [1.15, -0.2, 2.5], radius: 0.95, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Приглушить свет отсеков" : "Включить яркий свет"; },
+            onChange: function (on) {
+              group.userData.api.setCabin(on ? 1 : 0.3);
+              return on ? "Освещение отсеков: полная яркость" : "Освещение отсеков: ночной режим";
+            },
+          },
+          {
+            id: "living_light", kind: "toggle", label: "светильник жилого отсека", hint: "панель над диваном",
+            pos: [-1.3, 0.05, 4.85], radius: 1.4, initial: true,
+            prompt: function (ctx) { return ctx.state.on ? "Погасить свет над диваном" : "Включить свет над диваном"; },
+            onChange: function (on) {
+              livingLight.intensity = on ? 2.1 : 0.25;
+              return on ? "Жилой отсек: свет над диваном включён" : "Жилой отсек: свет над диваном погашен";
+            },
+          },
+          {
+            id: "climate", kind: "cycle", label: "климат-панель", hint: "термостат жилого отсека",
+            pos: [1.1, -0.1, 4.45], radius: 1.2,
+            values: [
+              { id: "warm", name: "тёплый", value: 1 },
+              { id: "neutral", name: "нейтральный", value: 0.55 },
+              { id: "cool", name: "холодный", value: 0 },
+            ],
+            initial: "warm",
+            prompt: function (ctx, next, cur) {
+              return "Сменить свет: " + (cur ? cur.name : "") + " → " + (next ? next.name : "");
+            },
+            onChange: function (value, index, ctx) {
+              group.userData.api.setWarmth(value);
+              return "Температура света: " + ctx.item.values[index].name;
+            },
+          },
+          {
+            id: "crate_c17", kind: "press", label: "контейнер C-17", hint: "ящик в грузовом отсеке",
+            pos: [-1.2, -0.35, 8.15], radius: 1.3,
+            prompt: "Осмотреть контейнер C-17",
+            run: function () { return "C-17: 42 кг · пищевые пайки · пломба цела"; },
+          },
+          {
+            id: "drone", kind: "toggle", label: "грузовой дрон", hint: "дрон-погрузчик",
+            pos: [0.55, -0.1, 10.35], radius: 1.25, initial: false,
+            prompt: function (ctx) { return ctx.state.on ? "Посадить дрона" : "Активировать дрона"; },
+            onChange: function (on) {
+              if (animated.drone) animated.drone.userData.baseY = on ? 1.05 : 0.55;
+              return on ? "Дрон-погрузчик активирован" : "Дрон-погрузчик посажен";
+            },
+          },
+          {
+            id: "gate", kind: "toggle", label: "EVA-ворота", hint: "кормовые ворота шлюза",
+            pos: [0, -0.25, 14.45], radius: 1.55, priority: 1, initial: false,
+            prompt: function (ctx) { return ctx.state.on ? "Закрыть EVA-ворота" : "Открыть EVA-ворота"; },
+            onChange: function (on) {
+              gateAnim.target = on ? 1 : 0;
+              return on ? "EVA-ворота: открытие · трап выдвинут" : "EVA-ворота: закрытие · шлюз загерметизирован";
+            },
+          },
+          {
+            id: "suit_locker", kind: "press", label: "шкаф скафандров", hint: "EVA-пост",
+            pos: [-1.25, -0.15, 12.5], radius: 1.15,
+            prompt: "Проверить скафандр EVA-1",
+            run: function () { return "Скафандр EVA-1: кислород 94% · герметичность в норме"; },
+          },
+          {
+            id: "airlock_panel", kind: "toggle", label: "пульт шлюза", hint: "терминал у входа в шлюз",
+            pos: [1.65, 0.05, 11.55], radius: 1.25, initial: false,
+            prompt: function (ctx) { return ctx.state.on ? "Сбросить цикл шлюза" : "Запустить цикл шлюза"; },
+            onChange: function (on) {
+              airlockLight.color.set(on ? 0x7dff9a : 0xff5a30);
+              airlockLight.intensity = on ? 2.0 : 1.4;
+              return on ? "Шлюз: цикл разгерметизации запущен" : "Шлюз: цикл сброшен";
+            },
+          },
+        ]);
+        group.userData.interact = interact;
+        group.userData.api.interact = interact;
       }
       return group;
     }
