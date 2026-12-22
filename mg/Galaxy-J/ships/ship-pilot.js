@@ -9,6 +9,7 @@
   const ANCHOR_Y = 1.05;
   const CAM_MARGIN = 0.08;
   const TURN_SPEED = 2.4;
+  const TURN_ANIM_SPEED = 0.9;
   const COLLIDER_SKIP = ["pilot", "hud", "canopy", "hull", "wing", "engine", "nose", "spine", "fins", "gun", "muzzle", "exhaust"];
   const COLLIDER_SOLID = ["floor", "wall", "cockpit", "chair", "living", "habitat", "cargo", "airlock", "gate", "bulkhead"];
 
@@ -279,18 +280,16 @@
       if (k.has("KeyD") || k.has("ArrowRight")) turn += 1;
       if (k.has("KeyA") || k.has("ArrowLeft")) turn -= 1;
       const running = k.has("ShiftLeft") || k.has("ShiftRight");
+      if (turn !== 0) rt.yaw -= turn * TURN_SPEED * dt;
       let moveSpeed = 0;
-      let forward = 0;
-      if (ax !== 0 || turn !== 0) {
-        rt.yaw -= turn * TURN_SPEED * dt;
-        forward = ax !== 0 ? ax : 1;
+      if (ax !== 0) {
         moveSpeed = running ? RUN_SPEED : WALK_SPEED;
         const sy = Math.sin(rt.yaw), cy = Math.cos(rt.yaw);
-        rt.pos.x += -sy * forward * moveSpeed * dt;
-        rt.pos.z += -cy * forward * moveSpeed * dt;
+        rt.pos.x += -sy * ax * moveSpeed * dt;
+        rt.pos.z += -cy * ax * moveSpeed * dt;
         resolveShipCollision(rt.pos, RADIUS);
       }
-      rt.animSpeed = moveSpeed > 0 ? (forward < 0 ? -moveSpeed : moveSpeed) : 0;
+      rt.animSpeed = ax !== 0 ? ax * moveSpeed : (turn !== 0 ? TURN_ANIM_SPEED : 0);
     }
 
     function applyPoseAndPlace(dt, time) {
@@ -449,6 +448,7 @@
     ANCHOR_Y: ANCHOR_Y,
     CAM_MARGIN: CAM_MARGIN,
     TURN_SPEED: TURN_SPEED,
+    TURN_ANIM_SPEED: TURN_ANIM_SPEED,
     create: create,
     buildColliders: function (model, floorY) {
       return root.THREE ? buildColliders(root.THREE, model, floorY) : [];
