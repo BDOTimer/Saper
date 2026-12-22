@@ -2285,25 +2285,52 @@
     addBox(g, 0.03, 0.2, 0.25, mats.panelSoft, 2.29, 0.18, 16.0);
     addBox(g, 0.015, 0.035, 0.18, mats.neonRed, 2.27, 0.24, 16.0);
 
-    addBox(g, 4.7, H, 0.2, mats.hull, 0, CY, 19.66);
+    const HY = -0.15;
+    const WZ = 19.66;
+    const WD = 0.2;
+    const DX = 1.15;
+    addBox(g, 1.63, H, WD, mats.hull, -1.535, CY, WZ);
+    addBox(g, 1.63, H, WD, mats.hull, 1.535, CY, WZ);
+    addBox(g, 1.44, 0.78, WD, mats.hull, 0, 1.33, WZ);
+    addBox(g, 1.44, 0.245, WD, mats.hullDeep, 0, F + 0.1225, WZ);
+    for (let s = -1; s <= 1; s += 2) {
+      addBox(g, 0.18, 0.175, WD, mats.hull, s * 0.63, 0.7325, WZ);
+      addBox(g, 0.44, 0.12, WD, mats.hull, s * 0.5, 0.88, WZ);
+    }
     addBox(g, 1.5, 2.9, 0.06, mats.panelSoft, -1.85, 0.25, 19.55);
     addBox(g, 1.5, 2.9, 0.06, mats.panelSoft, 1.85, 0.25, 19.55);
     addBox(g, 0.2, H, 0.28, mats.hullLight, -1.36, CY, 19.52);
     addBox(g, 0.2, H, 0.28, mats.hullLight, 1.36, CY, 19.52);
-    addCyl(g, 1.18, 1.18, 0.12, 8, mats.panelGloss, 0, 0.1, 19.53, PI / 2, 0, 0);
-    addTorus(g, 1.24, 0.08, 8, 24, mats.hullLight, 0, 0.1, 19.46, 0, 0, 0);
-    addTorus(g, 0.9, 0.03, 6, 24, mats.neonWarm, 0, 0.1, 19.4, 0, 0, 0);
+    const hatchRim = new THREE.Group();
+    hatchRim.name = "ShipD_hatchRim";
+    g.add(hatchRim);
+    addTorus(hatchRim, 1.24, 0.08, 8, 24, mats.hullLight, 0, HY, 19.46, 0, 0, 0);
     for (let i = 0; i < 8; i++) {
       const a = (i / 8) * PI * 2;
       addBox(g, 0.13, 0.035, 0.035, mats.neonWarm,
-        Math.cos(a) * 1.34, 0.1 + Math.sin(a) * 1.34, 19.42, 0, 0, a);
-      addBox(g, 0.075, 0.075, 0.06, mats.alloyDark,
-        Math.cos(a + PI / 8) * 1.08, 0.1 + Math.sin(a + PI / 8) * 1.08, 19.44, 0, 0, a);
+        Math.cos(a) * 1.34, HY + Math.sin(a) * 1.34, 19.42, 0, 0, a);
+    }
+    const hatchPivot = new THREE.Group();
+    hatchPivot.name = "ShipD_hatchDoor";
+    hatchPivot.position.set(-DX, HY, 19.53);
+    g.add(hatchPivot);
+    addCyl(hatchPivot, 1.18, 1.18, 0.12, 24, mats.panelGloss, DX, 0, 0, PI / 2, 0, 0);
+    addCyl(hatchPivot, 1.1, 1.1, 0.16, 24, mats.hullDeep, DX, 0, 0.135, PI / 2, 0, 0);
+    addCyl(hatchPivot, 1.16, 1.16, 0.06, 24, mats.hullLight, DX, 0, 0.24, PI / 2, 0, 0);
+    addTorus(hatchPivot, 1.0, 0.05, 8, 24, mats.alloyDark, DX, 0, 0.29, 0, 0, 0);
+    addSign(hatchPivot, tex.hazard, 0.9, 0.14, DX, -0.58, 0.31, 0);
+    addBox(hatchPivot, 0.3, 0.07, 0.05, mats.alloy, DX, 0.62, 0.3);
+    addBox(hatchPivot, 0.12, 0.04, 0.035, mats.neonWarm, DX, 0.62, 0.31);
+    addTorus(hatchPivot, 0.9, 0.03, 6, 24, mats.neonWarm, DX, 0, -0.13, 0, 0, 0);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * PI * 2 + PI / 8;
+      addBox(hatchPivot, 0.075, 0.075, 0.06, mats.alloyDark,
+        DX + Math.cos(a) * 1.08, Math.sin(a) * 1.08, -0.09, 0, 0, a);
     }
     const hatchWheel = new THREE.Group();
     hatchWheel.name = "ShipD_hatchWheel";
-    hatchWheel.position.set(0, 0.1, 19.3);
-    g.add(hatchWheel);
+    hatchWheel.position.set(DX, 0, -0.23);
+    hatchPivot.add(hatchWheel);
     addTorus(hatchWheel, 0.24, 0.04, 6, 16, mats.alloy, 0, 0, 0, 0, 0, 0);
     addSphere(hatchWheel, 0.075, 10, 8, mats.alloy, 0, 0, -0.02);
     for (let i = 0; i < 3; i++) {
@@ -2313,6 +2340,8 @@
         0.028, mats.alloy, 6);
     }
     g.userData.hatchWheel = hatchWheel;
+    g.userData.hatchDoor = hatchPivot;
+    g.userData.hatchRim = hatchRim;
     for (let s = -1; s <= 1; s += 2) {
       addCyl(g, 0.22, 0.22, 0.05, 16, mats.glass, s * 1.85, 0.86, 19.535, PI / 2, 0, 0);
       addTorus(g, 0.24, 0.04, 6, 20, mats.alloyDark, s * 1.85, 0.86, 19.51, 0, 0, 0);
@@ -2721,36 +2750,26 @@
     addBar(hull, [-2.7, 2.72, 15.38], [-2.2, 2.72, 15.38], 0.026, mats.alloyDark, 6);
     addSphere(hull, 0.062, 10, 8, mats.neonRed, -2.45, 3.04, 15.38);
 
-    addBox(hull, 2.9, 0.5, 0.45, mats.hullDeep, 0, -1.06, 19.99);
+    addBox(hull, 0.6, 0.5, 0.45, mats.hullDeep, -1.35, -1.06, 19.99);
+    addBox(hull, 0.6, 0.5, 0.45, mats.hullDeep, 1.35, -1.06, 19.99);
+    addBox(hull, 2.2, 0.09, 0.95, mats.hullDeep, 0, -1.29, 20.5);
+    addBox(hull, 1.8, 0.02, 0.08, mats.neonDim, 0, -1.24, 20.9);
     addBox(hull, 2.6, 0.12, 0.16, mats.hullLight, 0, 1.68, 19.78);
 
-    addBox(hull, 3.2, 2.12, 0.06, mats.hullDeep, 0, 0.34, 19.795);
+    addBox(hull, 0.33, 2.12, 0.06, mats.hullDeep, -1.435, 0.34, 19.795);
+    addBox(hull, 0.33, 2.12, 0.06, mats.hullDeep, 1.435, 0.34, 19.795);
+    addBox(hull, 2.54, 0.28, 0.06, mats.hullDeep, 0, 1.26, 19.795);
     addBox(hull, 3.1, 0.1, 0.055, mats.hullLight, 0, 1.4, 19.84);
-    addBox(hull, 3.1, 0.1, 0.055, mats.hullLight, 0, -0.7, 19.84);
+    addBox(hull, 0.33, 0.1, 0.055, mats.hullLight, -1.435, -0.7, 19.84);
+    addBox(hull, 0.33, 0.1, 0.055, mats.hullLight, 1.435, -0.7, 19.84);
+    addTorus(hull, 1.2, 0.06, 8, 24, mats.hullLight, 0, -0.15, 19.8, 0, 0, 0);
     for (let s = -1; s <= 1; s += 2) {
       addBox(hull, 0.12, 2.02, 0.055, mats.hullLight, s * 1.49, 0.35, 19.84);
       addBox(hull, 0.26, 0.12, 0.05, mats.hullDeep, s * 1.28, 1.46, 19.775);
       addBox(hull, 0.18, 0.045, 0.035, mats.neonRed, s * 1.28, 1.46, 19.808);
-      addBox(hull, 0.34, 1.38, 0.035, mats.panelSoft, s * 1.18, 0.22, 19.85);
-      for (let i = 0; i < 3; i++) {
-        addBox(hull, 0.26, 0.055, 0.03, mats.alloyDark, s * 1.18, -0.3 + i * 0.52, 19.878);
-      }
-      addBox(hull, 0.2, 0.045, 0.03, mats.neonWarm, s * 1.18, 0.82, 19.878);
       addCyl(hull, 0.024, 0.024, 1.42, 6, mats.alloyDark, s * 1.385, 0.22, 19.84);
     }
-
-    addBox(hull, 1.66, 1.55, 0.05, podLight, 0, 0.24, 19.845);
-    addBox(hull, 0.11, 1.74, 0.055, mats.hullDeep, -0.88, 0.245, 19.865);
-    addBox(hull, 0.11, 1.74, 0.055, mats.hullDeep, 0.88, 0.245, 19.865);
-    addBox(hull, 1.95, 0.1, 0.055, mats.hullDeep, 0, 1.045, 19.865);
-    addBox(hull, 1.95, 0.1, 0.055, mats.hullDeep, 0, -0.58, 19.865);
-    for (let i = 0; i < 5; i++) {
-      addBox(hull, 1.5, 0.045, 0.025, mats.hullDeep, 0, -0.14 + i * 0.24, 19.882);
-    }
-    addSign(hull, tex.hazard, 1.46, 0.18, 0, -0.405, 19.89, 0);
-    addBox(hull, 0.3, 0.07, 0.05, mats.alloy, 0, 0.36, 19.895);
-    addBox(hull, 0.12, 0.04, 0.035, mats.neonWarm, 0, 0.36, 19.925);
-    addSign(hull, tex.signs.airlock, 0.98, 0.245, 0, 1.245, 19.855, 0);
+    addSign(hull, tex.signs.airlock, 0.9, 0.22, 0, 1.235, 19.855, 0);
 
     return {
       hull: hull,
@@ -2772,6 +2791,7 @@
       { z: 2.85, rise: 0.115, half: 0.27 },
       { z: 8.2, rise: 0.115, half: 0.27 },
       { z: 15.7, rise: 0.115, half: 0.27 },
+      { z: 19.66, rise: 0.245, half: 0.4 },
     ],
   };
 
@@ -2897,6 +2917,8 @@
       const cargoGroup = buildCargo(group, mats, tex);
       const airlockGroup = buildAirlock(group, mats, tex);
       const ext = buildExterior(group, mats, tex);
+      const hatchRim = airlockGroup.userData.hatchRim || null;
+      if (hatchRim && ext.hull) ext.hull.add(hatchRim);
 
       buildBulkhead(group, mats, tex.signs.habitat, 2.85, 2.5, 1.72, 1.44, 2.08);
       buildBulkhead(group, mats, tex.signs.cargo, 8.2, 3.2, 1.95, 1.6, 2.08);
@@ -3010,6 +3032,15 @@
       hudKeys.nav = initHudKeys.nav;
       group.userData.api = {
         setHudData: setHudData,
+        setHatch: function (v) {
+          const k = Math.max(0, Math.min(1, Number(v) || 0));
+          hatchAnim.value = k;
+          hatchAnim.target = k;
+          hatchAnim.colliderClock = 0;
+          applyHatch(k);
+          if (pilot && typeof pilot.refreshColliders === "function") pilot.refreshColliders();
+          return k;
+        },
       };
 
       const ShipPilot = (root && root.ShipPilot) || (typeof window !== "undefined" && window.ShipPilot) || null;
@@ -3024,7 +3055,15 @@
       const cargoLights = cargoGroup.userData.lights || {};
       const airlockLights = airlockGroup.userData.lights || {};
       const hatchWheel = airlockGroup.userData.hatchWheel || null;
-      const hatchAnim = { value: 0, target: 0 };
+      const hatchDoor = airlockGroup.userData.hatchDoor || null;
+      const HATCH_SWING = -1.52;
+      const HATCH_TIME = 1.1;
+      const HATCH_WHEEL = (PI * 3) / 4;
+      const hatchAnim = { value: 0, target: 0, colliderClock: 0 };
+      function applyHatch(k) {
+        if (hatchDoor) hatchDoor.rotation.y = HATCH_SWING * k;
+        if (hatchWheel) hatchWheel.rotation.z = k * HATCH_WHEEL;
+      }
 
       const ShipInteract = (root && root.ShipInteract) || (typeof window !== "undefined" && window.ShipInteract) || null;
       let interact = null;
@@ -3040,12 +3079,19 @@
           toggleSeat: function () { return pilot.toggle(); },
         });
         interact.onUpdate(function (dt) {
-          if (!hatchWheel || hatchAnim.value === hatchAnim.target) return;
+          if (!hatchDoor || hatchAnim.value === hatchAnim.target) return;
+          const stepDt = Math.max(dt || 0, 0);
           const diff = hatchAnim.target - hatchAnim.value;
-          const step = 2.6 * dt;
+          const step = stepDt / HATCH_TIME;
           if (Math.abs(diff) <= step) hatchAnim.value = hatchAnim.target;
           else hatchAnim.value += (diff > 0 ? 1 : -1) * step;
-          hatchWheel.rotation.z = hatchAnim.value;
+          applyHatch(hatchAnim.value);
+          hatchAnim.colliderClock += stepDt;
+          const done = hatchAnim.value === hatchAnim.target;
+          if (done || hatchAnim.colliderClock >= 0.08) {
+            hatchAnim.colliderClock = 0;
+            if (pilot && typeof pilot.refreshColliders === "function") pilot.refreshColliders();
+          }
         });
         interact.addMany([
           {
@@ -3116,10 +3162,10 @@
             pos: [0, -0.25, 19.3], radius: 1.4, initial: false,
             prompt: function (ctx) { return ctx.state.on ? "Закрыть гермодверь" : "Открыть гермодверь"; },
             onChange: function (on) {
-              hatchAnim.target = on ? (PI * 3) / 4 : 0;
+              hatchAnim.target = on ? 1 : 0;
               if (airlockLights.main) airlockLights.main.color.set(on ? 0xffe08a : 0xb9ffe4);
               if (airlockLights.second) airlockLights.second.color.set(on ? 0xffe08a : 0xb9ffe4);
-              return on ? "Гермодверь: шкив провёрнут · люк разблокирован" : "Гермодверь: шкив затянут · люк загерметизирован";
+              return on ? "Гермодверь: шкив провёрнут · люк открывается" : "Гермодверь: шкив затянут · люк закрывается";
             },
           },
         ]);

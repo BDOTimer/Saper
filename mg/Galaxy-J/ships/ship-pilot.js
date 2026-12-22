@@ -25,6 +25,9 @@
     const boxes = [];
     if (!model || typeof model.traverse !== "function") return boxes;
     if (typeof model.updateMatrixWorld === "function") model.updateMatrixWorld(true);
+    const toLocal = new T.Matrix4();
+    if (model.matrixWorld) toLocal.copy(model.matrixWorld).invert();
+    const rel = new T.Matrix4();
     const bandMin = floorY + 0.25;
     const bandMax = floorY + 1.85;
     function visit(o, inheritedSolid) {
@@ -37,7 +40,8 @@
         if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
         const bb = o.geometry.boundingBox;
         if (!bb) return;
-        const box = bb.clone().applyMatrix4(o.matrixWorld);
+        rel.multiplyMatrices(toLocal, o.matrixWorld);
+        const box = bb.clone().applyMatrix4(rel);
         if (box.max.y > bandMin && box.min.y < bandMax) {
           boxes.push({
             minX: box.min.x, maxX: box.max.x,
