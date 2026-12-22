@@ -218,7 +218,6 @@ const F4PANEL = (() => {
       <div class="f4-head">
         <span class="f4-led"></span>
         <span>СТАНЦИЯ</span>
-        <span class="f4-head-key">F4</span>
       </div>
       <div class="f4-row">
         <span class="f4-label">ДИСТАНЦИЯ</span>

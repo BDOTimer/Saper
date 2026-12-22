@@ -305,6 +305,7 @@
 <script defer src="./ui/f4-panel.js"></script>
 <script defer src="./ui/f5-overlay.js"></script>
 <script defer src="./ui/ship-test-panel.js?v=2"></script>
+<script defer src="./ui/tests-panel.js"></script>
 <script defer src="./ui/equipment-panel.js?v=4"></script>
 <script defer src="./ui/interact-hint.js"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
@@ -382,6 +383,7 @@
       F4PANEL,
       F5PANEL,
       SHIP_TEST,
+      TESTS,
       EQUIPMENT,
       INTERACT_HUD,
       SNDS,
@@ -709,7 +711,6 @@ GJ.export("HUD", HUD);
     EQUIPMENT.register({
         id: "station-pointer",
         title: "УКАЗАТЕЛЬ СТАНЦИИ",
-        hotkey: "F4",
         icon:
             '<svg viewBox="0 0 24 24" aria-hidden="true">' +
             '<circle cx="12" cy="12" r="3"/>' +
@@ -721,9 +722,15 @@ GJ.export("HUD", HUD);
             showCursor();
         },
     });
-    EQUIPMENT.register({
-        id: "ship-test",
-        title: "ТЕСТ КОРАБЛЯ",
+
+    // ----------------------------------------------------
+    //  Панель ТЕСТЫ (панель разработчика)
+    // ----------------------------------------------------
+    TESTS.init({ onHover: showCursor });
+    TESTS.register({
+        id: "cabin-view",
+        title: "ВИД КАБИНЫ",
+        desc: "ТЕСТ КОРАБЛЯ · ВЫБОР МОДЕЛИ",
         icon:
             '<svg viewBox="0 0 24 24" aria-hidden="true">' +
             '<path d="M3 15l5-3.5 4 1.5 4-1.5 5 3.5-4 2-5-1.5L7 17z"/>' +
@@ -1153,7 +1160,7 @@ GJ.export("HUD", HUD);
         const p = getPilot();
         return !!p && !p.isSeated() && !p.isFlying() && !pers.dead
             && !HELP.isOpen() && !F4PANEL.isOpen() && !F5PANEL.isOpen()
-            && !SHIP_TEST.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
+            && !SHIP_TEST.isOpen() && !TESTS.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
     }
 
     function pilotLandQuat(outQ) {
@@ -1213,7 +1220,7 @@ GJ.export("HUD", HUD);
     function interactionBlocked() {
         return !!pers.dead || !!game.isDock || !!game.hyper.active
             || HELP.isOpen() || F4PANEL.isOpen() || F5PANEL.isOpen()
-            || SHIP_TEST.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
+            || SHIP_TEST.isOpen() || TESTS.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
     }
 
     function getInteract() {
@@ -1535,6 +1542,7 @@ GJ.export("HUD", HUD);
             HELP.isOpen() ||
             F5PANEL.isOpen() ||
             SHIP_TEST.isOpen() ||
+            TESTS.isOpen() ||
             pers.dead
         ) {
             hide();
@@ -1736,13 +1744,20 @@ GJ.export("HUD", HUD);
         return;
       }
 
-      // F4: компактный оверлей с живой дистанцией до станции
+      // F4: оверлей-панель ТЕСТЫ (панель разработчика)
       if (e.code === "F4") {
         e.preventDefault();
         if (!e.repeat) {
-          F4PANEL.toggle();
+          TESTS.toggle();
           showCursor();
         }
+        return;
+      }
+
+      // Панель ТЕСТЫ открыта: ESC закрывает, остальные клавиши не пропускаем
+      if (TESTS.isOpen()) {
+        if (e.code === "Escape") TESTS.close();
+        e.preventDefault();
         return;
       }
 
@@ -1851,7 +1866,7 @@ GJ.export("HUD", HUD);
 
       // Игра
       if (e.code === "KeyR" && getPilot()) {
-        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen() && !HELP.isOpen() && !SHIP_TEST.isOpen()) {
+        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen() && !HELP.isOpen() && !SHIP_TEST.isOpen() && !TESTS.isOpen()) {
           const it = getInteract();
           const handled = it && !interactionBlocked() ? it.trigger() : false;
           if (!handled) togglePilot();
@@ -2560,7 +2575,7 @@ function animate()
       return;
     }
 
-    if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen())
+    if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen() || TESTS.isOpen())
     {   if (F4PANEL) F4PANEL.hideMarker();
         BREATH.end(camera, time);
         applyPilotView();
