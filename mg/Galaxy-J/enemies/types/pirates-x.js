@@ -58,7 +58,6 @@ class PirateXAI extends PirateXBase {
     const playerPos = frame.playerPos;
     const playerVel = frame.playerVelocity || this._zero;
     const playerRadius = frame.playerRadius || 16;
-    const playerSpeed = playerVel.length();
 
     // Направление на игрока и дистанция.
     const toPlayer = this._toPlayer.subVectors(playerPos, ship.position);
@@ -125,11 +124,10 @@ class PirateXAI extends PirateXBase {
       avoidWeight = ((avoidDistance - dClose) / avoidDistance) * avoidWeightBase;
     }
 
-    // Скоростной режим.
-    const baseSpeed = Math.max(1, stats.speed);
-    const escapeFactor = Math.max(1, pxNum(p.escapeSpeedFactor, 1.35));
-    const cruiseSpeed = Math.max(baseSpeed, Math.min(playerSpeed * 1.15, baseSpeed * 3));
-    const escapeSpeed = Math.max(baseSpeed * escapeFactor, cruiseSpeed);
+    // Скоростной режим: stats.speed — максимальная скорость корабля.
+    const maxSpeed = Math.max(1, stats.speed);
+    const cruiseSpeed = maxSpeed;
+    const escapeSpeed = maxSpeed;
 
     const hardEscape = dist < safeDistance
       || (closing && dClose < ship.radius + playerRadius + 14 && tClose < 1.4);
@@ -153,7 +151,7 @@ class PirateXAI extends PirateXBase {
       desired.normalize().multiplyScalar(cruiseSpeed);
     }
 
-    const accel = Math.max(baseSpeed * 2.4, desired.length() * 2.4, pxNum(p.accel, 0));
+    const accel = Math.max(maxSpeed * 2.4, desired.length() * 2.4, pxNum(p.accel, 0));
     ship.steer(desired, accel, dt);
     ship.applyVelocity(dt);
 
@@ -266,7 +264,49 @@ class PirateXAI extends PirateXBase {
         distanceMin: 650,
         distanceMax: 1100,
         ySpread: 280,
+        swarmDistance: 900,
       },
+      config: [
+        {
+          key: "maxCount",
+          label: "МАКС. КОРАБЛЕЙ",
+          hint: "Верхний предел размера эскадрильи (учитывается вместе с опасностью системы)",
+          min: 1,
+          max: 99,
+          step: 1,
+          value: 30,
+        },
+        {
+          key: "fireRange",
+          label: "ДИСТ. АТАКИ",
+          hint: "С какой дистанции пираты открывают лазерный огонь",
+          unit: "м",
+          min: 100,
+          max: 5000,
+          step: 50,
+          value: 1500,
+        },
+        {
+          key: "speed",
+          label: "МАКС. СКОРОСТЬ",
+          hint: "Предельная скорость кораблей пиратов",
+          unit: "м/с",
+          min: 5,
+          max: 600,
+          step: 5,
+          value: 64,
+        },
+        {
+          key: "spawnDistance",
+          label: "ДИСТ. СПАВНА",
+          hint: "Рой появляется между звездой и кораблём игрока на этой дистанции от игрока",
+          unit: "м",
+          min: 100,
+          max: 5000,
+          step: 50,
+          value: 900,
+        },
+      ],
       ai: {
         type: "pirates-x",
         preferredDistanceMin: 340,
@@ -275,7 +315,6 @@ class PirateXAI extends PirateXBase {
         avoidDistance: 190,
         safeDistance: 100,
         avoidWeight: 2.6,
-        escapeSpeedFactor: 1.35,
         fireRange: 1500,
         fireIntervalMin: 3.0,
         fireIntervalMax: 5.2,

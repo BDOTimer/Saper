@@ -858,6 +858,15 @@ GJ.export("HUD", HUD);
         camera,
         hooks: {
             getStar: () => GALAXY.getCurrentStar(),
+            getStarPos: () => {
+                if (typeof planetsManager.getStarPos === "function") {
+                    const sp = planetsManager.getStarPos();
+                    if (sp) return sp;
+                }
+                return (currentStarHandle && currentStarHandle.mesh)
+                    ? currentStarHandle.mesh.position
+                    : null;
+            },
             onPlayerHit: (damage) => {
                 if (pers.dead) return;
                 ship.shield = Math.max(0, ship.shield - damage);
@@ -882,7 +891,7 @@ GJ.export("HUD", HUD);
     ENEMIES_PANEL.init({
         onHover: showCursor,
         getStar: () => GALAXY.getCurrentStar(),
-        onAttack: async (typeId) => {
+        onAttack: async (typeId, def, config) => {
             if (pers.dead) return { ok: false, error: "КОРАБЛЬ УНИЧТОЖЕН" };
             if (game.hyper.active) return { ok: false, error: "ИДЁТ ГИПЕРПРЫЖОК" };
             if (game.isDock) return { ok: false, error: "КОРАБЛЬ НА СТАНЦИИ" };
@@ -890,6 +899,7 @@ GJ.export("HUD", HUD);
             return enemySystem.startAttack(typeId, {
                 star,
                 origin: playerWorldPos.clone(),
+                config,
             });
         },
     });
@@ -1823,8 +1833,18 @@ GJ.export("HUD", HUD);
       }
 
       // Панель ВРАГИ открыта: ESC закрывает, остальные клавиши не пропускаем
+      // (исключение — ввод значений в полях параметров панели).
       if (ENEMIES_PANEL.isOpen()) {
-        if (e.code === "Escape") ENEMIES_PANEL.close();
+        if (e.code === "Escape") {
+          ENEMIES_PANEL.close();
+          e.preventDefault();
+          return;
+        }
+        const t = e.target;
+        const tag = t && t.tagName ? t.tagName : "";
+        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) {
+          return;
+        }
         e.preventDefault();
         return;
       }

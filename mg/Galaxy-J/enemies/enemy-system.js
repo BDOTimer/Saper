@@ -4,10 +4,13 @@
 //   const es = new EnemySystem({ scene, camera, hooks })
 //   hooks (все опциональны):
 //     getStar()                    — текущая звезда (для count по star.danger)
+//     getStarPos()                 — мировая позиция звезды (спавн роем)
 //     onPlayerHit(damage, info)    — вражеский лазер попал в игрока
 //     onEnemyKilled(enemy)         — враг уничтожен (взрыв, награда, счёт)
 //     onAttackStart(attack) / onAttackEnd(attack, result)
-//   es.startAttack(typeId, { star, count, origin }) → Promise<{ok, typeId, count, ...}>
+//   es.startAttack(typeId, { star, count, origin, starPos, config }) → Promise<{ok, typeId, count, ...}>
+//     config — настраиваемые параметры типа (maxCount, fireRange, speed,
+//     spawnDistance); применяются к этой атаке, реестр не меняют.
 //   es.clear({ silent })          — убрать всех врагов и лазеры (сброс/гиперпрыжок)
 //   es.preloadAll()               — прогреть модели всех типов из EnemyRegistry
 //   es.update(dt, { playerPos, playerRadius, time })
@@ -108,6 +111,93 @@ class EnemySystem {
     return Promise.all(jobs).then(() => true);
   }
 
+  // Пользовательские параметры атаки → копия def для кораблей и ИИ.
+  _applyAttackConfig(def, cfg) {
+    const eff = Object.assign({}, def);
+    eff.stats = Object.assign({}, def.stats);
+    eff.ai = Object.assign({}, def.ai);
+    eff.spawn = Object.assign({}, def.spawn);
+    const pick = (v, fallback) => {
+      if (v === undefined || v === null || v === "") return fallback;
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    };
+    if (cfg.speed !== undefined) {
+      eff.stats.speed = Math.max(1, pick(cfg.speed, eff.stats.speed));
+    }
+    if (cfg.fireRange !== undefined) {
+      eff.ai.fireRange = Math.max(1, pick(cfg.fireRange, eff.ai.fireRange));
+    }
+    if (cfg.spawnDistance !== undefined) {
+      eff.spawn.swarmDistance = Math.max(0, pick(cfg.spawnDistance, eff.spawn.swarmDistance));
+    }
+    return eff;
+  }
+
+  _resolveStarPos(opts) {
+    let sp = opts && opts.starPos ? opts.starPos : null;
+    if (!sp && typeof this.hooks.getStarPos === "function") {
+      try {
+        sp = this.hooks.getStarPos();
+      } catch (err) {
+        console.warn("[EnemySystem] getStarPos:", err);
+      }
+    }
+    if (!sp) {
+      const pm = this._get("planetsManager");
+      if (pm && typeof pm.getStarPos === "function") {
+        try { sp = pm.getStarPos(); } catch (_) {}
+      }
+    }
+    if (!sp) {
+      const G = this._get("GAME");
+      if (G && G.currentStarHandle && G.currentStarHandle.mesh) sp = G.currentStarHandle.mesh.position;
+    }
+    if (sp && typeof sp.x === "number" && typeof sp.y === "number" && typeof sp.z === "number") return sp;
+    return null;
+  }
+
+  // Рой между звездой и игроком: якорь на swarmDistance от игрока в сторону
+  // звезды, корабли распределяются облаком вокруг якоря.
+  // null — если рой не задан/недоступна звезда (тогда старое кольцо).
+  _buildSwarm(def, spawnOrigin, count, opts) {
+    const swarmDistance = def.spawn.swarmDistance > 0 ? def.spawn.swarmDistance : 0;
+    if (!(swarmDistance > 0)) return null;
+
+    const starPos = this._resolveStarPos(opts);
+    if (!starPos) return null;
+
+    const toStar = new THREE.Vector3().subVectors(starPos, spawnOrigin);
+    const distStar = toStar.length();
+    if (distStar < 250) return null; // игрок вплотную к звезде — рой не строим
+
+    toStar.multiplyScalar(1 / distStar); // игрок → звезда
+    const towardStar = Math.min(swarmDistance, distStar * 0.75);
+    const anchor = new THREE.Vector3().copy(spawnOrigin).addScaledVector(toStar, towardStar);
+
+    // forward — от звезды к игроку (ось коридора).
+    const forward = toStar.clone().multiplyScalar(-1);
+    const refUp = Math.abs(forward.y) > 0.95
+      ? new THREE.Vector3(0, 0, 1)
+      : new THREE.Vector3(0, 1, 0);
+    const side = new THREE.Vector3().crossVectors(forward, refUp).normalize();
+    const up = new THREE.Vector3().crossVectors(side, forward).normalize();
+
+    const radius = Math.min(340, Math.max(45, 38 * Math.sqrt(count) * 1.15));
+    const depth = Math.min(160, radius * 0.45);
+
+    return {
+      anchor,
+      forward,
+      side,
+      up,
+      radius,
+      depth,
+      distance: towardStar,
+      distStar,
+    };
+  }
+
   // ------------------------------------------------------------------ атака
   async startAttack(typeId, opts = {}) {
     const reg = this._get("EnemyRegistry");
@@ -120,11 +210,13 @@ class EnemySystem {
       ? opts.star
       : (typeof this.hooks.getStar === "function" ? this.hooks.getStar() : null);
 
+    const config = (opts.config && typeof opts.config === "object") ? Object.assign({}, opts.config) : {};
+
     let count;
     if (opts.count != null && Number.isFinite(Number(opts.count))) {
       count = Math.round(Number(opts.count));
     } else {
-      count = reg.computeCount(def.id, star) || def.spawn.minCount;
+      count = reg.computeCount(def.id, star, config) || def.spawn.minCount;
     }
     count = Math.max(1, count);
 
@@ -141,6 +233,9 @@ class EnemySystem {
     const spawnOrigin = new THREE.Vector3(origin.x, origin.y, origin.z);
     this._spawnOrigin = spawnOrigin;
 
+    // Параметры атаки: копия def с применёнными пользовательскими значениями.
+    const effDef = this._applyAttackConfig(def, config);
+
     const attack = {
       typeId: def.id,
       title: def.title,
@@ -148,9 +243,16 @@ class EnemySystem {
       alive: 0,
       spawned: false,
       star: star || null,
+      config,
+      spawnMode: "ring",
       startedAt: (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now(),
     };
     this.attack = attack;
+
+    // Размещение: «рой» между звездой и игроком либо (фолбэк) кольцо вокруг игрока.
+    const swarm = this._buildSwarm(effDef, spawnOrigin, count, opts);
+    attack.spawnMode = swarm ? "swarm" : "ring";
+    if (swarm) attack.spawnDistance = swarm.distance;
 
     const cache = this._get("EnemyModelCache");
     const Ship = this._get("EnemyShip");
@@ -184,27 +286,41 @@ class EnemySystem {
         return { ok: false, cancelled: true, typeId: def.id, error: "АТАКА ОТМЕНЕНА" };
       }
 
-      const spawn = def.spawn;
+      const spawn = effDef.spawn;
       for (let i = 0; i < count; i++) {
         const inst = created[i];
         if (!inst || !inst.object3d) continue;
 
-        const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-        const dist = spawn.distanceMin + Math.random() * (spawn.distanceMax - spawn.distanceMin);
-        const px = spawnOrigin.x + Math.cos(angle) * dist;
-        const pz = spawnOrigin.z + Math.sin(angle) * dist;
-        const py = spawnOrigin.y + (Math.random() * 2 - 1) * spawn.ySpread;
+        let px, py, pz;
+        if (swarm) {
+          // Спираль «золотого угла» в диске + разброс вдоль оси к игроку.
+          const t = (i + 0.5) / count;
+          const rr = swarm.radius * Math.sqrt(t) * (0.85 + Math.random() * 0.3);
+          const ang = i * 2.399963229728653 + (Math.random() - 0.5) * 0.7;
+          const cu = Math.cos(ang) * rr;
+          const cv = Math.sin(ang) * rr;
+          const along = (Math.random() * 2 - 1) * swarm.depth;
+          px = swarm.anchor.x + swarm.side.x * cu + swarm.up.x * cv + swarm.forward.x * along;
+          py = swarm.anchor.y + swarm.side.y * cu + swarm.up.y * cv + swarm.forward.y * along;
+          pz = swarm.anchor.z + swarm.side.z * cu + swarm.up.z * cv + swarm.forward.z * along;
+        } else {
+          const angle = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
+          const dist = spawn.distanceMin + Math.random() * (spawn.distanceMax - spawn.distanceMin);
+          px = spawnOrigin.x + Math.cos(angle) * dist;
+          pz = spawnOrigin.z + Math.sin(angle) * dist;
+          py = spawnOrigin.y + (Math.random() * 2 - 1) * spawn.ySpread;
+        }
 
         inst.object3d.position.set(px, py, pz);
 
         const ship = new Ship({
           system: this,
-          def,
+          def: effDef,
           object3d: inst.object3d,
           modelRadius: inst.radius,
           isFallback: inst.isFallback,
         });
-        ship.ai = AI.create(def.ai.type || def.id, ship, def, this);
+        ship.ai = AI.create(effDef.ai.type || effDef.id, ship, effDef, this);
 
         // Стартовый импульс к игроку и разворот носом на игрока.
         this._tmp.set(
@@ -214,7 +330,7 @@ class EnemySystem {
         );
         if (this._tmp.lengthSq() > 1e-6) {
           this._tmp.normalize();
-          ship.velocity.copy(this._tmp).multiplyScalar(def.stats.speed * 0.5);
+          ship.velocity.copy(this._tmp).multiplyScalar(effDef.stats.speed * 0.5);
           ship.faceDirection(this._tmp, 1000, 1);
         }
 
