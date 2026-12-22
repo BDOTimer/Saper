@@ -298,6 +298,14 @@
 <script defer src="./station/station-trade.js"></script>
 <script defer src="./galaxy/enemy-a.js"></script>
 
+<!-- Расширяемая система врагов: реестр типов, модели, ИИ, корабли, менеджер -->
+<script defer src="./enemies/enemy-registry.js"></script>
+<script defer src="./enemies/enemy-model-cache.js"></script>
+<script defer src="./enemies/enemy-ai.js"></script>
+<script defer src="./enemies/enemy-ship.js"></script>
+<script defer src="./enemies/enemy-system.js"></script>
+<script defer src="./enemies/types/pirates-x.js"></script>
+
 <!--   -->
 <script defer src="./ships/radar-holo.js"></script>
 
@@ -306,6 +314,7 @@
 <script defer src="./ui/f5-overlay.js"></script>
 <script defer src="./ui/ship-test-panel.js?v=2"></script>
 <script defer src="./ui/tests-panel.js"></script>
+<script defer src="./ui/enemies-panel.js?v=1"></script>
 <script defer src="./ui/equipment-panel.js?v=4"></script>
 <script defer src="./ui/interact-hint.js"></script>
 <script defer src="./snd/g-sound-lib.js"></script>
@@ -384,6 +393,9 @@
       F5PANEL,
       SHIP_TEST,
       TESTS,
+      ENEMIES_PANEL,
+      EnemyRegistry,
+      EnemySystem,
       EQUIPMENT,
       INTERACT_HUD,
       SNDS,
@@ -741,6 +753,24 @@ GJ.export("HUD", HUD);
             showCursor();
         },
     });
+    TESTS.register({
+        id: "enemies",
+        title: "ВРАГИ",
+        desc: "ЭСКАДРИЛЬЯ ПИРАТОВ-X · АТАКА",
+        icon:
+            '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+            '<path d="M12 3c-4.1 0-7 2.5-7 6 0 2 .9 3.5 2.4 4.5V17h9.2v-3.5C18.1 12.5 19 11 19 9c0-3.5-2.9-6-7-6z"/>' +
+            '<circle cx="9.2" cy="9.3" r="1.5"/>' +
+            '<circle cx="14.8" cy="9.3" r="1.5"/>' +
+            '<path d="M12 11.6l-1.1 1.8h2.2z"/>' +
+            '<path d="M9.6 17v4M12 17v4M14.4 17v4"/>' +
+            "</svg>",
+        activate: () => {
+            TESTS.close();
+            ENEMIES_PANEL.open();
+            showCursor();
+        },
+    });
 
     // ----------------------------------------------------
     //  Враг
@@ -819,6 +849,53 @@ GJ.export("HUD", HUD);
       (evt) => document.addEventListener(evt, showCursor, { passive: true }),
     );
     showCursor();
+
+    // ----------------------------------------------------
+    //  Система врагов (EnemySystem) + панель «ВРАГИ»
+    // ----------------------------------------------------
+    const enemySystem = new EnemySystem({
+        scene,
+        camera,
+        hooks: {
+            getStar: () => GALAXY.getCurrentStar(),
+            onPlayerHit: (damage) => {
+                if (pers.dead) return;
+                ship.shield = Math.max(0, ship.shield - damage);
+                flashDamage(0.5);
+                SHAKE.trigger(0.7);
+                SNDS.damag.play();
+                if (ship.shield <= 0) {
+                    killPlayer({ text: "УНИЧТОЖЕН ЭСКАДРОЙ ПИРАТОВ-X", scarf: 10 });
+                }
+            },
+            onEnemyKilled: (enemy) => {
+                const pos = enemy.position.clone();
+                explosionSystem.spawn(pos);
+                spawnHitFlash(pos.clone(), 6);
+                pers.kills++;
+                pers.credits += enemy.credits;
+            },
+        },
+    });
+    GJ.export("ENEMY_SYSTEM", enemySystem);
+
+    ENEMIES_PANEL.init({
+        onHover: showCursor,
+        getStar: () => GALAXY.getCurrentStar(),
+        onAttack: async (typeId) => {
+            if (pers.dead) return { ok: false, error: "КОРАБЛЬ УНИЧТОЖЕН" };
+            if (game.hyper.active) return { ok: false, error: "ИДЁТ ГИПЕРПРЫЖОК" };
+            if (game.isDock) return { ok: false, error: "КОРАБЛЬ НА СТАНЦИИ" };
+            const star = GALAXY.getCurrentStar();
+            return enemySystem.startAttack(typeId, {
+                star,
+                origin: playerWorldPos.clone(),
+            });
+        },
+    });
+
+    // Прогреваем модели врагов в фоне (не блокируем запуск игры).
+    enemySystem.preloadAll();
 
     // ------------------------------------------------------------------
     //  Утилиты
@@ -1160,7 +1237,7 @@ GJ.export("HUD", HUD);
         const p = getPilot();
         return !!p && !p.isSeated() && !p.isFlying() && !pers.dead
             && !HELP.isOpen() && !F4PANEL.isOpen() && !F5PANEL.isOpen()
-            && !SHIP_TEST.isOpen() && !TESTS.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
+            && !SHIP_TEST.isOpen() && !TESTS.isOpen() && !ENEMIES_PANEL.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
     }
 
     function pilotLandQuat(outQ) {
@@ -1220,7 +1297,7 @@ GJ.export("HUD", HUD);
     function interactionBlocked() {
         return !!pers.dead || !!game.isDock || !!game.hyper.active
             || HELP.isOpen() || F4PANEL.isOpen() || F5PANEL.isOpen()
-            || SHIP_TEST.isOpen() || TESTS.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
+            || SHIP_TEST.isOpen() || TESTS.isOpen() || ENEMIES_PANEL.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
     }
 
     function getInteract() {
@@ -1543,6 +1620,7 @@ GJ.export("HUD", HUD);
             F5PANEL.isOpen() ||
             SHIP_TEST.isOpen() ||
             TESTS.isOpen() ||
+            ENEMIES_PANEL.isOpen() ||
             pers.dead
         ) {
             hide();
@@ -1744,6 +1822,13 @@ GJ.export("HUD", HUD);
         return;
       }
 
+      // Панель ВРАГИ открыта: ESC закрывает, остальные клавиши не пропускаем
+      if (ENEMIES_PANEL.isOpen()) {
+        if (e.code === "Escape") ENEMIES_PANEL.close();
+        e.preventDefault();
+        return;
+      }
+
       // F4: оверлей-панель ТЕСТЫ (панель разработчика)
       if (e.code === "F4") {
         e.preventDefault();
@@ -1866,7 +1951,7 @@ GJ.export("HUD", HUD);
 
       // Игра
       if (e.code === "KeyR" && getPilot()) {
-        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen() && !HELP.isOpen() && !SHIP_TEST.isOpen() && !TESTS.isOpen()) {
+        if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !game.hyper.active && !F4PANEL.isOpen() && !F5PANEL.isOpen() && !EQUIPMENT.isOpen() && !HELP.isOpen() && !SHIP_TEST.isOpen() && !TESTS.isOpen() && !ENEMIES_PANEL.isOpen()) {
           const it = getInteract();
           const handled = it && !interactionBlocked() ? it.trigger() : false;
           if (!handled) togglePilot();
@@ -2023,6 +2108,7 @@ GJ.export("HUD", HUD);
       clearSystem();
       buildSystemFromStar(star);
 
+      enemySystem.clear({ silent: true });
       EnemyA.start(GALAXY.getCurrentStar());
       frameEpicArrival();
       Game.randomQuatCamera(camera);
@@ -2085,6 +2171,7 @@ GJ.export("HUD", HUD);
         EnemyA.clear();
         EnemyA.doAmount(1, 2);
       //EnemyA.doAmount(51, 52);
+        enemySystem.clear({ silent: true });
 
         pers.dead   = false;
     }
@@ -2491,6 +2578,17 @@ GJ.export("HUD", HUD);
 function updateRadar(dt) {
     const contacts = [];
 
+    // Враги (новая система EnemySystem)
+    if (enemySystem && enemySystem.enemies) {
+        for (const e of enemySystem.enemies) {
+            contacts.push({
+                id:   "es_" + e.id,
+                pos:  e.position,
+                kind: "enemy",
+            });
+        }
+    }
+
     // Враги
     if (EnemyA && EnemyA.list) {
         for (const e of EnemyA.list) {
@@ -2575,7 +2673,7 @@ function animate()
       return;
     }
 
-    if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen() || TESTS.isOpen())
+    if (HELP.isOpen() || F5PANEL.isOpen() || SHIP_TEST.isOpen() || TESTS.isOpen() || ENEMIES_PANEL.isOpen())
     {   if (F4PANEL) F4PANEL.hideMarker();
         BREATH.end(camera, time);
         applyPilotView();
@@ -2838,8 +2936,16 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
 
           let dead = false;
 
+          // Лазер vs враги (EnemySystem) — по отрезку
+          const sysHit = enemySystem.hitTestSegment(_laserPrev, l.position, 8);
+          if (sysHit) {
+            spawnHitFlash(l.position.clone(), 2.5);
+            SNDS.damag.play();
+            dead = true;
+          }
+
           // Лазер vs враг — по отрезку
-          for (let j = enemies.length - 1; j >= 0; j--)
+          for (let j = enemies.length - 1; j >= 0 && !dead; j--)
           {  const e = enemies[j];
             if (segDistToPoint(_laserPrev, l.position, e.position) < 30)
             { spawnHitFlash(l.position.clone(), 2.5);
@@ -2886,6 +2992,9 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         // Спавн врагов
         if (!pers.dead && !game.isDock)
         {
+          // Новая система врагов: ИИ, лазеры, урон игроку
+          enemySystem.update(dt, { playerPos: playerWorldPos, playerRadius: 16, time });
+
         //EnemyA.spawn(camera); // Вокруг игрока
           EnemyA.spawn(null);
 
