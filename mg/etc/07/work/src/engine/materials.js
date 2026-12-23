@@ -4,7 +4,8 @@ import { makeJewelMaps, makeSandCanvas, makeMetalMaps, texOf } from './textures.
 import {
   createDomeMaterial,
   createCausticMaterial,
-  createBubbleMaterial
+  createBubbleMaterial,
+  createTableWaterMaterial
 } from './shaders.js';
 
 const jewelMaps = PALETTE.map((hex, i) => makeJewelMaps(hex, 100 + i * 17));
@@ -12,15 +13,20 @@ const jewelMaps = PALETTE.map((hex, i) => makeJewelMaps(hex, 100 + i * 17));
 export const baseMats = jewelMaps.map((maps, i) => new THREE.MeshPhysicalMaterial({
   map: maps.map,
   bumpMap: maps.bump,
-  bumpScale: 0.03,
+  bumpScale: 0.045,
   roughnessMap: maps.rough,
   roughness: 1,
-  metalness: 0.05,
+  metalness: 0.12,
   clearcoat: 1,
-  clearcoatRoughness: 0.18,
+  clearcoatRoughness: 0.07,
+  ior: 1.65,
+  specularIntensity: 1,
+  iridescence: 0.22,
+  iridescenceIOR: 1.5,
+  iridescenceThicknessRange: [140, 420],
   emissive: new THREE.Color(PALETTE[i]),
-  emissiveIntensity: 0.22,
-  envMapIntensity: 0.9
+  emissiveIntensity: 0.2,
+  envMapIntensity: 1.25
 }));
 
 export const glassMat = new THREE.MeshPhysicalMaterial({
@@ -69,8 +75,8 @@ export const sandGroundMat = new THREE.MeshStandardMaterial({
 });
 
 export const domeMat = createDomeMaterial();
-export const causticInnerMat = createCausticMaterial(2.2, 1.5, 0x59e8ff);
-export const causticOuterMat = createCausticMaterial(5.0, 0.45, 0x3fb9d8);
+export const causticInnerMat = createCausticMaterial(2.4, 1.6, 0x5be9ff);
+export const waterMat = createTableWaterMaterial();
 export const bubbleMat = createBubbleMaterial(13);
 
 const ghostMats = new Map();

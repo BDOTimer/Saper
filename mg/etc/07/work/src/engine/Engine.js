@@ -8,7 +8,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 import { GROUND_Y } from '../config.js';
 import { uTime, uScale } from './uniforms.js';
-import { domeMat, sandGroundMat, glassMat } from './materials.js';
+import { domeMat, sandGroundMat, glassMat, waterMat } from './materials.js';
 
 export class Engine {
   constructor(container) {
@@ -85,6 +85,12 @@ export class Engine {
     ground.position.y = GROUND_Y;
     ground.receiveShadow = true;
     this.scene.add(ground);
+
+    this.water = new THREE.Mesh(new THREE.CircleGeometry(44, 96), waterMat);
+    this.water.rotation.x = -Math.PI / 2;
+    this.water.position.y = GROUND_Y + 0.018;
+    this.water.renderOrder = 0;
+    this.scene.add(this.water);
   }
 
   fitCamera({ halfWidth, height, count, xFactor = 0.42 }) {
@@ -135,6 +141,9 @@ export class Engine {
 
     this.bloomPass.enabled = quality !== 'low';
     this.bloomPass.strength = quality === 'high' ? 0.45 : 0.32;
+
+    waterMat.uniforms.uDetail.value = quality === 'low' ? 0 : 2;
+    waterMat.uniforms.uIntensity.value = quality === 'low' ? 0.72 : quality === 'high' ? 0.98 : 0.9;
 
     const refraction = quality !== 'low';
     if ((glassMat.transmission > 0) !== refraction) {

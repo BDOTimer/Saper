@@ -62,18 +62,97 @@ export function createCausticMaterial(tiling, intensity, color) {
       void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
     fragmentShader: `
       uniform float uTime,uTiling,uIntensity; uniform vec3 uColor; varying vec2 vUv;
-      void main(){
-        vec2 uv=vUv*uTiling; float t=uTime*.5+23.;
+      ${GLSL_NOISE}
+      float causticLayer(vec2 uv,float t){
         vec2 p=mod(uv*6.28318,6.28318)-250.; vec2 i=p; float c=1.; float inten=.005;
         for(int n=0;n<5;n++){
           float tt=t*(1.-(3.5/float(n+1)));
           i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));
           c+=1./length(vec2(p.x/(sin(i.x+tt)/inten),p.y/(cos(i.y+tt)/inten)));
         }
-        c/=5.; c=1.17-pow(c,1.4); float v=pow(abs(c),8.);
-        float e=smoothstep(0.,.12,vUv.x)*smoothstep(1.,.88,vUv.x)
-               *smoothstep(0.,.12,vUv.y)*smoothstep(1.,.88,vUv.y);
-        gl_FragColor=vec4(uColor*v*uIntensity*e,1.);
+        c/=5.; c=1.17-pow(c,1.4); return pow(abs(c),8.);
+      }
+      void main(){
+        vec2 uv=vUv*uTiling;
+        float t=uTime*.5+23.;
+        vec2 w=vec2(fbm(uv*1.6+t*.06),fbm(uv*1.6-t*.05+5.7))-.5;
+        vec2 uvw=uv+w*.3;
+        float c1=causticLayer(uvw,t);
+        float c2=causticLayer(uvw*1.43+vec2(3.1,7.4),t*.77+9.);
+        float v=c1*.72+c2*.42+c1*c2*1.5;
+        v+=v*v*.3;
+        float e=smoothstep(0.,.12,vUv.x)*(1.-smoothstep(.88,1.,vUv.x))
+               *smoothstep(0.,.12,vUv.y)*(1.-smoothstep(.88,1.,vUv.y));
+        vec3 col=uColor*v+vec3(.85,.98,1.)*pow(v,3.)*.12;
+        gl_FragColor=vec4(col*uIntensity*e,1.);
+      }`
+  });
+}
+
+export function createTableWaterMaterial() {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    fog: false,
+    uniforms: {
+      uTime,
+      uDetail: { value: 2 },
+      uIntensity: { value: 0.98 },
+      uColor: { value: new THREE.Color(0x63e8ff) },
+      uColorDeep: { value: new THREE.Color(0x0b5b7a) }
+    },
+    vertexShader: `
+      varying vec2 vW;
+      void main(){
+        vec4 wp=modelMatrix*vec4(position,1.);
+        vW=wp.xz;
+        gl_Position=projectionMatrix*viewMatrix*wp;
+      }`,
+    fragmentShader: `
+      uniform float uTime,uIntensity,uDetail;
+      uniform vec3 uColor,uColorDeep;
+      varying vec2 vW;
+      ${GLSL_NOISE}
+      float causticW(vec2 uv,float t){
+        vec2 p=mod(uv*6.28318,6.28318)-250.; vec2 i=p; float c=1.; float inten=.005;
+        for(int n=0;n<4;n++){
+          float tt=t*(1.-(3.5/float(n+1)));
+          i=p+vec2(cos(tt-i.x)+sin(tt+i.y),sin(tt-i.y)+cos(tt+i.x));
+          c+=1./length(vec2(p.x/(sin(i.x+tt)/inten),p.y/(cos(i.y+tt)/inten)));
+        }
+        c/=4.; c=1.17-pow(c,1.4); return pow(abs(c),8.);
+      }
+      void main(){
+        vec2 xz=vW;
+        float r=length(vec2(xz.x*.86,xz.y*1.1));
+        float pool=1.-smoothstep(5.,27.,r);
+        float edge=1.-smoothstep(33.,42.,r);
+        float mask=pool*edge;
+        if(mask<.002) discard;
+        float t=uTime*.5;
+        vec2 w=vec2(vnoise(xz*.32+vec2(t*.10,0.))-.5,vnoise(xz*.32+vec2(0.,-t*.08)+11.7)-.5);
+        vec2 uv=xz*.5+w*.8;
+        float c1=causticW(uv,t+23.);
+        float c=c1;
+        if(uDetail>1.){
+          float c2=causticW(uv*1.33+vec2(3.7,1.9),t*.74+11.);
+          c=c1*.72+c2*.46+c1*c2*1.3;
+        }
+        vec3 col=uColor*c*1.15;
+        col+=vec3(.85,.98,1.)*pow(max(c-.5,0.),3.)*.9;
+        float sh1=vnoise(xz*.42+vec2(t*.22,-t*.15));
+        float sh2=vnoise(xz*1.1-vec2(t*.18,t*.25)+3.1);
+        float rip=smoothstep(.55,.8,sh1*.62+sh2*.38);
+        col+=vec3(.22,.62,.74)*rip*.16;
+        vec2 cell=floor(xz*3.6);
+        float h=hash21(cell);
+        float tw=.5+.5*sin(uTime*(1.1+h*2.6)+h*40.);
+        col+=vec3(.85,.98,1.)*step(.988,h)*pow(tw,6.)*.9;
+        float tint=vnoise(xz*.16+vec2(t*.04,0.));
+        col+=uColorDeep*(.45+.55*tint)*.8;
+        col*=mask;
+        gl_FragColor=vec4(col*uIntensity,1.);
       }`
   });
 }
@@ -143,21 +222,31 @@ export function createMagicMaterial() {
     fog: false,
     uniforms: { uTime, uBoost: { value: 0 }, uGray: { value: 0 } },
     vertexShader: `
-      varying vec3 vW;
-      void main(){vec4 wp=modelMatrix*vec4(position,1.); vW=wp.xyz;
-        gl_Position=projectionMatrix*viewMatrix*wp;}`,
+      varying vec3 vW; varying vec3 vN;
+      void main(){
+        vec4 wp=modelMatrix*vec4(position,1.);
+        vW=wp.xyz;
+        vN=normalize(mat3(modelMatrix)*normal);
+        gl_Position=projectionMatrix*viewMatrix*wp;
+      }`,
     fragmentShader: `
-      uniform float uTime,uBoost,uGray; varying vec3 vW;
+      uniform float uTime,uBoost,uGray; varying vec3 vW; varying vec3 vN;
       vec3 hue(float h){vec3 p=abs(fract(h+vec3(0.,.666,.333))*6.-3.);return clamp(p-1.,0.,1.);}
       float hash31(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
       void main(){
-        vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));
+        vec3 N=normalize(vN);
         vec3 V=normalize(cameraPosition-vW);
-        float fres=pow(1.-abs(dot(N,V)),2.);
-        float h=fract(uTime*.12+vW.y*.15+dot(N,vec3(.3)));
-        vec3 col=hue(h)*(.25+.9*fres)+vec3(1.)*pow(fres,3.)*.8;
+        float fres=pow(1.-abs(dot(N,V)),2.2);
+        float swirl=vW.y*.55+sin(vW.x*2.6+vW.z*1.9+uTime*.9)*.35+dot(N,vec3(.5,.35,.25))*.8;
+        float h=fract(uTime*.11+swirl*.35);
+        vec3 col=hue(h)*(.32+.95*fres);
+        float band=pow(.5+.5*sin(h*40.+uTime*1.6+N.y*4.2),10.);
+        col+=hue(fract(h+.35))*band*.22*(.4+fres);
+        float spec=pow(max(dot(reflect(-V,N),normalize(vec3(.35,.8,.45))),0.),28.);
+        col+=vec3(1.,.98,.92)*spec*1.1;
+        col+=vec3(1.)*pow(fres,3.)*.9;
         col+=vec3(1.5)*step(.93,hash31(floor(vW*14.)+floor(uTime*8.)));
-        col*=1.2+uBoost*3.;
+        col*=1.15+uBoost*3.;
         col=mix(col,vec3(dot(col,vec3(.333)))*.4,uGray);
         gl_FragColor=vec4(col,1.);
       }`

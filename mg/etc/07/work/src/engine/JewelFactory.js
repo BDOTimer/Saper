@@ -7,6 +7,22 @@ import { tween } from '../core/tween.js';
 
 const FLAT = new Set(['gem', 'dodeca', 'ico']);
 
+/* Огранённый «бриллиант»: ступенчатая корона, рундист и павильон (лате-профиль из 6 колец) */
+function makeBrilliantGeometry() {
+  const pts = [
+    new THREE.Vector2(0.0, -0.34),
+    new THREE.Vector2(0.33, -0.18),
+    new THREE.Vector2(0.46, -0.03),
+    new THREE.Vector2(0.46, 0.05),
+    new THREE.Vector2(0.385, 0.185),
+    new THREE.Vector2(0.25, 0.32),
+    new THREE.Vector2(0.0, 0.32)
+  ];
+  const g = new THREE.LatheGeometry(pts, 8);
+  g.computeVertexNormals();
+  return g;
+}
+
 export class JewelFactory {
   constructor() {
     this.geoCache = new Map();
@@ -17,18 +33,18 @@ export class JewelFactory {
     if (this.geoCache.has(shape)) return this.geoCache.get(shape);
     let geom;
     switch (shape) {
-      case 'sphere': geom = new THREE.SphereGeometry(0.42, 40, 28); break;
-      case 'cube': geom = new RoundedBoxGeometry(0.64, 0.64, 0.64, 4, 0.1); break;
-      case 'gem': geom = new THREE.OctahedronGeometry(0.48, 0); break;
-      case 'dodeca': geom = new THREE.DodecahedronGeometry(0.46, 0); break;
-      case 'capsule': geom = new THREE.CapsuleGeometry(0.3, 0.34, 6, 18); break;
+      case 'sphere': geom = new THREE.SphereGeometry(0.42, 56, 36); break;
+      case 'cube': geom = new RoundedBoxGeometry(0.64, 0.64, 0.64, 6, 0.11); break;
+      case 'gem': geom = makeBrilliantGeometry(); break;
+      case 'dodeca': geom = new THREE.DodecahedronGeometry(0.46, 1); break;
+      case 'capsule': geom = new THREE.CapsuleGeometry(0.3, 0.34, 10, 28); break;
       case 'torus':
-        geom = new THREE.TorusGeometry(0.3, 0.155, 18, 36);
+        geom = new THREE.TorusGeometry(0.3, 0.155, 28, 56);
         geom.rotateX(Math.PI / 2);
         break;
-      case 'ico': geom = new THREE.IcosahedronGeometry(0.46, 0); break;
-      case 'magic': geom = new THREE.IcosahedronGeometry(0.47, 1); break;
-      default: geom = new THREE.SphereGeometry(0.42, 40, 28);
+      case 'ico': geom = new THREE.IcosahedronGeometry(0.46, 1); break;
+      case 'magic': geom = new THREE.IcosahedronGeometry(0.47, 2); break;
+      default: geom = new THREE.SphereGeometry(0.42, 56, 36);
     }
     this.geoCache.set(shape, geom);
     return geom;
@@ -86,6 +102,10 @@ export class JewelFactory {
         material = baseMats[color].clone();
         if (FLAT.has(shape)) {
           material.flatShading = true;
+          material.bumpScale = 0.022;
+          material.iridescence = 0.42;
+          material.clearcoatRoughness = 0.05;
+          material.envMapIntensity = 1.55;
           material.needsUpdate = true;
         }
       }

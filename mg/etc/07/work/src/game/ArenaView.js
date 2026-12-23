@@ -5,7 +5,6 @@ import {
   frameMat,
   sandBedMat,
   causticInnerMat,
-  causticOuterMat,
   bubbleMat,
   ghostMat
 } from '../engine/materials.js';
@@ -101,10 +100,6 @@ export class ArenaView {
     const causticInner = add(new THREE.PlaneGeometry(W - 0.05, D - 0.05), causticInnerMat, 0, 0.125, 0);
     causticInner.rotation.x = -Math.PI / 2;
     causticInner.renderOrder = 1;
-
-    const causticOuter = add(new THREE.PlaneGeometry(W + 10, D + 10), causticOuterMat, 0, GROUND_Y + 0.015, 0);
-    causticOuter.rotation.x = -Math.PI / 2;
-    causticOuter.renderOrder = 1;
 
     const N = 80;
     const bubblePositions = new Float32Array(N * 3);
