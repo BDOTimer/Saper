@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CELL, PALETTE, GROUND_Y } from '../config.js';
+import { CELL, PALETTE, GROUND_Y, TANK_LIFT } from '../config.js';
 import {
   glassMat,
   frameMat,
@@ -31,7 +31,7 @@ export class ArenaView {
     this.bubbles = null;
 
     this.root = new THREE.Group();
-    this.root.position.x = offsetX;
+    this.root.position.set(offsetX, TANK_LIFT, 0);
     scene.add(this.root);
 
     this.jewelsGroup = new THREE.Group();
@@ -66,6 +66,7 @@ export class ArenaView {
   _buildTank() {
     const g = new THREE.Group();
     const W = this.W, H = this.H, D = this.D, t = 0.18;
+    const gy = GROUND_Y - TANK_LIFT;
     const add = (geo, mat, x, y, z, cast = false, recv = false) => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
@@ -101,6 +102,19 @@ export class ArenaView {
     causticInner.rotation.x = -Math.PI / 2;
     causticInner.renderOrder = 1;
 
+    /* две ножки по краям дна аквариума */
+    const railBottom = -t - 0.02 - 0.07;
+    const footH = 0.055, collarH = 0.06;
+    const collarY = railBottom - collarH / 2 + 0.02;
+    const colBottom = gy + footH;
+    const colTop = collarY - collarH / 2;
+    const colH = colTop - colBottom;
+    for (const sx of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.19, 0.23, footH, 24), frameMat, sx * px, gy + footH / 2, 0, true, true);
+      add(new THREE.CylinderGeometry(0.08, 0.105, colH, 20), frameMat, sx * px, colBottom + colH / 2, 0, true);
+      add(new THREE.CylinderGeometry(0.14, 0.14, collarH, 24), frameMat, sx * px, collarY, 0, true);
+    }
+
     const N = 80;
     const bubblePositions = new Float32Array(N * 3);
     for (let i = 0; i < N; i++) {
@@ -117,12 +131,12 @@ export class ArenaView {
     g.add(this.bubbles);
 
     const pedX = this.pedestalSide * (W / 2 + 2.9);
-    add(new THREE.CylinderGeometry(0.95, 1.1, 0.18, 40), frameMat, pedX, GROUND_Y + 0.09, 0, true);
-    add(new THREE.CylinderGeometry(0.8, 0.8, 0.5, 40), glassMat, pedX, GROUND_Y + 0.43, 0);
-    add(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 40), frameMat, pedX, GROUND_Y + 0.71, 0, true);
+    add(new THREE.CylinderGeometry(0.95, 1.1, 0.18, 40), frameMat, pedX, gy + 0.09, 0, true);
+    add(new THREE.CylinderGeometry(0.8, 0.8, 0.5, 40), glassMat, pedX, gy + 0.43, 0);
+    add(new THREE.CylinderGeometry(0.85, 0.85, 0.06, 40), frameMat, pedX, gy + 0.71, 0, true);
 
     this.pedestalX = pedX;
-    this.previewBaseY = GROUND_Y + 0.74 + 0.7;
+    this.previewBaseY = gy + 0.74 + 0.7;
     this.previewGroup.position.set(pedX, this.previewBaseY, 0);
 
     this.labelSprite = makeLabelSprite('ДАЛЬШЕ');
@@ -183,11 +197,11 @@ export class ArenaView {
   }
 
   worldOf(x, y, z) {
-    return new THREE.Vector3(x + this.offsetX, y, z);
+    return new THREE.Vector3(x + this.offsetX, y + this.root.position.y, z);
   }
 
   burstAt(x, y, z, color, n, power) {
-    _v.set(x + this.offsetX, y, z);
+    _v.set(x + this.offsetX, y + this.root.position.y, z);
     this.particles.burst(_v, color, n, power);
   }
 

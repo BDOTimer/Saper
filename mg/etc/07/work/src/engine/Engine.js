@@ -6,7 +6,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-import { GROUND_Y } from '../config.js';
+import { GROUND_Y, TANK_LIFT } from '../config.js';
 import { uTime, uScale } from './uniforms.js';
 import { domeMat, sandGroundMat, glassMat, waterMat } from './materials.js';
 
@@ -100,8 +100,8 @@ export class Engine {
     const distH = halfWidth / (tan * this.camera.aspect);
     const dist = Math.max(distV, distH) * 1.18;
 
-    this.controls.target.set(0, height * 0.45, 0);
-    this.camera.position.set(dist * xFactor, height * 0.45 + dist * 0.28, dist * 0.86);
+    this.controls.target.set(0, TANK_LIFT + height * 0.45, 0);
+    this.camera.position.set(dist * xFactor, TANK_LIFT + height * 0.45 + dist * 0.28, dist * 0.86);
     this.controls.maxDistance = Math.max(55, dist * 2.2);
     this.scene.fog.density = 0.014 * Math.min(1, 24 / dist);
     this.controls.update();
@@ -110,8 +110,8 @@ export class Engine {
 
   fitLight({ halfSpan, height }) {
     const k = this.keyLight;
-    k.position.set(Math.max(14, halfSpan + 4), Math.max(26, height + 13), 12);
-    k.target.position.set(0, height * 0.4, 0);
+    k.position.set(Math.max(14, halfSpan + 4), Math.max(26, TANK_LIFT + height + 13), 12);
+    k.target.position.set(0, TANK_LIFT + height * 0.4, 0);
     const sc = k.shadow.camera;
     const span = Math.max(halfSpan + 3, height * 0.75 + 5);
     sc.left = -span;

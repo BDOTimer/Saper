@@ -3,6 +3,7 @@ export const SHAPES = ['sphere', 'cube', 'gem', 'dodeca', 'capsule', 'torus', 'i
 
 export const CELL = 1;
 export const GROUND_Y = -0.2;
+export const TANK_LIFT = 0.72;
 export const LEVEL_CLEAR_STEP = 30;
 export const SPEED_BASE = [1.15, 1.75, 2.5];
 
