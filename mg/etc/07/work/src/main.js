@@ -9,6 +9,7 @@ import { ScreenEffects } from './ui/effects.js';
 import { Hud } from './ui/hud.js';
 import { Overlays } from './ui/overlays.js';
 import { Panel } from './ui/panel.js';
+import { WaterPanel } from './ui/waterPanel.js';
 import { renderHelp } from './ui/help.js';
 import { initAudio, setAudioEnabled } from './audio/audio.js';
 
@@ -25,6 +26,7 @@ function boot() {
   const effects = new ScreenEffects(engine.camera);
   const hud = new Hud();
   const match = new MatchController({ engine, particles, effects, settings, bus });
+  const waterPanel = new WaterPanel({ material: engine.water.material, engine, settings });
 
   let firstFrame = true;
   let prevMode = null;
@@ -89,6 +91,7 @@ function boot() {
         settings.quality = quality;
         const info = engine.applyQuality(quality);
         for (const s of match.sessions) s.view.setBubblesVisible(info.refraction);
+        waterPanel.sync();
       },
       onGhost: v => {
         for (const s of match.sessions) {
@@ -153,10 +156,17 @@ function boot() {
     if (document.hidden && match.state === 'playing') setPaused(true);
   });
 
+  window.addEventListener('keydown', e => {
+    if (e.code !== 'F4' || e.repeat) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    waterPanel.toggle();
+  });
+
   match.enterMenu();
 
   if (new URLSearchParams(location.search).has('debug')) {
-    window.__columns = { match, engine, settings, bus, startMatch, panel, overlays, router };
+    window.__columns = { match, engine, settings, bus, startMatch, panel, overlays, router, waterPanel };
   }
 
   let last = performance.now();

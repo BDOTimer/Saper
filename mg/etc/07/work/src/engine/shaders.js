@@ -99,8 +99,18 @@ export function createTableWaterMaterial() {
       uTime,
       uDetail: { value: 2 },
       uIntensity: { value: 0.98 },
+      uOpacity: { value: 1 },
       uColor: { value: new THREE.Color(0x63e8ff) },
-      uColorDeep: { value: new THREE.Color(0x0b5b7a) }
+      uColorDeep: { value: new THREE.Color(0x0b5b7a) },
+      uScale: { value: 0.5 },
+      uWarp: { value: 0.8 },
+      uRipple: { value: 0.16 },
+      uSparkle: { value: 0.9 },
+      uDeepMix: { value: 0.8 },
+      uHighlight: { value: 0.9 },
+      uPool: { value: 27 },
+      uEdge: { value: 42 },
+      uSpeed: { value: 1 }
     },
     vertexShader: `
       varying vec2 vW;
@@ -110,7 +120,8 @@ export function createTableWaterMaterial() {
         gl_Position=projectionMatrix*viewMatrix*wp;
       }`,
     fragmentShader: `
-      uniform float uTime,uIntensity,uDetail;
+      uniform float uTime,uIntensity,uDetail,uOpacity;
+      uniform float uScale,uWarp,uRipple,uSparkle,uDeepMix,uHighlight,uPool,uEdge,uSpeed;
       uniform vec3 uColor,uColorDeep;
       varying vec2 vW;
       ${GLSL_NOISE}
@@ -126,13 +137,13 @@ export function createTableWaterMaterial() {
       void main(){
         vec2 xz=vW;
         float r=length(vec2(xz.x*.86,xz.y*1.1));
-        float pool=1.-smoothstep(5.,27.,r);
-        float edge=1.-smoothstep(33.,42.,r);
+        float pool=1.-smoothstep(5.,uPool,r);
+        float edge=1.-smoothstep(max(uEdge-9.,uPool+1.),uEdge,r);
         float mask=pool*edge;
         if(mask<.002) discard;
-        float t=uTime*.5;
+        float t=uTime*.5*uSpeed;
         vec2 w=vec2(vnoise(xz*.32+vec2(t*.10,0.))-.5,vnoise(xz*.32+vec2(0.,-t*.08)+11.7)-.5);
-        vec2 uv=xz*.5+w*.8;
+        vec2 uv=xz*uScale+w*uWarp;
         float c1=causticW(uv,t+23.);
         float c=c1;
         if(uDetail>1.){
@@ -140,19 +151,19 @@ export function createTableWaterMaterial() {
           c=c1*.72+c2*.46+c1*c2*1.3;
         }
         vec3 col=uColor*c*1.15;
-        col+=vec3(.85,.98,1.)*pow(max(c-.5,0.),3.)*.9;
+        col+=vec3(.85,.98,1.)*pow(max(c-.5,0.),3.)*uHighlight;
         float sh1=vnoise(xz*.42+vec2(t*.22,-t*.15));
         float sh2=vnoise(xz*1.1-vec2(t*.18,t*.25)+3.1);
         float rip=smoothstep(.55,.8,sh1*.62+sh2*.38);
-        col+=vec3(.22,.62,.74)*rip*.16;
+        col+=vec3(.22,.62,.74)*rip*uRipple;
         vec2 cell=floor(xz*3.6);
         float h=hash21(cell);
-        float tw=.5+.5*sin(uTime*(1.1+h*2.6)+h*40.);
-        col+=vec3(.85,.98,1.)*step(.988,h)*pow(tw,6.)*.9;
+        float tw=.5+.5*sin(uTime*uSpeed*(1.1+h*2.6)+h*40.);
+        col+=vec3(.85,.98,1.)*step(.988,h)*pow(tw,6.)*uSparkle;
         float tint=vnoise(xz*.16+vec2(t*.04,0.));
-        col+=uColorDeep*(.45+.55*tint)*.8;
+        col+=uColorDeep*(.45+.55*tint)*uDeepMix;
         col*=mask;
-        gl_FragColor=vec4(col*uIntensity,1.);
+        gl_FragColor=vec4(col*uIntensity,uOpacity);
       }`
   });
 }
