@@ -134,14 +134,19 @@ function boot() {
     overlays.showPause(false);
     overlays.hideOver();
     overlays.showStart(info.asMenu);
+    document.body.classList.remove('paused');
   });
 
   bus.on('match:paused', isPaused => {
     overlays.showPause(isPaused);
     panel.setPaused(isPaused);
+    document.body.classList.toggle('paused', isPaused);
   });
 
-  bus.on('match:over', payload => overlays.showOver(payload));
+  bus.on('match:over', payload => {
+    document.body.classList.remove('paused');
+    overlays.showOver(payload);
+  });
 
   window.addEventListener('resize', () => engine.resize());
   document.addEventListener('visibilitychange', () => {

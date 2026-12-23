@@ -22,19 +22,21 @@
     backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
     box-shadow:0 10px 40px rgba(0,0,0,.45)}
 
-  /* ---------- шапка / HUD ---------- */
-  #top{position:fixed; top:14px; left:16px; z-index:10; pointer-events:none}
+  /* ---------- заголовок (виден на паузе) / HUD ---------- */
+  #top{position:fixed; top:14px; left:50%; transform:translateX(-50%); z-index:35;
+    pointer-events:none; text-align:center; opacity:0; visibility:hidden; transition:opacity .2s}
+  body.paused #top{opacity:1; visibility:visible}
   #top h1{font-size:clamp(20px,3vw,30px); font-weight:800; letter-spacing:.06em;
     background:linear-gradient(90deg,var(--aqua),var(--mint),var(--amber));
     -webkit-background-clip:text; background-clip:text; color:transparent;
     text-shadow:0 0 30px rgba(70,224,255,.25)}
   #top .sub{font-size:11px; color:var(--dim); letter-spacing:.14em; margin-top:2px}
-  #hud{display:flex; gap:10px; margin-top:12px; flex-wrap:wrap; max-width:calc(100vw - 32px)}
 
-  .player{position:relative; padding:10px 14px 12px; border-radius:16px; min-width:206px;
+  #hud{position:fixed; inset:0; z-index:10; pointer-events:none}
+  .player{position:absolute; top:14px; padding:10px 14px 12px; border-radius:16px; min-width:206px;
     pointer-events:none; border:1px solid var(--line); overflow:hidden}
-  .player[data-p="0"]{--acc:var(--aqua)}
-  .player[data-p="1"]{--acc:var(--p2)}
+  .player[data-p="0"]{--acc:var(--aqua); left:16px}
+  .player[data-p="1"]{--acc:var(--p2); right:16px}
   .player::before{content:''; position:absolute; left:0; top:0; bottom:0; width:3px;
     background:linear-gradient(180deg,var(--acc),transparent); opacity:.9}
   .player .pname{display:flex; align-items:center; gap:7px; font-size:10px; letter-spacing:.16em;
@@ -54,14 +56,14 @@
   .player .lvlfill{height:100%; width:0%; background:linear-gradient(90deg,var(--acc),var(--mint)); transition:width .3s}
 
   /* ---------- быстрые кнопки ---------- */
-  #quick{position:fixed; top:14px; right:16px; z-index:20; display:flex; gap:8px}
+  #quick{position:fixed; right:16px; bottom:14px; z-index:20; display:flex; gap:8px}
   #quick button{width:42px; height:42px; font-size:18px; border-radius:12px; cursor:pointer;
     color:var(--text); background:var(--glass); border:1px solid var(--line);
     backdrop-filter:blur(14px); transition:.15s}
   #quick button:hover{border-color:var(--aqua); box-shadow:0 0 16px rgba(70,224,255,.35); transform:translateY(-1px)}
 
   /* ---------- панель настроек ---------- */
-  #panel{position:fixed; top:66px; right:16px; z-index:15; width:282px; padding:16px;
+  #panel{position:fixed; top:14px; right:16px; z-index:22; width:282px; padding:16px;
     max-height:calc(100vh - 90px); overflow:auto;
     scrollbar-width:thin; scrollbar-color:var(--aqua) rgba(4,14,22,.6)}
   #panel::-webkit-scrollbar{width:8px}
@@ -118,7 +120,8 @@
 
   /* ---------- подсказки / тач ---------- */
   #help{position:fixed; left:16px; bottom:14px; z-index:10; pointer-events:none;
-    font-size:11px; color:var(--dim); line-height:1.9; letter-spacing:.03em; max-width:min(74vw,1000px)}
+    font-size:11px; color:var(--dim); line-height:1.9; letter-spacing:.03em;
+    max-width:min(74vw,calc(100vw - 250px),1000px)}
   #help b{color:var(--text); background:rgba(120,220,255,.12); border:1px solid var(--line);
     border-radius:5px; padding:1px 6px; font-weight:600}
   #help .pl{font-weight:800; letter-spacing:.08em; margin-right:2px}
@@ -135,6 +138,9 @@
   @media (pointer:coarse){
     #touch{display:flex}
     #help{display:none}
+    #quick{top:10px; right:10px; bottom:auto; gap:6px}
+    #quick button{width:38px; height:38px; font-size:16px}
+    #panel{top:60px; right:10px}
     .mode[data-mode="duo"],#segMode button[data-mode="duo"]{display:none}
   }
 
@@ -203,12 +209,15 @@
   #loading.gone{opacity:0; pointer-events:none}
 
   @media (max-width:760px){
-    #top{left:10px; top:10px}
+    #top{top:8px}
+    #top h1{font-size:20px}
     #top .sub{display:none}
-    #quick{right:10px; top:10px; gap:6px}
+    #quick{right:10px; gap:6px}
     #quick button{width:38px; height:38px; font-size:16px}
     #panel{right:10px; top:60px; width:min(282px,calc(100vw - 20px))}
-    .player{padding:7px 10px 9px; min-width:0; flex:1 1 150px}
+    .player{top:10px; padding:7px 10px 9px; min-width:0}
+    .player[data-p="0"]{left:10px}
+    .player[data-p="1"]{right:10px}
     .player .pname .pkeys{display:none}
     .player .st .v{font-size:19px}
     .player .st.rec .v,.player .st.lvl .v{font-size:14px}
@@ -227,27 +236,28 @@
 <header id="top">
   <h1>КОЛОННЫ 3D</h1>
   <div class="sub">COLUMNS · АКВАРИУМ · THREE.JS REMAKE</div>
-  <div id="hud">
-    <div class="player glass" id="p0" data-p="0">
-      <div class="pname"><span class="dot"></span><span class="plabel">ИГРОК 1</span><span class="pkeys" id="pkeys0"></span></div>
-      <div class="stats">
-        <div class="st main"><span class="l">СЧЁТ</span><span class="v" id="hScore0">0</span></div>
-        <div class="st rec"><span class="l">РЕКОРД</span><span class="v" id="hBest0">0</span></div>
-        <div class="st lvl"><span class="l">УРОВЕНЬ</span><span class="v" id="hLevel0">1</span></div>
-      </div>
-      <div class="lvlbar"><div class="lvlfill" id="lvlFill0"></div></div>
-    </div>
-    <div class="player glass hidden" id="p1" data-p="1">
-      <div class="pname"><span class="dot"></span><span class="plabel">ИГРОК 2</span><span class="pkeys" id="pkeys1"></span></div>
-      <div class="stats">
-        <div class="st main"><span class="l">СЧЁТ</span><span class="v" id="hScore1">0</span></div>
-        <div class="st rec"><span class="l">РЕКОРД</span><span class="v" id="hBest1">0</span></div>
-        <div class="st lvl"><span class="l">УРОВЕНЬ</span><span class="v" id="hLevel1">1</span></div>
-      </div>
-      <div class="lvlbar"><div class="lvlfill" id="lvlFill1"></div></div>
-    </div>
-  </div>
 </header>
+
+<div id="hud">
+  <div class="player glass" id="p0" data-p="0">
+    <div class="pname"><span class="dot"></span><span class="plabel">ИГРОК 1</span><span class="pkeys" id="pkeys0"></span></div>
+    <div class="stats">
+      <div class="st main"><span class="l">СЧЁТ</span><span class="v" id="hScore0">0</span></div>
+      <div class="st rec"><span class="l">РЕКОРД</span><span class="v" id="hBest0">0</span></div>
+      <div class="st lvl"><span class="l">УРОВЕНЬ</span><span class="v" id="hLevel0">1</span></div>
+    </div>
+    <div class="lvlbar"><div class="lvlfill" id="lvlFill0"></div></div>
+  </div>
+  <div class="player glass hidden" id="p1" data-p="1">
+    <div class="pname"><span class="dot"></span><span class="plabel">ИГРОК 2</span><span class="pkeys" id="pkeys1"></span></div>
+    <div class="stats">
+      <div class="st main"><span class="l">СЧЁТ</span><span class="v" id="hScore1">0</span></div>
+      <div class="st rec"><span class="l">РЕКОРД</span><span class="v" id="hBest1">0</span></div>
+      <div class="st lvl"><span class="l">УРОВЕНЬ</span><span class="v" id="hLevel1">1</span></div>
+    </div>
+    <div class="lvlbar"><div class="lvlfill" id="lvlFill1"></div></div>
+  </div>
+</div>
 
 <div id="quick">
   <button id="bPause" title="Пауза (P)">⏸</button>
