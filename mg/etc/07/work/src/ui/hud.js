@@ -23,11 +23,11 @@ export class Hud {
     p1.root.classList.toggle('hidden', mode !== 'duo');
 
     p0.keys.textContent = mode === 'single'
-      ? 'A/D · W/S · ↑ · ↓ · Space'
-      : depth > 1 ? 'A/D · W/S · Q/E · LShift · Space' : 'A/D · W · S · Space';
+      ? 'A/D · W/Space · ↑ · ↓ · S'
+      : depth > 1 ? 'A/D · W/Space · Q/E · LShift · S' : 'A/D · W · Space · S';
     p1.keys.textContent = depth > 1
-      ? '← → · ↑ ↓ · RShift · RCtrl · Enter'
-      : '← → · ↑ · ↓ · Enter';
+      ? '← → · ↑/Enter · RShift · RCtrl · ↓'
+      : '← → · ↑ · Enter · ↓';
 
     for (const p of this.players) {
       p.disp = 0;
