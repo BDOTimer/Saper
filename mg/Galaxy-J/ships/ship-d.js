@@ -485,155 +485,175 @@
     }
   }
 
-  function paintLiveTac(ctx, w, h, d) {
+  function paintLiveOps(ctx, w, h, d) {
     d = d || {};
     const MINT = UI.mint;
     const BRIGHT = UI.mintBright;
     const WARM = UI.warm;
-    dFrame(ctx, w, h, "SHIP-D // TACTICAL LOG", "D-07 · CREW LEDGER", WARM);
-    const X = 14;
-    const GAP = 10;
-    const y = 42;
-    const cw = (w - X * 2 - GAP) / 2;
-    const ch = h - y - 12;
-    const x1 = X;
-    const x2 = X + cw + GAP;
+    dFrame(ctx, w, h, "SHIP-D // TACTICAL OPS", "D-07 · CREW LEDGER // NAV", MINT, 68, 76);
 
     const kills = Math.max(0, Math.floor(dNum(d.kills, 0)));
-    const lit = Math.min(kills, 10);
-    dCard(ctx, x1, y, cw, ch, MINT, "KILLS", "CTR");
-    const kText = String(kills);
-    const kSize = dFit(ctx, kText, 152, 58, 28, "bold");
-    ctx.font = "bold " + kSize + "px Consolas, monospace";
-    const kW = ctx.measureText(kText).width;
-    dText(ctx, kText, x1 + 14, y + 74, kSize, MINT, "left", "bold", 9);
-    dText(ctx, "FRG", x1 + 14 + kW + 8, y + 88, 15, hexA(MINT, 0.88), "left", "bold", 3);
-    dText(ctx, "CONFIRMED", x1 + 14, y + 108, 10, hexA(MINT, 0.55), "left", "bold", 0);
-    dPips(ctx, x1 + 14, y + 122, cw - 28, 20, lit, 10, MINT);
-    dText(ctx, "FRG TRACK // " + lit + " OF 10", x1 + 14, y + 172, 10, hexA(MINT, 0.64), "left", "bold", 0);
-
     const credits = Math.round(dNum(d.credits, 1000));
-    dCard(ctx, x2, y, cw, ch, WARM, "CREDITS", "FIN");
-    const crText = String(credits);
-    const crSize = dFit(ctx, crText, 168, 56, 26, "bold");
-    ctx.font = "bold " + crSize + "px Consolas, monospace";
-    const crW = ctx.measureText(crText).width;
-    dText(ctx, crText, x2 + 14, y + 74, crSize, WARM, "left", "bold", 9);
-    dText(ctx, "CR", x2 + 14 + crW + 8, y + 88, 15, hexA(WARM, 0.88), "left", "bold", 3);
-    dText(ctx, "AVAILABLE FUNDS", x2 + 14, y + 108, 10, hexA(WARM, 0.58), "left", "bold", 0);
-    const nBars = 7;
-    const bGap = 5;
-    const bAll = cw - 28;
-    const bW = (bAll - bGap * (nBars - 1)) / nBars;
-    const baseY = y + 160;
-    ctx.fillStyle = hexA(WARM, 0.22);
-    ctx.fillRect(x2 + 14, baseY + 2, bAll, 1.5);
-    for (let i = 0; i < nBars; i++) {
-      const bx = x2 + 14 + i * (bW + bGap);
-      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
-      const bh = 8 + Math.round(v * 30);
-      const col = i % 3 === 2 ? MINT : WARM;
-      ctx.fillStyle = hexA(col, 0.12);
-      ctx.fillRect(bx, baseY - 38, bW, 38);
-      ctx.fillStyle = hexA(col, 0.84);
-      ctx.fillRect(bx, baseY - bh, bW, bh);
-      ctx.fillStyle = "rgba(255,255,255,0.24)";
-      ctx.fillRect(bx, baseY - bh, bW, 2);
-    }
-    dText(ctx, "BANK LINK // LIVE", x2 + 14, y + 176, 10, hexA(WARM, 0.62), "left", "bold", 0);
-  }
-
-  function paintLiveNav(ctx, w, h, d) {
-    d = d || {};
-    const MINT = UI.mint;
-    const BRIGHT = UI.mintBright;
-    const WARM = UI.warm;
-    dFrame(ctx, w, h, "SHIP-D // NAV PLOT", "D-07 · SECTOR", MINT, 32, 16);
-    const X = 14;
-    const GAP = 10;
-    const y = 42;
-    const cwL = 232;
-    const cwR = w - X * 2 - GAP - cwL;
-    const ch = h - y - 12;
-    const xL = X;
-    const xR = X + cwL + GAP;
     const heading = ((Math.round(dNum(d.heading, 0)) % 360) + 360) % 360;
     const headingText = d.headingText ? String(d.headingText) : String(heading).padStart(3, "0") + "°";
     const sector = d.sector == null ? "0,0" : String(d.sector);
 
-    dCard(ctx, xL, y, cwL, ch, MINT, "SECTOR DIAL", "NAV");
-    const cx = xL + cwL * 0.5;
-    const cy = y + 122;
-    const r = 46;
+    const cy = 38;
+    const ch = 108;
+    const cw = 206;
+
+    dCard(ctx, 62, cy, cw, ch, MINT, "KILLS", "CTR");
+    let txt = String(kills);
+    let size = dFit(ctx, txt, 120, 52, 24, "bold");
+    ctx.font = "bold " + size + "px Consolas, monospace";
+    let tw = ctx.measureText(txt).width;
+    dText(ctx, txt, 74, cy + 62, size, MINT, "left", "bold", 10);
+    dText(ctx, "FRG", 74 + tw + 6, cy + 72, 15, hexA(MINT, 0.85), "left", "bold", 3);
+    dPips(ctx, 74, cy + 86, 182, 12, Math.min(kills, 10), 10, MINT);
+
+    dCard(ctx, 276, cy, cw, ch, WARM, "CREDITS", "FIN");
+    txt = String(credits);
+    size = dFit(ctx, txt, 132, 44, 20, "bold");
+    ctx.font = "bold " + size + "px Consolas, monospace";
+    tw = ctx.measureText(txt).width;
+    dText(ctx, txt, 288, cy + 62, size, WARM, "left", "bold", 10);
+    dText(ctx, "CR", 288 + tw + 6, cy + 72, 15, hexA(WARM, 0.85), "left", "bold", 3);
+    const sBars = 10, sGap = 4, sX = 288, sW = (182 - sGap * (sBars - 1)) / sBars, sBase = cy + 98;
+    for (let i = 0; i < sBars; i++) {
+      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
+      const bh = 3 + Math.round(v * 9);
+      const col = i % 4 === 3 ? MINT : WARM;
+      ctx.fillStyle = hexA(col, i % 4 === 3 ? 0.55 : 0.82);
+      ctx.fillRect(sX + i * (sW + sGap), sBase - bh, sW, bh);
+    }
+
+    dCard(ctx, 490, cy, cw, ch, MINT, "SECTOR", "NAV");
+    size = dFit(ctx, sector, 170, 40, 20, "bold");
+    dText(ctx, sector, 502, cy + 56, size, BRIGHT, "left", "bold", 10);
+    dText(ctx, "BEARING", 502, cy + 88, 9, hexA(MINT, 0.6), "left", "bold", 0);
+    dText(ctx, headingText, 684, cy + 88, 12, WARM, "right", "bold", 4);
+
+    const LX = 64;
+    const LY = 154;
+    const LW = 230;
+    const LH = 128;
+    ctx.save();
+    cutPath(ctx, LX, LY, LW, LH, 10);
+    ctx.fillStyle = hexA(MINT, 0.05);
+    ctx.fill();
+    ctx.strokeStyle = hexA(MINT, 0.34);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    dText(ctx, "NAV PLOT", LX + 12, LY + 16, 10, hexA(MINT, 0.85), "left", "bold", 3);
+    dText(ctx, "LOCK", LX + LW - 12, LY + 16, 9, hexA(BRIGHT, 0.65), "right", "bold", 0);
+
+    const dcx = LX + 68;
+    const dcy = LY + 76;
+    const dr = 34;
     ctx.save();
     ctx.fillStyle = hexA(MINT, 0.05);
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, PI * 2);
+    ctx.arc(dcx, dcy, dr, 0, PI * 2);
     ctx.fill();
     ctx.strokeStyle = hexA(MINT, 0.85);
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, PI * 2);
+    ctx.arc(dcx, dcy, dr, 0, PI * 2);
     ctx.stroke();
     ctx.strokeStyle = hexA(MINT, 0.26);
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx, cy, r - 8, 0, PI * 2);
+    ctx.arc(dcx, dcy, dr - 7, 0, PI * 2);
     ctx.stroke();
     ctx.strokeStyle = hexA(MINT, 0.55);
     ctx.lineWidth = 1.5;
     for (let i = 0; i < 24; i++) {
       const a = (i * PI) / 12;
-      const major = i % 3 === 0;
-      const r1 = r - (major ? 9 : 5);
+      const major = i % 6 === 0;
+      const r1 = dr - (major ? 8 : 4);
       ctx.beginPath();
-      ctx.moveTo(cx + Math.sin(a) * r1, cy - Math.cos(a) * r1);
-      ctx.lineTo(cx + Math.sin(a) * r, cy - Math.cos(a) * r);
+      ctx.moveTo(dcx + Math.sin(a) * r1, dcy - Math.cos(a) * r1);
+      ctx.lineTo(dcx + Math.sin(a) * dr, dcy - Math.cos(a) * dr);
       ctx.stroke();
     }
     const card = [["N", 0, -1], ["E", 1, 0], ["S", 0, 1], ["W", -1, 0]];
     for (let i = 0; i < card.length; i++) {
-      dText(ctx, card[i][0], cx + card[i][1] * 62, cy + card[i][2] * 62, 11, hexA(MINT, 0.78), "center", "bold", 0);
+      dText(ctx, card[i][0], dcx + card[i][1] * 45, dcy + card[i][2] * 45, 9, hexA(MINT, 0.78), "center", "bold", 0);
     }
-    ctx.translate(cx, cy);
+    ctx.translate(dcx, dcy);
     ctx.rotate((heading * PI) / 180);
     ctx.strokeStyle = WARM;
-    ctx.lineWidth = 2.5;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(0, 10);
-    ctx.lineTo(0, -r * 0.62);
+    ctx.moveTo(0, 8);
+    ctx.lineTo(0, -dr * 0.62);
     ctx.stroke();
     ctx.fillStyle = WARM;
     ctx.shadowColor = WARM;
-    ctx.shadowBlur = 7;
+    ctx.shadowBlur = 6;
     ctx.beginPath();
-    ctx.moveTo(0, -r * 0.8);
-    ctx.lineTo(-7, -r * 0.5);
-    ctx.lineTo(7, -r * 0.5);
+    ctx.moveTo(0, -dr * 0.82);
+    ctx.lineTo(-6, -dr * 0.52);
+    ctx.lineTo(6, -dr * 0.52);
     ctx.closePath();
     ctx.fill();
     ctx.shadowBlur = 0;
     ctx.fillStyle = MINT;
     ctx.beginPath();
-    ctx.arc(0, 0, 4, 0, PI * 2);
+    ctx.arc(0, 0, 3.5, 0, PI * 2);
     ctx.fill();
     ctx.fillStyle = UI.bgBot;
     ctx.beginPath();
-    ctx.arc(0, 0, 1.7, 0, PI * 2);
+    ctx.arc(0, 0, 1.5, 0, PI * 2);
     ctx.fill();
     ctx.restore();
 
-    dCard(ctx, xR, y, cwR, ch, MINT, "SECTOR", "COORD");
-    dText(ctx, "COORDINATES", xR + 14, y + 56, 10, hexA(MINT, 0.58), "left", "bold", 0);
-    const secSize = dFit(ctx, sector, cwR - 28, 52, 24, "bold");
-    dText(ctx, sector, xR + 14, y + 94, secSize, BRIGHT, "left", "bold", 8);
+    const bx = LX + 132;
+    const bw = LW - 132 - 12;
+    dText(ctx, "SECTOR", bx, LY + 32, 9, hexA(MINT, 0.6), "left", "bold", 0);
+    const secSize = dFit(ctx, sector, bw, 18, 10, "bold");
+    dText(ctx, sector, bx, LY + 48, secSize, BRIGHT, "left", "bold", 5);
     ctx.fillStyle = hexA(MINT, 0.22);
-    ctx.fillRect(xR + 14, y + 122, cwR - 28, 1.5);
-    dText(ctx, "BEARING", xR + 14, y + 144, 10, hexA(MINT, 0.6), "left", "bold", 0);
-    const hdgSize = dFit(ctx, headingText, 132, 38, 22, "bold");
-    dText(ctx, headingText, xR + cwR - 14, y + 144, hdgSize, WARM, "right", "bold", 7);
-    dText(ctx, "STAR REF // TRUE", xR + 14, y + 176, 9, hexA(MINT, 0.5), "left", "bold", 0);
-    dText(ctx, "LOCK", xR + cwR - 14, y + 176, 9, hexA(BRIGHT, 0.7), "right", "bold", 0);
+    ctx.fillRect(bx, LY + 61, bw, 1.5);
+    dText(ctx, "BEARING // TRUE", bx, LY + 73, 8, hexA(MINT, 0.6), "left", "bold", 0);
+    const hdgSize = dFit(ctx, headingText, bw, 24, 12, "bold");
+    dText(ctx, headingText, bx, LY + 95, hdgSize, WARM, "left", "bold", 6);
+
+    const RX = 456;
+    const RY = 154;
+    const RW = 280;
+    const RH = 128;
+    ctx.save();
+    cutPath(ctx, RX, RY, RW, RH, 10);
+    ctx.fillStyle = hexA(MINT, 0.05);
+    ctx.fill();
+    ctx.strokeStyle = hexA(MINT, 0.34);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+    dText(ctx, "FRG TRACK", RX + 14, RY + 16, 10, hexA(MINT, 0.85), "left", "bold", 3);
+    dText(ctx, Math.min(kills, 10) + " OF 10", RX + RW - 14, RY + 16, 9, hexA(BRIGHT, 0.65), "right", "bold", 0);
+    dPips(ctx, RX + 14, RY + 28, RW - 28, 18, Math.min(kills, 10), 10, MINT);
+    ctx.fillStyle = hexA(MINT, 0.2);
+    ctx.fillRect(RX + 14, RY + 60, RW - 28, 1.5);
+    dText(ctx, "BANK LINK // LIVE", RX + 14, RY + 74, 9, hexA(WARM, 0.62), "left", "bold", 0);
+    dText(ctx, credits + " CR", RX + RW - 14, RY + 74, 9, WARM, "right", "bold", 2);
+    const nBars = 14, bGap = 3, bX = RX + 14, bW = (RW - 28 - bGap * (nBars - 1)) / nBars, baseY = RY + 114;
+    ctx.fillStyle = hexA(WARM, 0.2);
+    ctx.fillRect(bX, baseY + 1, RW - 28, 1);
+    for (let i = 0; i < nBars; i++) {
+      const bxx = bX + i * (bW + bGap);
+      const v = Math.abs(Math.sin((Math.abs(credits) % 997) * 0.017 + i * 1.73));
+      const bh = 5 + Math.round(v * 19);
+      const col = i % 4 === 3 ? MINT : WARM;
+      ctx.fillStyle = hexA(col, 0.12);
+      ctx.fillRect(bxx, baseY - 24, bW, 24);
+      ctx.fillStyle = hexA(col, 0.82);
+      ctx.fillRect(bxx, baseY - bh, bW, bh);
+      ctx.fillStyle = "rgba(255,255,255,0.24)";
+      ctx.fillRect(bxx, baseY - bh, bW, 2);
+    }
   }
 
   function paintFlight(ctx, w, h) {
@@ -1689,9 +1709,28 @@
       return [p[0] * 0.97, p[1] - 0.052, p[2] + 0.018];
     }), 0.009, mats.neonMint, 5);
 
-    addScreen(g, tex.flight, 1.1, 0.43, mats.frame, 0, -0.615, -1.275, -0.36, 0, 0, mats.neonMint);
-    addScreen(g, tex.systems, 0.58, 0.3, mats.frame, -1.08, -0.655, -1.26, -0.36, 0.26, 0.015, mats.neonDim);
-    addScreen(g, tex.nav, 0.58, 0.3, mats.frame, 1.08, -0.655, -1.26, -0.36, -0.26, -0.015, mats.neonDim);
+    const radarMount = new THREE.Group();
+    radarMount.name = "ShipD_radar_mount";
+    radarMount.position.set(0, -0.3955, -1.28);
+    radarMount.rotation.x = -0.36;
+    g.add(radarMount);
+    addBox(radarMount, 1.10, 0.80, 0.12, mats.frame, 0, 0, -0.06);
+    addBox(radarMount, 1.06, 0.76, 0.025, mats.alloyDark, 0, 0, 0.002);
+    addBox(radarMount, 1.02, 0.72, 0.02, mats.rubber, 0, 0, 0.024);
+    addBox(radarMount, 0.56, 0.012, 0.014, mats.neonMint, 0, 0.375, 0.02);
+    addBox(radarMount, 0.56, 0.012, 0.014, mats.neonWarm, 0, -0.375, 0.02);
+    for (let s = -1; s <= 1; s += 2) {
+      addBox(radarMount, 0.045, 0.64, 0.11, mats.hullLight, s * 0.565, 0, -0.005);
+      for (let i = 0; i < 4; i++) {
+        addBox(radarMount, 0.014, 0.035, 0.014, i % 2 ? mats.neonMint : mats.neonWarm, s * 0.565, -0.21 + i * 0.14, 0.052);
+      }
+      addCyl(radarMount, 0.013, 0.013, 0.02, 6, mats.alloy, s * 0.505, 0.36, 0.03, PI / 2, 0, 0);
+      addCyl(radarMount, 0.013, 0.013, 0.02, 6, mats.alloy, s * 0.505, -0.36, 0.03, PI / 2, 0, 0);
+    }
+    g.userData.radarMount = radarMount;
+
+    addScreen(g, tex.flight, 1.00, 0.39, mats.frame, -1.25, -0.53, -1.25, -0.36, 0.30, 0, mats.neonMint);
+    addScreen(g, tex.ops, 1.00, 0.39, mats.frame, 1.25, -0.53, -1.25, -0.36, -0.30, 0, mats.neonWarm);
 
     for (let s = -1; s <= 1; s += 2) {
       for (let i = 0; i < 5; i++) {
@@ -1720,23 +1759,6 @@
       addSphere(c, 0.042, 8, 6, mats.alloy, s * 0.16, 0.24, -0.115);
       addBox(c, 0.5, 0.06, 0.14, mats.hullLight, 0, -0.035, -0.28, 0.1, 0, 0);
     }
-
-    const yoke = new THREE.Group();
-    yoke.name = "ShipD_yoke";
-    yoke.position.set(0, -0.72, -1.05);
-    g.add(yoke);
-    addCyl(yoke, 0.055, 0.075, 0.28, 8, mats.hullDeep, 0, -0.02, 0);
-    addTorus(yoke, 0.085, 0.018, 6, 8, mats.neonDim, 0, 0.07, 0, PI / 2, 0, 0);
-    addBox(yoke, 0.12, 0.1, 0.12, mats.hullLight, 0, 0.12, 0, 0, 0.4, 0);
-    addBox(yoke, 0.86, 0.06, 0.1, mats.hullDeep, 0, 0.18, -0.02);
-    addBox(yoke, 0.2, 0.11, 0.14, mats.hullLight, -0.44, 0.18, -0.02, 0, 0, -0.12);
-    addBox(yoke, 0.2, 0.11, 0.14, mats.hullLight, 0.44, 0.18, -0.02, 0, 0, 0.12);
-    addCyl(yoke, 0.036, 0.044, 0.2, 8, mats.alloyDark, -0.45, 0.3, -0.02);
-    addCyl(yoke, 0.036, 0.044, 0.2, 8, mats.alloyDark, 0.45, 0.3, -0.02);
-    addSphere(yoke, 0.052, 8, 6, mats.rubber, -0.45, 0.41, -0.02);
-    addSphere(yoke, 0.052, 8, 6, mats.rubber, 0.45, 0.41, -0.02);
-    addBox(yoke, 0.09, 0.022, 0.035, mats.neonMint, -0.36, 0.215, -0.075);
-    addBox(yoke, 0.09, 0.022, 0.035, mats.neonMint, 0.36, 0.215, -0.075);
 
     const light = new THREE.PointLight(0xa6ffd4, 1.1, 5.4, 2);
     light.position.set(0, 0.55, 0.15);
@@ -2879,8 +2901,7 @@
       const tex = makeTextures();
 
       const liveFlight = makeDynamicTexture(768, 300, paintLiveFlight);
-      const liveLog = makeDynamicTexture(512, 256, paintLiveTac);
-      const liveNav = makeDynamicTexture(512, 256, paintLiveNav);
+      const liveOps = makeDynamicTexture(768, 300, paintLiveOps);
       const shieldMaxInit = self.SHIELDMAX > 0 ? self.SHIELDMAX : 120;
       const shieldFracInit = dClamp01(self.shield / shieldMaxInit);
       const initialHud = {
@@ -2901,15 +2922,14 @@
         headingText: "000°",
       };
       liveFlight.redraw(initialHud);
-      liveLog.redraw(initialHud);
-      liveNav.redraw(initialHud);
+      liveOps.redraw(initialHud);
       tex.flight = liveFlight.texture;
-      tex.systems = liveLog.texture;
-      tex.nav = liveNav.texture;
+      tex.ops = liveOps.texture;
 
       const floorGroup = buildFloor(group, mats);
       const ceilingGroup = buildCeiling(group, mats);
       const cockpitGroup = buildCockpit(group, mats, tex);
+      const radarMount = cockpitGroup.userData.radarMount;
       const walls = buildCockpitWalls(group, mats);
       const chairGroup = buildChair(group, mats);
       const canopyGroup = buildCanopy(group, mats);
@@ -2937,6 +2957,7 @@
       group.userData.muzzles = ext.muzzles;
       group.userData.parts = [
         { id: "cockpit", label: "cockpit", desc: "кабина и приборная панель", obj: cockpitGroup },
+        { id: "radar", label: "holo radar", desc: "тактический голорадар", obj: radarMount },
         { id: "chair", label: "pilot chair", desc: "кресло пилота", obj: chairGroup },
         { id: "canopy", label: "canopy", desc: "фонарь и рама", obj: canopyGroup },
         { id: "floor", label: "floor", desc: "пол и панели", obj: floorGroup },
@@ -2960,10 +2981,23 @@
         position: [0, 0, 0],
         target: [0, 0, -10],
       };
+      group.userData.radarLayout = {
+        anchorX: 0.5,
+        anchorY: 0.66,
+        sizeRel: 0.138,
+        theme: "mint",
+        frame: {
+          style: "glass",
+          title: "TACTICAL RADAR",
+          sub: "SHIP-D // TACTICAL LINK",
+          status: "LINK // ACTIVE",
+          footerRight: "RNG 600 // SEC 01",
+        },
+      };
 
       const HUD_THROTTLE_MS = 70;
       let hudTimer = 0, hudPending = null, hudLastAt = -1e9;
-      const hudKeys = { flight: "", log: "", nav: "" };
+      const hudKeys = { flight: "", ops: "" };
       function normalizeHudData(src) {
         src = src || {};
         const speedMax = Math.max(1, dNum(src.speedMax, self.maxSpeed || 54));
@@ -2999,8 +3033,7 @@
             Math.round(d.shield), Math.round(d.shieldFrac * 100), d.shieldStatus, Math.round(d.shieldMax),
             Math.round(d.fuel), Math.round(d.fuelFrac * 100), d.sector, d.heading, d.headingText,
           ].join("|"),
-          log: d.kills + "|" + Math.round(d.credits),
-          nav: d.sector + "|" + d.heading + "|" + d.headingText,
+          ops: d.kills + "|" + Math.round(d.credits) + "|" + d.sector + "|" + d.heading + "|" + d.headingText,
         };
       }
       function applyHudNow() {
@@ -3012,8 +3045,7 @@
         const d = normalizeHudData(src);
         const k = hudKeysFor(d);
         if (k.flight !== hudKeys.flight) { hudKeys.flight = k.flight; liveFlight.redraw(d); }
-        if (k.log !== hudKeys.log) { hudKeys.log = k.log; liveLog.redraw(d); }
-        if (k.nav !== hudKeys.nav) { hudKeys.nav = k.nav; liveNav.redraw(d); }
+        if (k.ops !== hudKeys.ops) { hudKeys.ops = k.ops; liveOps.redraw(d); }
       }
       function setHudData(data) {
         if (!data) return;
@@ -3028,8 +3060,7 @@
       }
       const initHudKeys = hudKeysFor(normalizeHudData(initialHud));
       hudKeys.flight = initHudKeys.flight;
-      hudKeys.log = initHudKeys.log;
-      hudKeys.nav = initHudKeys.nav;
+      hudKeys.ops = initHudKeys.ops;
       group.userData.api = {
         setHudData: setHudData,
         setHatch: function (v) {
@@ -3108,10 +3139,10 @@
             },
           },
           {
-            id: "yoke", kind: "press", label: "штурвал", hint: "органы управления",
+            id: "radar", kind: "press", label: "тактический радар", hint: "центральный пульт",
             pos: [0, -0.3, -0.85], radius: 1.0,
-            prompt: "Взяться за штурвал",
-            run: function () { return "Штурвал: автопилот удерживает курс"; },
+            prompt: "Проверить тактический радар",
+            run: function () { return "Радар: сектор чист · канал активен"; },
           },
           {
             id: "habitat_light", kind: "toggle", label: "свет жилого отсека", hint: "потолочная панель",
