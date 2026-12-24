@@ -1777,22 +1777,23 @@
       const bounds = [-2.16, -1.08, 0, 1.08, 2.12, 2.78];
       for (let i = 0; i < bounds.length - 1; i++) {
         const zc = (bounds[i] + bounds[i + 1]) / 2;
-        const len = bounds[i + 1] - bounds[i] - 0.02;
-        addBox(g, 0.16, 1.5, len, mats.hull, side * 2.28, -0.47, zc);
-        addBox(g, 0.05, 1.4, len - 0.1, i % 2 ? mats.panel : mats.panelSoft, side * 2.16, -0.46, zc);
-        addBox(g, 0.07, 0.05, len - 0.14, mats.alloyDark, side * 2.13, 0.225, zc);
-        addBox(g, 0.03, 1.26, len - 0.06, mats.glass, side * 2.21, 0.89, zc);
+        const len = bounds[i + 1] - bounds[i] - 0.06;
+        addBox(g, 0.025, 2.40, len, mats.glass, side * 2.22, 0.32, zc);
+        addBox(g, 0.14, 0.36, len + 0.02, mats.hullDeep, side * 2.26, -1.04, zc);
+        addBox(g, 0.10, 0.055, len, mats.alloyDark, side * 2.22, -0.865, zc);
       }
       for (let i = 0; i < bounds.length; i++) {
         const z = bounds[i];
-        addBox(g, 0.13, 1.36, 0.13, mats.hullLight, side * 2.19, 0.88, z);
-        addBox(g, 0.075, 1.12, 0.035, mats.frame, side * 2.115, 0.87, z);
-        addBox(g, 0.024, 0.7, 0.028, mats.neonDim, side * 2.07, 0.87, z);
+        addBox(g, 0.10, 2.76, 0.10, mats.hullLight, side * 2.19, 0.16, z);
+        addBox(g, 0.045, 2.42, 0.04, mats.frame, side * 2.115, 0.32, z);
+        if (i > 0 && i < bounds.length - 1) {
+          addBox(g, 0.024, 0.72, 0.028, mats.neonDim, side * 2.07, 0.72, z);
+        }
       }
       addBox(g, 0.18, 0.16, 4.96, mats.hullDeep, side * 2.21, 1.6, 0.31);
       addBox(g, 0.055, 0.032, 4.82, mats.neonDim, side * 2.12, 1.512, 0.31);
-      addBox(g, 0.22, 0.11, 4.96, mats.hullDeep, side * 2.2, -1.16, 0.31);
-      addBox(g, 0.06, 0.04, 4.8, mats.alloyDark, side * 2.11, -1.09, 0.31);
+      addBox(g, 0.22, 0.11, 4.96, mats.hullDeep, side * 2.24, -1.18, 0.31);
+      addBox(g, 0.06, 0.04, 4.8, mats.alloyDark, side * 2.13, -1.10, 0.31);
 
       result[side < 0 ? "left" : "right"] = g;
     }
@@ -2981,6 +2982,7 @@
         position: [0, 0, 0],
         target: [0, 0, -10],
       };
+      group.userData.pilotView = { seatZoom: true, seatLookYaw: true };
       group.userData.radarLayout = {
         anchorX: 0.5,
         anchorY: 0.66,

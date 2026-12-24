@@ -395,6 +395,10 @@
       return colliders.length;
     }
 
+    function setSelfVisible(visible) {
+      pilotRoot.visible = !!visible;
+    }
+
     function dispose() {
       rt.keys.clear();
       if (typeof unit.dispose === "function") unit.dispose();
@@ -428,6 +432,7 @@
       followAnchor: followAnchor,
       clipStandCamera: clipStandCamera,
       resetBoom: resetBoom,
+      setSelfVisible: setSelfVisible,
       seatedEye: seatedEye,
       seatedDir: seatedDir,
       standCamPose: standCamPose,

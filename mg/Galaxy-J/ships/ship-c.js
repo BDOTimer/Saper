@@ -1419,44 +1419,30 @@
         const x = side * 2.05;
         for (let i = 0; i < 10; i++) {
           const z = -2.15 + i * 1.67;
-          const mat = i % 3 === 0 ? mats.hullMid : (i % 3 === 1 ? mats.panel : mats.panelSoft);
-          const p = addBox(wall, 0.12, 1.6, 1.56, mat, x, -0.38, z + 0.78);
-          p.receiveShadow = true;
-          for (let r = 0; r < 3; r++) {
-            addBox(wall, 0.03, 1.3, 0.07, mats.cushionDark, x - side * 0.075, -0.42, z + 0.36 + r * 0.42);
-          }
-          addBox(wall, 0.05, 0.1, 1.42, mats.frame, x - side * 0.08, 0.34, z + 0.78);
-          addBox(wall, 0.035, 0.035, 1.28, i % 2 ? mats.lampWarm : mats.lampAmber, x - side * 0.105, 0.29, z + 0.78);
-          addBox(wall, 0.19, 2.92, 0.13, mats.hull, x + side * 0.06, -0.28, z);
-          addBox(wall, 0.26, 0.1, 1.35, mats.hullDark, x + side * 0.02, -1.12, z + 0.78);
-          addBox(wall, 0.08, 1.0, 0.08, mats.trimDark, x - side * 0.04, -0.12, z + 0.1);
-          addBox(wall, 0.08, 1.0, 0.08, mats.trimDark, x - side * 0.04, -0.12, z + 1.46);
-          addBox(wall, 0.025, 1.02, 1.4, mats.glass, x, 0.92, z + 0.78);
-          addBox(wall, 0.09, 0.08, 1.52, mats.frame, x, 0.41, z + 0.78);
-          addBox(wall, 0.09, 0.08, 1.52, mats.frame, x, 1.43, z + 0.78);
-          if (i % 3 === 1) {
-            addTorus(wall, 0.14, 0.02, 8, 20, mats.trimDark, x - side * 0.09, -0.62, z + 0.78, 0, PI / 2, 0);
-            for (let s = -1; s <= 1; s++) addBox(wall, 0.02, 0.2, 0.03, mats.trimDark, x - side * 0.09, -0.62, z + 0.78 + s * 0.07);
-          }
+          const zc = z + 0.78;
+          addBox(wall, 0.025, 2.31, 1.56, mats.glass, x, 0.28, zc);
+          addBox(wall, 0.13, 0.34, 1.56, mats.hullDark, x + side * 0.02, -1.055, zc);
+          addBox(wall, 0.11, 0.07, 1.56, mats.frame, x, -0.855, zc);
+          addBox(wall, 0.09, 0.08, 1.54, mats.frame, x, 1.43, zc);
+          addBox(wall, 0.035, 0.03, 1.24, i % 2 ? mats.lampWarm : mats.lampAmber, x - side * 0.105, 0.29, zc);
           if (i % 2 === 0) {
             for (let l = 0; l < 3; l++) {
-              addBox(wall, 0.02, 0.02, 0.02, l === 1 ? mats.lampGreen : mats.lampAmber, x - side * 0.1, -0.95, z + 0.4 + l * 0.09);
+              addBox(wall, 0.02, 0.02, 0.02, l === 1 ? mats.lampGreen : mats.lampAmber, x - side * 0.1, -0.96, z + 0.52 + l * 0.09);
             }
-            addBox(wall, 0.02, 0.22, 0.4, mats.hullDark, x - side * 0.08, -0.75, z + 1.1);
-            for (let v = 0; v < 4; v++) addBox(wall, 0.015, 0.02, 0.36, mats.trimDark, x - side * 0.095, -0.83 + v * 0.055, z + 1.1);
           }
-          if (i % 3 === 2) {
-            addSign(wall, placards[i % 4], 0.3, 0.075, x - side * 0.1, 0.05, z + 0.78, side < 0 ? PI / 2 : -PI / 2);
+          if (i < 9) {
+            const zr = z + 1.67;
+            addBox(wall, 0.11, 2.62, 0.11, mats.frame, x, 0.12, zr);
+            addBox(wall, 0.035, 2.31, 0.03, mats.trimDark, x - side * 0.07, 0.28, zr);
+            if (i % 3 === 0) addBox(wall, 0.02, 0.72, 0.025, mats.lampWarm, x - side * 0.09, 0.46, zr);
           }
         }
-        addCyl(wall, 0.035, 0.035, 16.6, 8, mats.trim, x - side * 0.15, -0.83, 6.0, PI / 2, 0, 0);
-        addCyl(wall, 0.022, 0.022, 16.5, 7, mats.trim, x - side * 0.18, -0.68, 6.0, PI / 2, 0, 0);
-        addCyl(wall, 0.05, 0.05, 4.8, 8, mats.trim, x - side * 0.14, 0.05, 4.1, PI / 2, 0, 0);
-        addCyl(wall, 0.04, 0.04, 4.2, 8, mats.trimDark, x - side * 0.14, 0.05, 9.1, PI / 2, 0, 0);
+        addCyl(wall, 0.035, 0.035, 16.6, 8, mats.trim, x - side * 0.16, -0.95, 6.0, PI / 2, 0, 0);
+        addCyl(wall, 0.022, 0.022, 16.5, 7, mats.trim, x - side * 0.17, -0.83, 6.0, PI / 2, 0, 0);
         for (let z = 2.0; z <= 12.0; z += 2.5) {
-          addTorus(wall, 0.055, 0.014, 6, 14, mats.trimDark, x - side * 0.14, 0.05, z, 0, 0, 0);
+          addTorus(wall, 0.055, 0.014, 6, 14, mats.trimDark, x - side * 0.16, -0.95, z, 0, 0, 0);
         }
-        for (let z = -1.0; z <= 13.5; z += 2.4) addBox(wall, 0.06, 0.05, 0.22, mats.lampWarm, x - side * 0.12, 0.62, z);
+        for (let z = -1.0; z <= 13.5; z += 2.4) addBox(wall, 0.06, 0.045, 0.22, mats.lampWarm, x - side * 0.1, -0.8, z);
       }
       buildSideWall(wallLGroup, -1);
       buildSideWall(wallRGroup, 1);
@@ -2150,6 +2136,7 @@
       group.userData.shipModel = "ship-c.js";
       group.userData.cameraMode = "pilot";
       group.userData.cameraView = { position: [0, 0, 0], target: [0, 0, -10] };
+      group.userData.pilotView = { seatZoom: true, seatLookYaw: true };
       group.userData.radarLayout = {
         anchorX: 0.5,
         anchorY: 0.66,

@@ -64,6 +64,8 @@ class RadarHolo
     #frameCtx;
     #frameTexture;
 
+    #viewZoom = 1;
+
     #range;
     #size;
     #flattenY;
@@ -211,6 +213,14 @@ class RadarHolo
         this.applyProfile(next);
     }
 
+    setViewZoom(zoom)
+    {
+        const z = Number.isFinite(+zoom) && +zoom > 0.1 ? +zoom : 1;
+        if (Math.abs(z - this.#viewZoom) < 1e-4) return;
+        this.#viewZoom = z;
+        this.#applyLayout();
+    }
+
     setTheme(theme)
     {
         const name = RADAR_THEMES[theme] ? theme : "cyan";
@@ -335,10 +345,11 @@ class RadarHolo
         const h = window.innerHeight;
         const lay = this.#layout;
 
-        const px = (lay.anchorX - 0.5) * w;
-        const py = (0.5 - lay.anchorY) * h;
+        const vz = this.#viewZoom || 1;
+        const px = (lay.anchorX - 0.5) * w * vz;
+        const py = (0.5 - lay.anchorY) * h * vz;
         const radius = lay.sizeRel != null ? Math.max(24, lay.sizeRel * h) : this.#size;
-        const k = radius / this.#size;
+        const k = (radius / this.#size) * vz;
 
         this.#group.position.set(px, py, -140);
         this.#group.scale.set(k, k * this.#flattenY, k);

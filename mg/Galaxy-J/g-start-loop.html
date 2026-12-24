@@ -1214,6 +1214,11 @@ GJ.export("HUD", HUD);
     const _pilotViewPos = new THREE.Vector3();
     const _pilotViewQuat = new THREE.Quaternion();
     const _pilotLandQuat = new THREE.Quaternion();
+    const PILOT_SEAT_LOOK_MAX = 1.55;
+    const PILOT_SEAT_LOOK_SENS = 0.0030;
+    const PILOT_SEAT_ZOOM_MIN = 0.68;
+    const PILOT_SEAT_ZOOM_MAX = 1.55;
+    const PILOT_SEAT_ZOOM_STEP = 0.0011;
     const pilotState = {
         cam: new THREE.Vector3(),
         target: new THREE.Vector3(),
@@ -1232,8 +1237,12 @@ GJ.export("HUD", HUD);
         invLand: new THREE.Quaternion(),
         mat4: new THREE.Matrix4(),
         drag: false,
+        dragMode: "",
         lastX: 0,
         lastY: 0,
+        lookYaw: 0,
+        zoom: 1,
+        zoomTarget: 1,
         applied: false,
     };
 
@@ -1247,11 +1256,36 @@ GJ.export("HUD", HUD);
         return !p || (p.isSeated() && !p.isFlying());
     }
 
+    function pilotViewBlocked() {
+        return HELP.isOpen() || F4PANEL.isOpen() || F5PANEL.isOpen()
+            || SHIP_TEST.isOpen() || TESTS.isOpen() || ENEMIES_PANEL.isOpen() || EQUIPMENT.isOpen() || GALAXY.isOpen();
+    }
+
+    function pilotViewFlags() {
+        return (player && player.userData && player.userData.pilotView) || null;
+    }
+
     function pilotOrbitAllowed() {
         const p = getPilot();
-        return !!p && !p.isSeated() && !p.isFlying() && !pers.dead
-            && !HELP.isOpen() && !F4PANEL.isOpen() && !F5PANEL.isOpen()
-            && !SHIP_TEST.isOpen() && !TESTS.isOpen() && !ENEMIES_PANEL.isOpen() && !EQUIPMENT.isOpen() && !GALAXY.isOpen();
+        return !!p && !p.isSeated() && !p.isFlying() && !pers.dead && !pilotViewBlocked();
+    }
+
+    function pilotSeatLookAllowed() {
+        const p = getPilot();
+        const v = pilotViewFlags();
+        return !!p && !!v && !!v.seatLookYaw && p.isSeated() && !p.isFlying() && !pers.dead && !pilotViewBlocked();
+    }
+
+    function pilotSeatZoomAllowed() {
+        const p = getPilot();
+        const v = pilotViewFlags();
+        return !!p && !!v && !!v.seatZoom && p.isSeated() && !p.isFlying() && !pers.dead && !pilotViewBlocked();
+    }
+
+    function pilotSeatOverlayHidden() {
+        const p = getPilot();
+        const v = pilotViewFlags();
+        return !!p && p.isSeated() && !!v && !!v.seatLookYaw && Math.abs(pilotState.lookYaw) > 0.03;
     }
 
     function pilotLandQuat(outQ) {
@@ -1262,6 +1296,10 @@ GJ.export("HUD", HUD);
     function pilotSeatedPose(p) {
         p.seatedEye(pilotState.pos);
         p.seatedDir(pilotState.dir);
+        const v = pilotViewFlags();
+        if (v && v.seatLookYaw && pilotState.lookYaw !== 0) {
+            pilotState.dir.applyAxisAngle(_pilotUp, -pilotState.lookYaw);
+        }
         pilotState.look.copy(pilotState.pos).addScaledVector(pilotState.dir, 10);
         pilotState.cam.copy(pilotState.pos);
         pilotState.target.copy(pilotState.look);
@@ -1280,9 +1318,38 @@ GJ.export("HUD", HUD);
         pilotState.look.copy(pilotState.target);
     }
 
+    function applySeatZoom(dt, snap) {
+        const p = getPilot();
+        const v = pilotViewFlags();
+        const active = !!(p && v && v.seatZoom && p.isSeated() && !p.isFlying() && !pers.dead);
+        const target = active ? pilotState.zoomTarget : 1;
+        if (snap) {
+            pilotState.zoom = target;
+        } else {
+            const step = 1 - Math.exp(-12 * Math.min(Math.max(dt || 0, 0), 0.05));
+            pilotState.zoom += (target - pilotState.zoom) * step;
+            if (Math.abs(target - pilotState.zoom) < 0.0005) pilotState.zoom = target;
+        }
+        const zoomChanged = camera.zoom !== pilotState.zoom;
+        const cockpitZoomChanged = cockpitCamera.zoom !== pilotState.zoom;
+        if (zoomChanged) {
+            camera.zoom = pilotState.zoom;
+            camera.updateProjectionMatrix();
+        }
+        if (cockpitZoomChanged) {
+            cockpitCamera.zoom = pilotState.zoom;
+            cockpitCamera.updateProjectionMatrix();
+        }
+    }
+
     function resetPilotView() {
         pilotState.drag = false;
+        pilotState.dragMode = "";
+        pilotState.lookYaw = 0;
+        pilotState.zoom = 1;
+        pilotState.zoomTarget = 1;
         pilotState.applied = false;
+        applySeatZoom(0, true);
         const p = getPilot();
         if (!p) return;
         pilotSnapPose(p);
@@ -1293,6 +1360,12 @@ GJ.export("HUD", HUD);
         if (!p || p.isFlying()) return;
         pilotState.fromPos.copy(pilotState.pos);
         pilotState.fromTarget.copy(pilotState.look);
+        pilotState.drag = false;
+        pilotState.dragMode = "";
+        pilotState.lookYaw = 0;
+        pilotState.zoom = 1;
+        pilotState.zoomTarget = 1;
+        applySeatZoom(0, true);
         if (p.isSeated()) {
             p.standCamPose(pilotState.toPos, pilotState.toTarget);
             p.clampCamPos(pilotState.toPos);
@@ -1301,7 +1374,6 @@ GJ.export("HUD", HUD);
             p.seatedDir(pilotState.dir);
             pilotState.toTarget.copy(pilotState.toPos).addScaledVector(pilotState.dir, 10);
         }
-        pilotState.drag = false;
         p.toggle();
         p.clearKeys();
     }
@@ -1356,6 +1428,7 @@ GJ.export("HUD", HUD);
         if (!p.isSeated() && !p.isFlying() && !pers.dead) pilotSyncKeys(p);
         else p.clearKeys();
         p.update(dt, time);
+        if (typeof p.setSelfVisible === "function") p.setSelfVisible(p.progress() < 0.75);
         if (wasFlying && !p.isFlying()) {
             pilotSnapPose(p);
         } else if (p.isFlying()) {
@@ -1375,6 +1448,7 @@ GJ.export("HUD", HUD);
             p.clipStandCamera(stepDt, pilotState.cam, pilotState.pos);
             pilotState.look.copy(pilotState.target);
         }
+        applySeatZoom(dt, false);
     }
 
     function applyPilotView() {
@@ -1442,33 +1516,86 @@ GJ.export("HUD", HUD);
         pilotState.cam.copy(pilotState.target).add(_pilotOffset);
     }
 
+    function pilotSeatLook(dx) {
+        pilotState.lookYaw = THREE.MathUtils.clamp(
+            pilotState.lookYaw + dx * PILOT_SEAT_LOOK_SENS,
+            -PILOT_SEAT_LOOK_MAX,
+            PILOT_SEAT_LOOK_MAX
+        );
+    }
+
+    function pilotSeatZoom(deltaY) {
+        if (!deltaY) return;
+        pilotState.zoomTarget = THREE.MathUtils.clamp(
+            pilotState.zoomTarget * Math.exp(-deltaY * PILOT_SEAT_ZOOM_STEP),
+            PILOT_SEAT_ZOOM_MIN,
+            PILOT_SEAT_ZOOM_MAX
+        );
+    }
+
     renderer.domElement.addEventListener("mousedown", (e) => {
-        if (e.button !== 0 || !pilotOrbitAllowed()) return;
-        pilotState.drag = true;
+        if (e.button !== 0) return;
+        if (pilotOrbitAllowed()) {
+            pilotState.drag = true;
+            pilotState.dragMode = "orbit";
+        } else if (pilotSeatLookAllowed()) {
+            pilotState.drag = true;
+            pilotState.dragMode = "look";
+        } else {
+            return;
+        }
         pilotState.lastX = e.clientX;
         pilotState.lastY = e.clientY;
     });
 
     addEventListener("mousemove", (e) => {
         if (!pilotState.drag) return;
-        if (!pilotOrbitAllowed()) {
-            pilotState.drag = false;
-            return;
+        if (pilotState.dragMode === "orbit") {
+            if (!pilotOrbitAllowed()) {
+                pilotState.drag = false;
+                pilotState.dragMode = "";
+                return;
+            }
+            const dx = e.clientX - pilotState.lastX;
+            const dy = e.clientY - pilotState.lastY;
+            pilotState.lastX = e.clientX;
+            pilotState.lastY = e.clientY;
+            if (dx !== 0 || dy !== 0) pilotOrbit(dx, dy);
+        } else if (pilotState.dragMode === "look") {
+            if (!pilotSeatLookAllowed()) {
+                pilotState.drag = false;
+                pilotState.dragMode = "";
+                return;
+            }
+            const dx = e.clientX - pilotState.lastX;
+            pilotState.lastX = e.clientX;
+            pilotState.lastY = e.clientY;
+            if (dx !== 0) pilotSeatLook(dx);
         }
-        const dx = e.clientX - pilotState.lastX;
-        const dy = e.clientY - pilotState.lastY;
-        pilotState.lastX = e.clientX;
-        pilotState.lastY = e.clientY;
-        if (dx !== 0 || dy !== 0) pilotOrbit(dx, dy);
     });
 
-    addEventListener("mouseup", () => { pilotState.drag = false; });
-    addEventListener("blur", () => { pilotState.drag = false; });
+    function endPilotDrag() {
+        if (pilotState.dragMode === "look" && Math.abs(pilotState.lookYaw) < 0.08) {
+            pilotState.lookYaw = 0;
+        }
+        pilotState.drag = false;
+        pilotState.dragMode = "";
+    }
+
+    addEventListener("mouseup", endPilotDrag);
+    addEventListener("blur", endPilotDrag);
 
     renderer.domElement.addEventListener("wheel", (e) => {
-        if (!pilotOrbitAllowed()) return;
-        e.preventDefault();
-        pilotZoom(e.deltaY);
+        const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+        if (pilotOrbitAllowed()) {
+            e.preventDefault();
+            pilotZoom(dy);
+            return;
+        }
+        if (pilotSeatZoomAllowed()) {
+            e.preventDefault();
+            pilotSeatZoom(dy);
+        }
     }, { passive: false });
 
     syncPilotCameraNear();
@@ -1486,6 +1613,15 @@ GJ.export("HUD", HUD);
         s.near = cockpitCamera.near;
         s.applied = pilotState.applied;
         s.drag = pilotState.drag;
+        s.dragMode = pilotState.dragMode;
+        s.lookYaw = pilotState.lookYaw;
+        s.zoom = pilotState.zoom;
+        s.zoomTarget = pilotState.zoomTarget;
+        s.cameraZoom = camera.zoom;
+        s.cockpitZoom = cockpitCamera.zoom;
+        s.selfVisible = !!(p.pilotRoot && p.pilotRoot.visible);
+        s.overlayHidden = pilotSeatOverlayHidden();
+        s.pilotView = pilotViewFlags();
         s.playerPos = player.position.toArray();
         s.playerQuat = player.quaternion.toArray();
         const wp = new THREE.Vector3();
@@ -3081,7 +3217,8 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         renderCockpit();
         restorePilotView();
         explosionSystem.update(dt);
-        radar.render(); 
+        if (radar && typeof radar.setViewZoom === "function") radar.setViewZoom(pilotState.zoom);
+        if (!pilotSeatOverlayHidden()) radar.render();
 
         requestAnimationFrame(animate);
     }
