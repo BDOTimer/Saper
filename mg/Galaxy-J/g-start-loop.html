@@ -1097,6 +1097,7 @@ GJ.export("HUD", HUD);
 
     let topPanelAttached = null;
     let topPanelHudBound = false;
+    let radarPanelState = null;
     const _topRay = new THREE.Raycaster();
     const _topNdc = new THREE.Vector2();
 
@@ -1144,17 +1145,64 @@ GJ.export("HUD", HUD);
         }
     }
 
+    function attachRadarPanel(root) {
+        const mount = root && root.userData ? root.userData.radarMount : null;
+        const spec = root && root.userData ? root.userData.radarPanel : null;
+        if (!mount || !spec || !radar) return;
+        const width = Math.max(0.1, Number(spec.width) || 1.02);
+        const height = Math.max(0.1, Number(spec.height) || 0.68);
+        const z = Number.isFinite(+spec.z) ? +spec.z : 0.05;
+        const target = new THREE.WebGLRenderTarget(960, 640, {
+            minFilter: THREE.LinearFilter,
+            magFilter: THREE.LinearFilter,
+            format: THREE.RGBAFormat,
+            type: THREE.UnsignedByteType,
+            depthBuffer: true,
+            stencilBuffer: false,
+        });
+        target.texture.generateMipmaps = false;
+        const material = new THREE.MeshBasicMaterial({
+            map: target.texture,
+            transparent: true,
+            depthWrite: false,
+            toneMapped: false,
+            side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+        mesh.name = "Ship_radar_panel";
+        mesh.position.set(0, 0, z);
+        mesh.renderOrder = 8;
+        mesh.frustumCulled = false;
+        mount.add(mesh);
+        radarPanelState = { root, mount, mesh, target, material };
+        if (root.userData) root.userData.radarPanelMesh = mesh;
+    }
+
+    function detachRadarPanel(root) {
+        const st = radarPanelState;
+        if (!st || (root && st.root !== root)) return;
+        if (st.mesh.parent) st.mesh.parent.remove(st.mesh);
+        if (st.mesh.geometry && typeof st.mesh.geometry.dispose === "function") st.mesh.geometry.dispose();
+        if (st.material && typeof st.material.dispose === "function") st.material.dispose();
+        if (st.target && typeof st.target.dispose === "function") st.target.dispose();
+        if (st.root && st.root.userData) st.root.userData.radarPanelMesh = null;
+        radarPanelState = null;
+    }
+
     function attachShipOverlays(root) {
         const panel = root && root.userData ? root.userData.topPanel : null;
-        if (!panel) return;
-        if (panel.parent && panel.parent !== cockpitCamera) panel.parent.remove(panel);
-        cockpitCamera.add(panel);
-        topPanelAttached = panel;
-        layoutShipOverlays();
-        syncShipTopPanel();
+        if (panel) {
+            if (panel.parent && panel.parent !== cockpitCamera) panel.parent.remove(panel);
+            cockpitCamera.add(panel);
+            topPanelAttached = panel;
+            layoutShipOverlays();
+            syncShipTopPanel();
+        }
+        attachRadarPanel(root);
     }
 
     function detachShipOverlays(root) {
+        detachRadarPanel(root);
         const panel = root && root.userData ? root.userData.topPanel : null;
         if (panel) {
             if (panel.parent) panel.parent.remove(panel);
@@ -1393,12 +1441,6 @@ GJ.export("HUD", HUD);
         const p = getPilot();
         const v = pilotViewFlags();
         return !!p && !!v && !!v.seatZoom && p.isSeated() && !p.isFlying() && !pers.dead && !pilotViewBlocked();
-    }
-
-    function pilotSeatOverlayHidden() {
-        const p = getPilot();
-        const v = pilotViewFlags();
-        return !!p && p.isSeated() && !!v && !!v.seatLookYaw && Math.abs(pilotState.lookYaw) > 0.03;
     }
 
     function pilotLandQuat(outQ) {
@@ -1755,7 +1797,10 @@ GJ.export("HUD", HUD);
         s.cameraZoom = camera.zoom;
         s.cockpitZoom = cockpitCamera.zoom;
         s.selfVisible = !!(p.pilotRoot && p.pilotRoot.visible);
-        s.overlayHidden = pilotSeatOverlayHidden();
+        s.overlayHidden = false;
+        s.radarPanel = !!radarPanelState;
+        s.radarPanelAttached = !!(radarPanelState && radarPanelState.mesh && radarPanelState.mesh.parent);
+        s.radarPanelMap = !!(radarPanelState && radarPanelState.material && radarPanelState.material.map);
         s.pilotView = pilotViewFlags();
         s.playerPos = player.position.toArray();
         s.playerQuat = player.quaternion.toArray();
@@ -3340,6 +3385,10 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         updateHUD();
 
         updateRadar(dt);
+        if (radar && !radarPanelState && typeof radar.setViewZoom === "function") radar.setViewZoom(pilotState.zoom);
+        if (radar && radarPanelState && typeof radar.renderToTarget === "function") {
+            radar.renderToTarget(renderer, radarPanelState.target, 960, 640);
+        }
 
         BREATH.end(camera, time);   // «дыхание» камеры перед рендером
 
@@ -3352,8 +3401,7 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         renderCockpit();
         restorePilotView();
         explosionSystem.update(dt);
-        if (radar && typeof radar.setViewZoom === "function") radar.setViewZoom(pilotState.zoom);
-        if (!pilotSeatOverlayHidden()) radar.render();
+        if (radar && !radarPanelState) radar.render();
 
         requestAnimationFrame(animate);
     }

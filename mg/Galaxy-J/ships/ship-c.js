@@ -1577,6 +1577,7 @@
       radarMount.position.set(0, -0.468, -1.28);
       radarMount.rotation.x = -0.36;
       cockpitGroup.add(radarMount);
+      group.userData.radarMount = radarMount;
       addBox(radarMount, 1.16, 0.84, 0.14, mats.frame, 0, 0, -0.07);
       addBox(radarMount, 1.10, 0.78, 0.03, mats.hullDark, 0, 0, 0.005);
       addBox(radarMount, 1.02, 0.70, 0.02, mats.rubber, 0, 0, 0.03);
@@ -2282,6 +2283,7 @@
       group.userData.cameraMode = "pilot";
       group.userData.cameraView = { position: [0, 0, 0], target: [0, 0, -10] };
       group.userData.pilotView = { seatZoom: true, seatLookYaw: true };
+      group.userData.radarPanel = { width: 1.02, height: 0.68, z: 0.05 };
       group.userData.radarLayout = {
         anchorX: 0.5,
         anchorY: 0.66,

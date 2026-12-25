@@ -2989,6 +2989,7 @@
       const ceilingGroup = buildCeiling(group, mats);
       const cockpitGroup = buildCockpit(group, mats, tex);
       const radarMount = cockpitGroup.userData.radarMount;
+      group.userData.radarMount = radarMount;
       const walls = buildCockpitWalls(group, mats);
       const chairGroup = buildChair(group, mats);
       const canopyGroup = buildCanopy(group, mats);
@@ -3044,6 +3045,7 @@
         target: [0, 0, -10],
       };
       group.userData.pilotView = { seatZoom: true, seatLookYaw: true };
+      group.userData.radarPanel = { width: 1.02, height: 0.68, z: 0.05 };
       group.userData.radarLayout = {
         anchorX: 0.5,
         anchorY: 0.66,

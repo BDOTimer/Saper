@@ -715,6 +715,50 @@ class RadarHolo
         r.autoClear = true;
     }
 
+    renderToTarget(renderer, target, width, height)
+    {
+        if (!renderer || !target) return;
+        const w = Math.max(1, width || 960);
+        const h = Math.max(1, height || 640);
+        const cam = this.#camera;
+        const oldLeft = cam.left, oldRight = cam.right, oldTop = cam.top, oldBottom = cam.bottom;
+
+        cam.left = -w / 2;
+        cam.right = w / 2;
+        cam.top = h / 2;
+        cam.bottom = -h / 2;
+        cam.updateProjectionMatrix();
+
+        const k = w / (2.4 * this.#size);
+        this.#group.position.set(0, 0, -140);
+        this.#group.scale.set(k, k * this.#flattenY, k);
+        this.#frameGroup.position.set(0, 0, -150);
+        this.#frameGroup.scale.set(k, k, 1);
+        this.#frameGroup.visible = !!this.#layout.frame;
+
+        const prevTarget = renderer.getRenderTarget();
+        const prevAutoClear = renderer.autoClear;
+        const prevClearColor = new THREE.Color();
+        renderer.getClearColor(prevClearColor);
+        const prevClearAlpha = renderer.getClearAlpha();
+
+        renderer.setRenderTarget(target);
+        renderer.setClearColor(0x000000, 0);
+        renderer.autoClear = false;
+        renderer.clear();
+        renderer.render(this.#scene, cam);
+        renderer.setRenderTarget(prevTarget);
+        renderer.setClearColor(prevClearColor, prevClearAlpha);
+        renderer.autoClear = prevAutoClear;
+
+        cam.left = oldLeft;
+        cam.right = oldRight;
+        cam.top = oldTop;
+        cam.bottom = oldBottom;
+        cam.updateProjectionMatrix();
+        this.#applyLayout();
+    }
+
     dispose()
     {
         window.removeEventListener("resize", this._onResize);
