@@ -1778,7 +1778,7 @@
       for (let i = 0; i < bounds.length - 1; i++) {
         const zc = (bounds[i] + bounds[i + 1]) / 2;
         const len = bounds[i + 1] - bounds[i] - 0.06;
-        addBox(g, 0.025, 2.40, len, mats.glass, side * 2.22, 0.32, zc);
+        addMesh(g, new THREE.PlaneGeometry(len, 2.40), mats.canopy, side * 2.22, 0.32, zc, 0, side * PI / 2, 0);
         addBox(g, 0.14, 0.36, len + 0.02, mats.hullDeep, side * 2.26, -1.04, zc);
         addBox(g, 0.10, 0.055, len, mats.alloyDark, side * 2.22, -0.865, zc);
       }
@@ -1894,6 +1894,64 @@
       return [0, p[1] + 0.062, p[2]];
     }), 0.014, mats.neonDim, 5);
 
+    return g;
+  }
+
+  function buildReticle(parent) {
+    const g = new THREE.Group();
+    g.name = "ShipD_reticle";
+    parent.add(g);
+    const tex = makeTexture(256, 256, function (ctx, w, h) {
+      ctx.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+      ctx.strokeStyle = UI.mint;
+      ctx.fillStyle = UI.mint;
+      ctx.shadowColor = UI.mint;
+      ctx.shadowBlur = 10;
+      ctx.lineCap = "round";
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.38;
+      ctx.setLineDash([6, 8]);
+      ctx.beginPath(); ctx.arc(cx, cy, 96, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(cx, 14); ctx.lineTo(cx, 78);
+      ctx.moveTo(cx, 178); ctx.lineTo(cx, 242);
+      ctx.moveTo(14, cy); ctx.lineTo(78, cy);
+      ctx.moveTo(178, cy); ctx.lineTo(242, cy);
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(cx, cy, 44, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(cx - 62, cy - 62); ctx.lineTo(cx - 44, cy - 44);
+      ctx.moveTo(cx + 62, cy - 62); ctx.lineTo(cx + 44, cy - 44);
+      ctx.moveTo(cx - 62, cy + 62); ctx.lineTo(cx - 44, cy + 44);
+      ctx.moveTo(cx + 62, cy + 62); ctx.lineTo(cx + 44, cy + 44);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.shadowBlur = 0;
+    });
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      depthTest: true,
+      toneMapped: false,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.52), mat);
+    mesh.name = "ShipD_reticle_mesh";
+    mesh.position.set(0, 0.2418, -3.05);
+    mesh.renderOrder = 12;
+    g.add(mesh);
+    g.userData.mesh = mesh;
     return g;
   }
 
@@ -2934,6 +2992,8 @@
       const walls = buildCockpitWalls(group, mats);
       const chairGroup = buildChair(group, mats);
       const canopyGroup = buildCanopy(group, mats);
+      const reticleGroup = buildReticle(canopyGroup);
+      group.userData.reticle = reticleGroup;
       const habitatGroup = buildHabitat(group, mats, tex);
       const cargoGroup = buildCargo(group, mats, tex);
       const airlockGroup = buildAirlock(group, mats, tex);
@@ -2961,6 +3021,7 @@
         { id: "radar", label: "holo radar", desc: "тактический голорадар", obj: radarMount },
         { id: "chair", label: "pilot chair", desc: "кресло пилота", obj: chairGroup },
         { id: "canopy", label: "canopy", desc: "фонарь и рама", obj: canopyGroup },
+        { id: "reticle", label: "reticle", desc: "прицел на фонаре", obj: reticleGroup },
         { id: "floor", label: "floor", desc: "пол и панели", obj: floorGroup },
         { id: "ceiling", label: "ceiling", desc: "потолок и свет", obj: ceilingGroup },
         { id: "wallL", label: "wall L", desc: "левый борт", obj: walls.left },

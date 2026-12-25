@@ -641,6 +641,107 @@
     ctx.fillStyle = hexA(HEX.amber, 0.95);
     ctx.fillText("WPN READY", cx, h - 22);
   }
+  function paintTopPanel(ctx, w, h, st) {
+    st = st || {};
+    const D = !!st.D, S = !!st.S;
+    const pulseD = !!st.pulseD && D;
+    const pulseS = !!st.pulseS && S;
+    const hover = !!st.hoverF1;
+    const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+    const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+    const P = HEX.green, R = HEX.red;
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    roundRect(ctx, 6, 6, w - 12, h - 12, 30);
+    const bg = ctx.createLinearGradient(0, 6, 0, h - 6);
+    bg.addColorStop(0, "rgba(8,34,22,0.90)");
+    bg.addColorStop(0.55, "rgba(3,16,10,0.94)");
+    bg.addColorStop(1, "rgba(1,8,5,0.96)");
+    ctx.fillStyle = bg; ctx.fill();
+    ctx.shadowColor = P; ctx.shadowBlur = hover ? 24 : 14;
+    ctx.strokeStyle = hexA(P, hover ? 0.95 : 0.55); ctx.lineWidth = 3; ctx.stroke();
+    ctx.shadowBlur = 0;
+    roundRect(ctx, 13, 13, w - 26, h - 26, 24);
+    ctx.strokeStyle = hexA(P, 0.16); ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.save();
+    roundRect(ctx, 6, 6, w - 12, h - 12, 30); ctx.clip();
+    ctx.fillStyle = hexA(P, 0.035);
+    for (let y = 10; y < h; y += 4) ctx.fillRect(6, y, w - 12, 1);
+    ctx.restore();
+    ctx.strokeStyle = hexA(P, 0.22); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(320, 34); ctx.lineTo(320, h - 34); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(704, 34); ctx.lineTo(704, h - 34); ctx.stroke();
+
+    const bx = 24, by = 48, bw = 272, bh = 160;
+    roundRect(ctx, bx, by, bw, bh, 24);
+    ctx.fillStyle = hover ? hexA(P, 0.24) : hexA(P, 0.09); ctx.fill();
+    ctx.shadowColor = P; ctx.shadowBlur = hover ? 20 : 8;
+    ctx.strokeStyle = hexA(P, hover ? 1 : 0.62); ctx.lineWidth = hover ? 4 : 3; ctx.stroke();
+    ctx.shadowBlur = 0;
+    roundRect(ctx, bx + 18, by + 32, 92, 96, 16);
+    ctx.fillStyle = hover ? "#c8ffe0" : "#33ff88"; ctx.fill();
+    ctx.strokeStyle = "#0a2a18"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.fillStyle = "#03140b";
+    ctx.font = "bold 44px Orbitron, 'Share Tech Mono', Consolas, monospace";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("F1", bx + 64, by + 82);
+    ctx.textAlign = "left";
+    ctx.font = "bold 32px Orbitron, 'Share Tech Mono', Consolas, monospace";
+    glowText(ctx, "ПОМОЩЬ", bx + 128, by + 64, "#e6fff3", 8);
+    ctx.font = "bold 15px 'Share Tech Mono', Consolas, monospace";
+    ctx.fillStyle = hexA(P, 0.72);
+    ctx.fillText("СПРАВКА // HELP", bx + 130, by + 104);
+
+    const cx = 512;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.font = "bold 19px 'Share Tech Mono', Consolas, monospace";
+    ctx.fillStyle = hexA(P, 0.72);
+    ctx.fillText("ЗВЁЗДНАЯ СИСТЕМА:", cx, 66);
+    const sys = (st.system == null || st.system === "") ? " . . ." : String(st.system);
+    let fs = 42;
+    ctx.font = "bold " + fs + "px Orbitron, 'Share Tech Mono', Consolas, monospace";
+    while (fs > 16 && ctx.measureText(sys).width > 330) {
+      fs -= 2;
+      ctx.font = "bold " + fs + "px Orbitron, 'Share Tech Mono', Consolas, monospace";
+    }
+    glowText(ctx, sys, cx, 128, "#ecfff4", 10);
+    ctx.strokeStyle = hexA(P, 0.35); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(cx - 150, 174); ctx.lineTo(cx + 150, 174); ctx.stroke();
+    ctx.font = "bold 14px 'Share Tech Mono', Consolas, monospace";
+    ctx.fillStyle = hexA(P, 0.55);
+    ctx.fillText("NAV // SYSTEM LINK", cx, 200);
+
+    function drawInd(x, y, letter, caption, on, pulseOn, colorHex) {
+      const r = 44 + (pulseOn ? pulse * 3 : 0);
+      const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+      if (on) {
+        g.addColorStop(0, hexA(colorHex, 0.55));
+        g.addColorStop(1, hexA(colorHex, 0.18));
+      } else {
+        g.addColorStop(0, "rgba(120,120,120,0.35)");
+        g.addColorStop(1, "rgba(40,40,40,0.55)");
+      }
+      ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = g; ctx.fill();
+      ctx.shadowColor = on ? colorHex : "rgba(0,0,0,0.6)";
+      ctx.shadowBlur = on ? (pulseOn ? 18 + pulse * 12 : 14) : 6;
+      ctx.strokeStyle = on ? colorHex : "rgba(160,160,160,0.55)";
+      ctx.lineWidth = on ? 4 : 2;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.font = "bold 40px Orbitron, 'Share Tech Mono', Consolas, monospace";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillStyle = on ? (letter === "D" ? "#d6ffe6" : "#ffdede") : "#b9b9b9";
+      if (on) { ctx.shadowColor = colorHex; ctx.shadowBlur = 10; }
+      ctx.fillText(letter, x, y + 2);
+      ctx.shadowBlur = 0;
+      ctx.font = "bold 13px 'Share Tech Mono', Consolas, monospace";
+      ctx.fillStyle = on ? hexA(colorHex, 0.85) : "rgba(160,160,160,0.55)";
+      ctx.fillText(caption, x, y + 68);
+    }
+    drawInd(800, 112, "D", "DOCK", D, pulseD, P);
+    drawInd(924, 112, "S", "SAVE", S, pulseS, R);
+    ctx.restore();
+  }
   function clamp01(v) {
     const n = Number(v);
     if (!isFinite(n)) return 0;
@@ -1420,7 +1521,7 @@
         for (let i = 0; i < 10; i++) {
           const z = -2.15 + i * 1.67;
           const zc = z + 0.78;
-          addBox(wall, 0.025, 2.31, 1.56, mats.glass, x, 0.28, zc);
+          addMesh(wall, geo("P1.56|2.31", function () { return new THREE.PlaneGeometry(1.56, 2.31); }), mats.glass, x, 0.28, zc, 0, side * PI / 2, 0);
           addBox(wall, 0.13, 0.34, 1.56, mats.hullDark, x + side * 0.02, -1.055, zc);
           addBox(wall, 0.11, 0.07, 1.56, mats.frame, x, -0.855, zc);
           addBox(wall, 0.09, 0.08, 1.54, mats.frame, x, 1.43, zc);
@@ -1585,6 +1686,50 @@
       addMesh(hudGroup, geo("P0.5|0.28", function () { return new THREE.PlaneGeometry(0.5, 0.28); }), hudMat, 0, 0.1, -0.95, -0.06, 0, 0);
       addBox(hudGroup, 0.06, 0.02, 0.04, mats.hullDark, 0, -0.06, -0.93);
       addBox(hudGroup, 0.02, 0.14, 0.015, mats.trimDark, 0, 0.01, -0.945, -0.06, 0, 0);
+
+      /* -------------------- 3D top panel (F1 / system / D-S) ---------------- */
+      const topPanelState = { D: false, S: false, pulseD: false, pulseS: false, system: " . . .", hoverF1: false };
+      const topPanelCanvas = document.createElement("canvas");
+      topPanelCanvas.width = 1024; topPanelCanvas.height = 256;
+      const topPanelCtx = topPanelCanvas.getContext("2d");
+      const topPanelTex = new THREE.CanvasTexture(topPanelCanvas);
+      topPanelTex.colorSpace = THREE.SRGBColorSpace;
+      topPanelTex.anisotropy = 8;
+      topPanelTex.minFilter = THREE.LinearFilter;
+      topPanelTex.magFilter = THREE.LinearFilter;
+      topPanelTex.generateMipmaps = false;
+      let topPanelDisposed = false;
+      let topPanelLastPulseDraw = 0;
+      function redrawTopPanel() {
+        if (topPanelDisposed || !topPanelCtx || !topPanelTex) return;
+        paintTopPanel(topPanelCtx, topPanelCanvas.width, topPanelCanvas.height, topPanelState);
+        topPanelTex.needsUpdate = true;
+      }
+      function topPanelTick() {
+        if (topPanelDisposed) return;
+        if (!((topPanelState.pulseD && topPanelState.D) || (topPanelState.pulseS && topPanelState.S))) return;
+        const now = (typeof performance !== "undefined" && performance.now) ? performance.now() : Date.now();
+        if (now - topPanelLastPulseDraw < 50) return;
+        topPanelLastPulseDraw = now;
+        redrawTopPanel();
+      }
+      redrawTopPanel();
+      const topPanelMat = new THREE.MeshBasicMaterial({
+        map: topPanelTex, transparent: true, depthTest: false, depthWrite: false,
+        toneMapped: false, side: THREE.DoubleSide,
+      });
+      const topPanelMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), topPanelMat);
+      topPanelMesh.name = "ShipC_top_panel_mesh";
+      topPanelMesh.renderOrder = 100;
+      topPanelMesh.frustumCulled = false;
+      topPanelMesh.onBeforeRender = topPanelTick;
+      const topPanel = new THREE.Group();
+      topPanel.name = "ShipC_top_panel";
+      topPanel.add(topPanelMesh);
+      group.userData.topPanel = topPanel;
+      if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === "function") {
+        document.fonts.ready.then(function () { redrawTopPanel(); });
+      }
 
       /* -------------------- canopy: panoramic windshield --------------------
          Curved wraparound glazing from dash top (-0.37) to ceiling (1.49),
@@ -2220,6 +2365,31 @@
         lights: { cockpit: cockpitLight, living: livingLight, cargo: cargoLight, airlock: airlockLight, fill: corridorFill, gate: gateLight },
         setTime: function (t) { U.time.value = t; },
         setHudData: setHudData,
+        topPanel: topPanel,
+        setTopPanelState: function (st) {
+          if (!st) return;
+          let changed = false;
+          if (typeof st.D === "boolean" && st.D !== topPanelState.D) { topPanelState.D = st.D; changed = true; }
+          if (typeof st.S === "boolean" && st.S !== topPanelState.S) { topPanelState.S = st.S; changed = true; }
+          if (typeof st.pulseD === "boolean" && st.pulseD !== topPanelState.pulseD) { topPanelState.pulseD = st.pulseD; changed = true; }
+          if (typeof st.pulseS === "boolean" && st.pulseS !== topPanelState.pulseS) { topPanelState.pulseS = st.pulseS; changed = true; }
+          if (st.system != null && String(st.system) !== topPanelState.system) { topPanelState.system = String(st.system); changed = true; }
+          if (changed) redrawTopPanel();
+        },
+        setTopPanelHover: function (hover) {
+          const h = !!hover;
+          if (h === topPanelState.hoverF1) return;
+          topPanelState.hoverF1 = h;
+          redrawTopPanel();
+        },
+        hitTopPanel: function (raycaster) {
+          if (!raycaster || !topPanelMesh) return { hit: false, f1: false };
+          const hits = raycaster.intersectObject(topPanelMesh, false);
+          if (!hits.length) return { hit: false, f1: false };
+          const uv = hits[0].uv;
+          const f1 = !!uv && uv.x >= 0.015 && uv.x <= 0.30 && uv.y >= 0.16 && uv.y <= 0.84;
+          return { hit: true, f1: f1 };
+        },
         setNeonLevel: function (v) { U.neon.value = v; },
         setScreens: function (v) { U.screen.value = v; },
         setWear: function (v) { U.wear.value = Math.max(0, Math.min(1, v)); },
@@ -2269,6 +2439,16 @@
         dispose: function () {
           if (hudTimer) { clearTimeout(hudTimer); hudTimer = 0; }
           hudPending = null;
+          topPanelDisposed = true;
+          if (topPanel.parent) topPanel.parent.remove(topPanel);
+          topPanel.traverse(function (o) {
+            if (o.geometry) o.geometry.dispose();
+            if (o.material) {
+              if (o.material.map) o.material.map.dispose();
+              o.material.dispose();
+            }
+          });
+          group.userData.topPanel = null;
           const interact = group.userData.interact;
           if (interact && typeof interact.dispose === "function") interact.dispose();
           group.userData.interact = null;

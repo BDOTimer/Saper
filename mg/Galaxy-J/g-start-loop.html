@@ -541,10 +541,24 @@ function setDeathReason(reason) {
 const HUD = (() => {
   const map   = { D: elIndD, S: elIndS };
   const state = { D: false , S: false  };
+  const pulse = { D: false, S: false };
+  const listeners = new Set();
 
   // ★ ссылки на элементы строки звёздной системы
   const elSysValue = document.getElementById("sys-info-value");
   let sysName = "";
+
+  function emit() {
+    listeners.forEach((fn) => {
+      try { fn(); } catch (err) { console.error("HUD listener:", err); }
+    });
+  }
+
+  function subscribe(fn) {
+    if (typeof fn !== "function") return () => {};
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
 
   function setStatus(kind, on, opts = {}) {
     const el = map[kind];
@@ -552,17 +566,28 @@ const HUD = (() => {
       console.warn(`HUD.setStatus: неизвестный индикатор "${kind}"`);
       return;
     }
-    state[kind] = !!on;
-    el.classList.toggle("is-on", !!on);
+    const onBool = !!on;
+    state[kind] = onBool;
+    el.classList.toggle("is-on", onBool);
 
     // пульсация — только если явно попросили и индикатор включён
     if (Object.prototype.hasOwnProperty.call(opts, "pulse")) {
-      el.classList.toggle("is-pulse", !!opts.pulse && !!on);
+      const p = !!opts.pulse && onBool;
+      pulse[kind] = p;
+      el.classList.toggle("is-pulse", p);
+    } else if (!onBool) {
+      pulse[kind] = false;
+      el.classList.remove("is-pulse");
     }
+    emit();
   }
 
   function getStatus(kind) {
     return !!state[kind];
+  }
+
+  function getPulse(kind) {
+    return !!pulse[kind];
   }
 
   function toggle(kind, opts) {
@@ -596,21 +621,23 @@ const HUD = (() => {
     if (text === sysName) return;  // без изменений — не дёргаем DOM
     sysName = text;
 
-    if (!elSysValue) return;
-    elSysValue.textContent = text;
+    if (elSysValue) {
+      elSysValue.textContent = text;
 
-    // перезапуск анимации вспышки
-    elSysValue.classList.remove("is-updated");
-    // форсируем reflow, чтобы анимация проигралась заново
-    void elSysValue.offsetWidth;
-    elSysValue.classList.add("is-updated");
+      // перезапуск анимации вспышки
+      elSysValue.classList.remove("is-updated");
+      // форсируем reflow, чтобы анимация проигралась заново
+      void elSysValue.offsetWidth;
+      elSysValue.classList.add("is-updated");
+    }
+    emit();
   }
 
   function getSystem() {
     return sysName;
   }
 
-  return { setStatus, getStatus, toggle, reset, setSystem, getSystem, state };
+  return { setStatus, getStatus, getPulse, toggle, reset, setSystem, getSystem, subscribe, state };
 })();
 
 GJ.export("HUD", HUD);
@@ -1068,9 +1095,89 @@ GJ.export("HUD", HUD);
 
     cockpitScene.add(new THREE.AmbientLight(0x334455, 0.6));
 
+    let topPanelAttached = null;
+    let topPanelHudBound = false;
+    const _topRay = new THREE.Raycaster();
+    const _topNdc = new THREE.Vector2();
+
+    function topPanelHitAt(clientX, clientY) {
+        const api = player && player.userData ? player.userData.api : null;
+        if (!api || typeof api.hitTopPanel !== "function") return { hit: false, f1: false };
+        const rect = renderer.domElement.getBoundingClientRect();
+        if (!rect.width || !rect.height) return { hit: false, f1: false };
+        _topNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        _topNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+        cockpitCamera.updateMatrixWorld(true);
+        _topRay.setFromCamera(_topNdc, cockpitCamera);
+        return api.hitTopPanel(_topRay);
+    }
+
+    function layoutShipOverlays() {
+        const panel = topPanelAttached;
+        if (!panel) return;
+        const aspect = Math.max(0.1, innerWidth / Math.max(1, innerHeight));
+        const zoom = Math.max(0.01, cockpitCamera.zoom || 1);
+        const baseY = 1.24;
+        panel.position.set(0, baseY / zoom, -2.0);
+        panel.scale.set((aspect / (16 / 9)) / zoom, 1 / zoom, 1);
+        panel.quaternion.identity();
+        panel.updateMatrixWorld(true);
+    }
+
+    function syncShipTopPanel() {
+        const api = player && player.userData ? player.userData.api : null;
+        if (!api || typeof api.setTopPanelState !== "function") return;
+        api.setTopPanelState({
+            D: HUD.getStatus("D"),
+            S: HUD.getStatus("S"),
+            pulseD: typeof HUD.getPulse === "function" ? HUD.getPulse("D") : false,
+            pulseS: typeof HUD.getPulse === "function" ? HUD.getPulse("S") : false,
+            system: HUD.getSystem(),
+        });
+    }
+
+    function bindTopPanelHud() {
+        if (topPanelHudBound) return;
+        if (typeof HUD.subscribe === "function") {
+            HUD.subscribe(syncShipTopPanel);
+            topPanelHudBound = true;
+        }
+    }
+
+    function attachShipOverlays(root) {
+        const panel = root && root.userData ? root.userData.topPanel : null;
+        if (!panel) return;
+        if (panel.parent && panel.parent !== cockpitCamera) panel.parent.remove(panel);
+        cockpitCamera.add(panel);
+        topPanelAttached = panel;
+        layoutShipOverlays();
+        syncShipTopPanel();
+    }
+
+    function detachShipOverlays(root) {
+        const panel = root && root.userData ? root.userData.topPanel : null;
+        if (panel) {
+            if (panel.parent) panel.parent.remove(panel);
+            panel.traverse((o) => {
+                if (o.geometry && typeof o.geometry.dispose === "function") o.geometry.dispose();
+                const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+                for (const mat of mats) {
+                    if (!mat) continue;
+                    if (mat.map && typeof mat.map.dispose === "function") mat.map.dispose();
+                    if (typeof mat.dispose === "function") mat.dispose();
+                }
+            });
+            if (root.userData) root.userData.topPanel = null;
+        }
+        if (topPanelAttached === panel) topPanelAttached = null;
+        if (renderer && renderer.domElement) renderer.domElement.classList.remove("clickable");
+    }
+
     let player = game.makePlayerModel();
     syncShipHudMode();
     cockpitCamera.add(player);
+    attachShipOverlays(player);
+    bindTopPanelHud();
     scene.add(camera);
 
     function syncShipHudMode() {
@@ -1082,6 +1189,8 @@ GJ.export("HUD", HUD);
             const layout = player && player.userData ? player.userData.radarLayout : null;
             radar.applyProfile(layout || null);
         }
+        syncShipTopPanel();
+        layoutShipOverlays();
     }
 
     function disposeShipModel(root) {
@@ -1155,10 +1264,13 @@ GJ.export("HUD", HUD);
         const oldInteract = player && player.userData ? player.userData.interact : null;
         if (oldInteract && typeof oldInteract.dispose === "function") oldInteract.dispose();
         if (interactBound === oldInteract) interactBound = null;
+        detachShipOverlays(player);
         if (player && player.parent) player.parent.remove(player);
         disposeShipModel(player);
+
         player = newPlayer;
         cockpitCamera.add(player);
+        attachShipOverlays(player);
         ship = newShip;
         if (GALAXY && typeof GALAXY.setShip === "function") GALAXY.setShip(newShip);
         if (typeof ShipsMan.setActive === "function") ShipsMan.setActive(normalized);
@@ -1199,6 +1311,7 @@ GJ.export("HUD", HUD);
 
     function renderCockpit() {
         syncCockpitCamera();
+        layoutShipOverlays();
         renderer.autoClear = false;
         renderer.clearDepth();
         renderer.render(cockpitScene, cockpitCamera);
@@ -1546,6 +1659,28 @@ GJ.export("HUD", HUD);
         }
         pilotState.lastX = e.clientX;
         pilotState.lastY = e.clientY;
+    });
+
+    renderer.domElement.addEventListener("mousedown", (e) => {
+        if (e.button !== 0) return;
+        if (!player || game.shipId !== "ship-c.js") return;
+        const hit = topPanelHitAt(e.clientX, e.clientY);
+        if (!hit.hit) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        showCursor();
+        if (hit.f1) HELP.toggle();
+    }, true);
+
+    renderer.domElement.addEventListener("mousemove", (e) => {
+        const api = player && player.userData ? player.userData.api : null;
+        let f1 = false;
+        if (player && game.shipId === "ship-c.js" && !pilotState.drag) {
+            const hit = topPanelHitAt(e.clientX, e.clientY);
+            f1 = !!(hit.hit && hit.f1);
+        }
+        renderer.domElement.classList.toggle("clickable", f1);
+        if (api && typeof api.setTopPanelHover === "function") api.setTopPanelHover(f1);
     });
 
     addEventListener("mousemove", (e) => {
@@ -3240,6 +3375,7 @@ const gateIn = new THREE.Vector3(0,0,1); // внутрь станции
         if (skystars.userData.setPixelRatio) {
             skystars.userData.setPixelRatio(devicePixelRatio);
         }
+        layoutShipOverlays();
           
     /// console.log("🚩 resize OK");
     }
