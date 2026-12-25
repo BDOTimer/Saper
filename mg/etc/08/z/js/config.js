@@ -97,7 +97,8 @@ window.CFG = {
       moveSpreadDeg: 1.4,     // прибавка разброса при движении, °
       range: 150,             // дальность, м
       ammo: 20,               // стартовый боезапас
-      ammoCap: 40             // максимум после подбора
+      ammoCap: 40,            // максимум после подбора
+      recoil: 1.0             // сила отдачи (импульс вьюмодели и камеры)
     },
 
     // нож (бесконечный)
@@ -128,21 +129,21 @@ window.CFG = {
         shotgun: {            // «Штурмовик» — дробовик, ближний бой
           label: 'Штурмовик',
           health: 110, weight: 0.28,
-          range: 22, pellets: 7, spreadDeg: 6.5,
+          range: 22, pellets: 7, spreadDeg: 6.5, recoil: 1.15,
           cooldown: [1.7, 2.7], aimTime: [0.4, 0.7],
           preferDist: [5, 15]
         },
         rifle: {              // «Автоматчик» — очереди по 3
           label: 'Автоматчик',
           health: 90, weight: 0.40,
-          range: 80, burst: 3, burstInterval: 0.11, spreadDeg: 2.6,
+          range: 80, burst: 3, burstInterval: 0.11, spreadDeg: 2.6, recoil: 0.62,
           cooldown: [1.4, 2.5], aimTime: [0.5, 0.9],
           preferDist: [12, 35]
         },
         pistol: {             // «Пистолетчик» — одиночные, юркий
           label: 'Пистолетчик',
           health: 80, weight: 0.32,
-          range: 45, spreadDeg: 3.4,
+          range: 45, spreadDeg: 3.4, recoil: 0.68,
           cooldown: [0.8, 1.4], aimTime: [0.35, 0.6],
           preferDist: [8, 25]
         }

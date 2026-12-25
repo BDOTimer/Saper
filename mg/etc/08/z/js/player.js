@@ -233,10 +233,12 @@ window.Player = (function () {
     if (!silent) window.AudioSys.swap();
   };
 
-  Player.prototype.addRecoil = function () {
-    this.pitch += 0.012;
+  Player.prototype.addRecoil = function (power) {
+    var p = (power === undefined ? 1 : power) * (this.aiming ? 0.72 : 1);
+    this.pitch += 0.011 * p + (Math.random() - 0.5) * 0.002 * p;
     this.pitch = window.Util.clamp(this.pitch, -1.53, 1.53);
-    this.rig.kickAdd(0.55);
+    this.yaw += (Math.random() - 0.5) * 0.004 * p;
+    this.rig.kickAdd(0.62 * p);
   };
 
   Player.prototype.onAmmoEmpty = function () {

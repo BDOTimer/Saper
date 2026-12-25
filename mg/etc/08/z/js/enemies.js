@@ -58,6 +58,17 @@ window.Enemy = class Enemy {
     this._flashOn = false;
     this.mats = [];
 
+    // отдача оружия и анимация помпы/затвора
+    this.recRot = 0; this.recRotVel = 0;
+    this.recPos = 0; this.recPosVel = 0;
+    this.recRoll = 0; this.recRollVel = 0;
+    this.gunAimPitch = 0.14;
+    this.gunBase = new THREE.Vector3(0.1, 1.33, 0.32);
+    this.pumpNode = null;
+    this.slideNode = null;
+    this.pumpT = 999;
+    this.slideKick = 0;
+
     // тело
     this.root = new THREE.Group();
     this.root.name = 'Enemy_' + type;
@@ -96,9 +107,7 @@ window.Enemy = class Enemy {
     const mPants = this._tint(pal.pants, rng);
     const mHelm = this._tint(pal.helm, rng);
     const mMask = new THREE.MeshStandardMaterial({ color: 0x24211c, roughness: 0.95 });
-    const mGun = new THREE.MeshStandardMaterial({ color: 0x22242a, roughness: 0.55, metalness: 0.65 });
-    const mWood = new THREE.MeshStandardMaterial({ color: 0x4e3a26, roughness: 0.8 });
-    this.mats = [mJacket, mPants, mHelm, mMask, mGun, mWood];
+    this.mats = [mJacket, mPants, mHelm, mMask];
 
     const root = this.root;
     this._box(0.36, 0.2, 0.26, mPants, 0, 0.96, 0, root);            // таз
@@ -144,46 +153,43 @@ window.Enemy = class Enemy {
 
     // оружие конкретного типа
     this.parts.gun = new THREE.Group();
-    this.parts.gun.position.set(0.1, 1.33, 0.32);
+    this.parts.gun.position.copy(this.gunBase);
     root.add(this.parts.gun);
-    this._buildGun(mGun, mWood);
+    this._buildGun();
   }
 
-  _buildGun(mGun, mWood) {
+  _buildGun() {
     const g = this.parts.gun;
-    const cyl = (r, len, x, y, z) => {
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mGun);
-      m.rotation.x = Math.PI / 2;
-      m.position.set(x, y, z);
-      g.add(m);
-    };
-    const bx = (w, h, d, mat, x, y, z, rx) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-      m.position.set(x, y, z);
-      if (rx) m.rotation.x = rx;
-      g.add(m);
-    };
-    let muzzleZ = 0.5;
-    if (this.type === 'shotgun') {
-      cyl(0.03, 0.85, 0, 0.02, 0.28);
-      bx(0.05, 0.05, 0.16, mGun, 0, -0.05, 0.3);              // цевьё-помпа
-      bx(0.055, 0.09, 0.22, mGun, 0, 0, -0.05);               // ствольная коробка
-      bx(0.05, 0.09, 0.24, mWood, 0, -0.02, -0.26, 0.12);     // приклад
-      muzzleZ = 0.74;
-    } else if (this.type === 'rifle') {
-      bx(0.05, 0.09, 0.4, mGun, 0, 0, 0.05);                  // ствольная коробка
-      cyl(0.015, 0.3, 0, 0.015, 0.4);                         // ствол
-      bx(0.04, 0.14, 0.08, mGun, 0, -0.1, 0.12, 0.3);         // магазин
-      bx(0.045, 0.08, 0.22, mWood, 0, -0.01, -0.22);          // приклад
-      muzzleZ = 0.58;
-    } else { // pistol
-      bx(0.045, 0.06, 0.22, mGun, 0, 0.02, 0.06);             // затвор
-      bx(0.04, 0.12, 0.06, mGun, 0, -0.06, -0.03, 0.25);      // рукоять
-      muzzleZ = 0.19;
+    const gun = window.GunModels.enemyTemplate(this.type).clone(true);
+    gun.traverse((o) => {
+      o.userData.sharedWeapon = true;
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = false;
+      }
+    });
+    g.add(gun);
+    this.gunModel = gun;
+
+    const mz = gun.getObjectByName('Muzzle');
+    if (mz) {
+      this.muzzle = mz;
+    } else {
+      this.muzzle = new THREE.Object3D();
+      this.muzzle.position.set(0, 0.02, 0.5);
+      g.add(this.muzzle);
     }
-    this.muzzle = new THREE.Object3D();
-    this.muzzle.position.set(0, 0.02, muzzleZ);
-    g.add(this.muzzle);
+    this.pumpNode = gun.getObjectByName('Pump') || null;
+    this.slideNode = gun.getObjectByName('Slide') || null;
+  }
+
+  onWeaponFired(power) {
+    const p = power === undefined ? 0.65 : power;
+    this.recRotVel += p * 2.9;
+    this.recPosVel += p * 1.35;
+    this.recRollVel += (Math.random() - 0.5) * p * 1.8;
+    if (this.type === 'shotgun') this.pumpT = 0;
+    if (this.type === 'pistol') this.slideKick = 1;
   }
 
   getMuzzle(out) { return this.muzzle.getWorldPosition(out); }
@@ -437,10 +443,47 @@ window.Enemy = class Enemy {
     if (combatPose) {
       const p = this.mgr.player;
       const dh = Math.hypot(p.pos.x - this.pos.x, p.pos.z - this.pos.z) || 0.001;
-      pitch = -Math.atan2((p.pos.y + 1.3) - (this.pos.y + 1.33 * this.scaleF), dh);
+      pitch = -Math.atan2((p.pos.y + 1.3) - (this.pos.y + this.gunBase.y * this.scaleF), dh);
       pitch = Math.max(-0.6, Math.min(0.6, pitch));
     }
-    this.parts.gun.rotation.x += (pitch - this.parts.gun.rotation.x) * k2;
+    this.gunAimPitch += (pitch - this.gunAimPitch) * k2;
+
+    // пружинная отдача оружия
+    const sub = 4, h = dt / sub;
+    for (let i = 0; i < sub; i++) {
+      this.recRotVel += (-170 * this.recRot - 16 * this.recRotVel) * h;
+      this.recRot += this.recRotVel * h;
+      this.recPosVel += (-240 * this.recPos - 21 * this.recPosVel) * h;
+      this.recPos += this.recPosVel * h;
+      this.recRollVel += (-150 * this.recRoll - 15 * this.recRollVel) * h;
+      this.recRoll += this.recRollVel * h;
+    }
+    if (Math.abs(this.recRot) < 1e-5 && Math.abs(this.recRotVel) < 1e-4) { this.recRot = 0; this.recRotVel = 0; }
+    if (Math.abs(this.recPos) < 1e-5 && Math.abs(this.recPosVel) < 1e-4) { this.recPos = 0; this.recPosVel = 0; }
+    if (Math.abs(this.recRoll) < 1e-5 && Math.abs(this.recRollVel) < 1e-4) { this.recRoll = 0; this.recRollVel = 0; }
+
+    const g = this.parts.gun;
+    g.position.set(this.gunBase.x, this.gunBase.y + this.recRot * 0.014, this.gunBase.z - this.recPos);
+    g.rotation.x = this.gunAimPitch - this.recRot;
+    g.rotation.z = this.recRoll;
+
+    // помпа дробовика
+    if (this.pumpNode) {
+      this.pumpT += dt;
+      let off = 0;
+      const d0 = 0.12, dur = 0.34;
+      if (this.pumpT > d0 && this.pumpT < d0 + dur) {
+        off = Math.sin((this.pumpT - d0) / dur * Math.PI);
+      }
+      this.pumpNode.position.z = -0.085 * off;
+    }
+
+    // затвор пистолета
+    if (this.slideNode) {
+      this.slideKick = Math.max(0, this.slideKick - dt * 10);
+      const tr = this.slideKick > 0.5 ? (1 - this.slideKick) * 2 : this.slideKick * 2;
+      this.slideNode.position.z = -0.04 * tr;
+    }
     this._moving01 = 0;
   }
 
@@ -495,6 +538,7 @@ window.Enemy = class Enemy {
     this.root.rotation.z = this.fallSign * 1.5 * ease;
     this.root.position.y = this.mgr.world.heightAt(this.pos.x, this.pos.z) - 0.06 * ease;
     if (this.deadT > 3.2) {
+      if (this.parts.gun.visible) this.parts.gun.visible = false;
       const o = Math.max(0, 1 - (this.deadT - 3.2) / 1.0);
       for (let i = 0; i < this.mats.length; i++) this.mats[i].opacity = o;
       if (o <= 0) this.mgr.removeEnemy(this);
@@ -503,7 +547,7 @@ window.Enemy = class Enemy {
 
   dispose() {
     this.root.traverse((o) => {
-      if (o.geometry) o.geometry.dispose();
+      if (o.geometry && !o.userData.sharedWeapon) o.geometry.dispose();
     });
     for (let i = 0; i < this.mats.length; i++) this.mats[i].dispose();
     this.mats.length = 0;

@@ -87,7 +87,7 @@ window.Rifle = class Rifle extends Weapon {
       }
     }
 
-    ctx.player.addRecoil();
+    ctx.player.addRecoil(this.spec.recoil !== undefined ? this.spec.recoil : 1);
     window.AudioSys.shot('rifle', 1);
     ctx.hud.setAmmo(this.ammo);
     return true;
@@ -157,10 +157,8 @@ window.WeaponRig = class WeaponRig {
     this.root.name = 'WeaponRig';
     camera.add(this.root);
 
-    this.mMetal = new THREE.MeshStandardMaterial({ color: 0x2a2b28, roughness: 0.5, metalness: 0.6 });
-    this.mWood = new THREE.MeshStandardMaterial({ color: 0x5a432c, roughness: 0.75, metalness: 0.05 });
-    this.mSteel = new THREE.MeshStandardMaterial({ color: 0x9aa2a8, roughness: 0.32, metalness: 0.85 });
-    this.mDark = new THREE.MeshStandardMaterial({ color: 0x171819, roughness: 0.6, metalness: 0.4 });
+    this.mSteel = new THREE.MeshStandardMaterial({ color: 0xb9c0c5, roughness: 0.28, metalness: 0.68, side: THREE.DoubleSide });
+    this.mDark = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.25, side: THREE.DoubleSide });
 
     this.rifleG = this._buildRifle();
     this.knifeG = this._buildKnife();
@@ -173,15 +171,19 @@ window.WeaponRig = class WeaponRig {
 
     // анимационное состояние
     this.bobT = 0;
-    this.kick = 0;
     this.swayX = 0; this.swayY = 0;
     this.swingT = 1;
     this.switchT = 1;
     this.aim01 = 0;
-    this._rx = 0; this._ry = 0; this._rz = 0;
 
-    this.RIFLE_HIP = { x: 0.27, y: -0.26, z: -0.5, ry: 0.05 };
-    this.RIFLE_AIM = { x: 0.0, y: -0.238, z: -0.42, ry: 0.0 };
+    // пружинная отдача вьюмодели
+    this.recPos = 0; this.recPosVel = 0;
+    this.recRot = 0; this.recRotVel = 0;
+    this.recRoll = 0; this.recRollVel = 0;
+    this.kick = 0;
+
+    this.RIFLE_HIP = { x: 0.245, y: -0.25, z: -0.46, ry: 0.055 };
+    this.RIFLE_AIM = { x: 0.0, y: -0.222, z: -0.34, ry: 0.0 };
     this.KNIFE_BASE = { x: 0.31, y: -0.31, z: -0.44, ry: -0.2 };
   }
 
@@ -194,19 +196,16 @@ window.WeaponRig = class WeaponRig {
 
   _buildRifle() {
     const g = new THREE.Group();
-    g.add(this._box(0.055, 0.085, 0.44, this.mMetal, 0, 0, -0.12));       // ствольная коробка
-    g.add(this._box(0.045, 0.105, 0.22, this.mWood, 0, -0.015, 0.13));    // приклад
-    g.add(this._box(0.05, 0.062, 0.26, this.mWood, 0, -0.004, -0.42));    // цевьё
-    g.add(this._box(0.012, 0.034, 0.05, this.mDark, 0, 0.062, -0.28));    // мушка
-    g.add(this._box(0.038, 0.11, 0.065, this.mDark, 0, -0.095, -0.1, 0.22)); // магазин
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.013, 0.013, 0.36, 8), this.mSteel);
-    barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.008, -0.62);
-    g.add(barrel);
-    const muzzle = new THREE.Object3D();
-    muzzle.position.set(0, 0.008, -0.82);
-    g.add(muzzle);
-    this.rifleMuzzle = muzzle;
+    const model = window.GunModels.playerRifle();
+    model.rotation.y = Math.PI;
+    model.scale.x = -1;
+    g.add(model);
+    this.rifleMuzzle = model.getObjectByName('Muzzle');
+    if (!this.rifleMuzzle) {
+      this.rifleMuzzle = new THREE.Object3D();
+      this.rifleMuzzle.position.set(0, 0.02, -0.75);
+      g.add(this.rifleMuzzle);
+    }
     return g;
   }
 
@@ -231,7 +230,13 @@ window.WeaponRig = class WeaponRig {
   }
 
   swing() { if (this.swingT >= 1) this.swingT = 0; }
-  kickAdd(k) { this.kick = Math.min(1.6, this.kick + k); }
+  kickAdd(k) {
+    k = k === undefined ? 1 : k;
+    this.recPosVel += 1.35 * k;
+    this.recRotVel += 2.95 * k;
+    this.recRollVel += (Math.random() - 0.5) * 1.5 * k;
+    this.kick = Math.min(1.6, this.kick + k);
+  }
 
   muzzleWorld(out) { return this.rifleMuzzle.getWorldPosition(out); }
 
@@ -248,7 +253,19 @@ window.WeaponRig = class WeaponRig {
     const bobX = Math.cos(this.bobT) * 0.009 * o.move01;
     const bobY = Math.sin(this.bobT * 2) * 0.011 * o.move01 + Math.sin(this.bobT * 0.6) * 0.0035;
 
-    // отдача
+    // пружинная отдача: назад + подброс ствола + крен
+    const sub = 4, h = dt / sub;
+    for (let i = 0; i < sub; i++) {
+      this.recPosVel += (-230 * this.recPos - 20 * this.recPosVel) * h;
+      this.recPos += this.recPosVel * h;
+      this.recRotVel += (-190 * this.recRot - 17 * this.recRotVel) * h;
+      this.recRot += this.recRotVel * h;
+      this.recRollVel += (-170 * this.recRoll - 16 * this.recRollVel) * h;
+      this.recRoll += this.recRollVel * h;
+    }
+    if (Math.abs(this.recPos) < 1e-5 && Math.abs(this.recPosVel) < 1e-4) { this.recPos = 0; this.recPosVel = 0; }
+    if (Math.abs(this.recRot) < 1e-5 && Math.abs(this.recRotVel) < 1e-4) { this.recRot = 0; this.recRotVel = 0; }
+    if (Math.abs(this.recRoll) < 1e-5 && Math.abs(this.recRollVel) < 1e-4) { this.recRoll = 0; this.recRollVel = 0; }
     this.kick = Math.max(0, this.kick - dt * 6.5);
 
     // прицеливание
@@ -260,11 +277,15 @@ window.WeaponRig = class WeaponRig {
 
     // винтовка
     const B = this.RIFLE_HIP, A = this.RIFLE_AIM, t = this.aim01;
+    const rk = 1 - 0.35 * t;
     this.rifleG.position.set(
-      B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX,
-      B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip,
-      B.z + (A.z - B.z) * t + this.kick * 0.075);
-    this.rifleG.rotation.set(this.kick * 0.11 + this.swayY * 0.9, B.ry * (1 - t), this.swayX * 1.4);
+      B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX + this.recRoll * 0.018,
+      B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012,
+      B.z + (A.z - B.z) * t + this.recPos * rk);
+    this.rifleG.rotation.set(
+      this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
+      B.ry * (1 - t),
+      this.swayX * 1.4 + this.recRoll * rk * 0.6);
 
     // нож: замах при ударе
     if (this.swingT < 1) this.swingT = Math.min(1, this.swingT + dt / 0.26);
@@ -347,10 +368,16 @@ window.EnemyWeapon = class EnemyWeapon {
     return hit;
   }
 
+  _kick() {
+    const p = this.spec.recoil !== undefined ? this.spec.recoil : 0.65;
+    if (this.enemy.onWeaponFired) this.enemy.onWeaponFired(p);
+  }
+
   _singleShot(ctx) {
     const muzzle = this._aim(ctx, this.spec.spreadDeg, this._dir);
     ctx.combat.flash(muzzle, 0.45);
     window.AudioSys.shot(this.type, this._gain(ctx, muzzle));
+    this._kick();
     const hit = ctx.combat.resolveShot(muzzle, this._dir, this.spec.range, this.enemy);
     this._finishShot(ctx, muzzle, hit, this.spec.range);
   }
@@ -360,6 +387,7 @@ window.EnemyWeapon = class EnemyWeapon {
     const base = new THREE.Vector3().copy(this._dir);
     ctx.combat.flash(muzzle, 0.6);
     window.AudioSys.shot('shotgun', this._gain(ctx, muzzle));
+    this._kick();
     let playerHit = false, fx = 0;
     for (let i = 0; i < pellets; i++) {
       // каждая дробина — свой малый конус вокруг общего направления

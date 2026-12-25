@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>html,body{margin:0;overflow:hidden;background:#000}</style>
+</head>
+<body>
+<script src="lib/three.min.js"></script>
+<script src="js/gunmodels.js"></script>
+<script src="js/weapons.js"></script>
+<script>
+const q = new URLSearchParams(location.search);
+const aim = q.get('aim') === '1';
+const T = THREE;
+const W = 1400, H = 760;
+const renderer = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.outputEncoding = T.sRGBEncoding;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new T.Scene();
+scene.background = new T.Color(0x9c8870);
+scene.fog = new T.FogExp2(0xbfa98c, 0.022);
+const camera = new T.PerspectiveCamera(74, W / H, 0.05, 200);
+camera.position.set(0, 1.7, 0);
+scene.add(camera);
+
+scene.add(new T.HemisphereLight(0x8fa0c0, 0x5b4d3f, 0.66));
+const sun = new T.DirectionalLight(0xffb372, 1.5);
+sun.position.set(-8, 10, 6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -20; sun.shadow.camera.right = 20;
+sun.shadow.camera.top = 20; sun.shadow.camera.bottom = -20;
+sun.shadow.camera.far = 60;
+scene.add(sun);
+
+const ground = new T.Mesh(
+  new T.PlaneGeometry(120, 120),
+  new T.MeshStandardMaterial({ color: 0x86735c, roughness: 0.95 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const m1 = new T.MeshStandardMaterial({ color: 0x9a8d7a, roughness: 0.9 });
+const m2 = new T.MeshStandardMaterial({ color: 0x6e6457, roughness: 0.9 });
+[[-6, 2.5, -14, 3, 5, 3, m1], [0, 4, -22, 5, 8, 4, m2], [7, 3, -16, 4, 6, 4, m1], [12, 2, -10, 3, 4, 3, m2]]
+  .forEach(([x, y, z, sx, sy, sz, m]) => {
+    const b = new T.Mesh(new T.BoxGeometry(sx, sy, sz), m);
+    b.position.set(x, y, z);
+    b.castShadow = true; b.receiveShadow = true;
+    scene.add(b);
+  });
+
+const rig = new WeaponRig(camera);
+for (let i = 0; i < 90; i++) {
+  rig.update(1 / 60, { move01: 0, aiming: aim, mdx: 0, mdy: 0 });
+}
+camera.updateMatrixWorld(true);
+renderer.render(scene, camera);
+</script>
+</body>
+</html>

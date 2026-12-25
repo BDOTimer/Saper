@@ -1,0 +1,617 @@
+window.GunModels = (function () {
+  'use strict';
+  const T = window.THREE;
+
+  let MATS = null;
+  function getMats() {
+    if (MATS) return MATS;
+    const std = (color, metalness, roughness, em) => {
+      const c = new T.Color(color);
+      if (c.convertSRGBToLinear) c.convertSRGBToLinear();
+      return new T.MeshStandardMaterial({
+        color: c, metalness: metalness, roughness: roughness, side: T.DoubleSide,
+        emissive: c.clone().multiplyScalar(em === undefined ? 0.14 : em),
+        emissiveIntensity: 1
+      });
+    };
+    MATS = {
+      steel:   std(0x6b7078, 0.42, 0.42),
+      blue:    std(0x3d434b, 0.40, 0.40),
+      bright:  std(0xd2d6da, 0.55, 0.26),
+      dark:    std(0x222428, 0.20, 0.66),
+      polymer: std(0x2b2d2f, 0.06, 0.80),
+      wood:    std(0x7a4a24, 0.03, 0.52),
+      woodDk:  std(0x442814, 0.03, 0.62),
+      leather: std(0x4a3320, 0.03, 0.88),
+      glove:   std(0x3a332b, 0.02, 0.92),
+      brass:   std(0xd4ab58, 0.60, 0.28),
+      red:     std(0xb03224, 0.05, 0.62),
+      lens: new T.MeshStandardMaterial({
+        color: 0x112e36, emissive: 0x2f8a9c, emissiveIntensity: 1.25,
+        metalness: 0.55, roughness: 0.12, side: T.DoubleSide
+      }),
+      sight: new T.MeshBasicMaterial({ color: 0x9df3c4 })
+    };
+    return MATS;
+  }
+
+  function roundedRectShape(w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    const x = -w / 2, y = -h / 2;
+    const s = new T.Shape();
+    s.moveTo(x + r, y);
+    s.lineTo(x + w - r, y);
+    s.quadraticCurveTo(x + w, y, x + w, y + r);
+    s.lineTo(x + w, y + h - r);
+    s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    s.lineTo(x + r, y + h);
+    s.quadraticCurveTo(x, y + h, x, y + h - r);
+    s.lineTo(x, y + r);
+    s.quadraticCurveTo(x, y, x + r, y);
+    return s;
+  }
+
+  function rbox(w, h, d, r, b) {
+    b = b === undefined ? 0.006 : b;
+    b = Math.min(b, d / 2 - 0.0005, w / 2 - 0.0005, h / 2 - 0.0005);
+    if (b < 0.0005) b = 0;
+    const sw = Math.max(0.001, w - 2 * b), sh = Math.max(0.001, h - 2 * b);
+    const rr = Math.max(0.0005, Math.min(r === undefined ? 0.004 : r, sw / 2, sh / 2) - b * 0.5);
+    const depth = Math.max(0.001, d - 2 * b);
+    const shape = roundedRectShape(sw, sh, rr);
+    const g = new T.ExtrudeGeometry(shape, {
+      depth: depth, steps: 1, curveSegments: 4,
+      bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2
+    });
+    g.translate(0, 0, -depth / 2);
+    return g;
+  }
+
+  function sideGeo(shape, thickness, bevel) {
+    const b = bevel === undefined ? 0.006 : bevel;
+    const depth = Math.max(0.001, thickness - 2 * b);
+    const g = new T.ExtrudeGeometry(shape, {
+      depth: depth, steps: 1, curveSegments: 8,
+      bevelEnabled: b > 0, bevelThickness: b, bevelSize: b, bevelSegments: 2
+    });
+    g.translate(0, 0, -depth / 2);
+    g.rotateY(-Math.PI / 2);
+    return g;
+  }
+
+  function latheZ(profile, seg) {
+    const pts = [];
+    for (let i = 0; i < profile.length; i++) {
+      pts.push(new T.Vector2(Math.max(0.0005, profile[i][0]), profile[i][1]));
+    }
+    const g = new T.LatheGeometry(pts, seg || 16);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }
+
+  function addMesh(b, geo, x, y, z, rx, ry, rz) {
+    const pos = new T.Vector3(x || 0, y || 0, z || 0);
+    const eul = new T.Euler(rx || 0, ry || 0, rz || 0, 'XYZ');
+    const q = new T.Quaternion().setFromEuler(eul);
+    const m = new T.Matrix4().compose(pos, q, new T.Vector3(1, 1, 1));
+    geo.applyMatrix4(m);
+    const ni = geo.index ? geo.toNonIndexed() : geo;
+    if (ni !== geo) geo.dispose();
+    b.parts.push({ geo: ni, mat: geo.userData.mat || '' });
+    return ni;
+  }
+
+  class Builder {
+    constructor() { this.parts = []; }
+
+    add(geo, matKey, x, y, z, rx, ry, rz) {
+      geo.userData.mat = matKey;
+      addMesh(this, geo, x, y, z, rx, ry, rz);
+      return this;
+    }
+
+    build(name, opts) {
+      opts = opts || {};
+      const buckets = new Map();
+      for (let i = 0; i < this.parts.length; i++) {
+        const part = this.parts[i];
+        const key = part.mat || 'steel';
+        let bucket = buckets.get(key);
+        if (!bucket) { bucket = { p: [], n: [] }; buckets.set(key, bucket); }
+        const pa = part.geo.attributes.position.array;
+        const na = part.geo.attributes.normal.array;
+        for (let k = 0; k < pa.length; k++) {
+          bucket.p.push(pa[k]);
+          bucket.n.push(na[k]);
+        }
+        part.geo.dispose();
+      }
+      this.parts.length = 0;
+      const mats = getMats();
+      const group = new T.Group();
+      group.name = name || 'Gun';
+      buckets.forEach((bucket, key) => {
+        const geo = new T.BufferGeometry();
+        geo.setAttribute('position', new T.Float32BufferAttribute(bucket.p, 3));
+        geo.setAttribute('normal', new T.Float32BufferAttribute(bucket.n, 3));
+        geo.computeBoundingSphere();
+        geo.computeBoundingBox();
+        const mesh = new T.Mesh(geo, mats[key] || mats.steel);
+        mesh.name = (name || 'Gun') + '_' + key;
+        mesh.castShadow = !!opts.cast;
+        mesh.receiveShadow = !!opts.receive;
+        if (opts.noCull) mesh.frustumCulled = false;
+        group.add(mesh);
+      });
+      return group;
+    }
+  }
+
+  // ==========================================================
+  //  Винтовка игрока (от первого лица)
+  // ==========================================================
+  function buildPlayerRifle() {
+    const B = new Builder();
+
+    // ствольная коробка
+    B.add(rbox(0.078, 0.112, 0.34, 0.02, 0.009), 'steel', 0, 0.015, 0.01);
+    B.add(rbox(0.062, 0.028, 0.27, 0.008, 0.005), 'blue', 0, 0.086, -0.01);
+    for (let i = 0; i < 9; i++) {
+      B.add(new T.BoxGeometry(0.06, 0.012, 0.014), 'steel', 0, 0.105, -0.115 + i * 0.028);
+    }
+    B.add(new T.BoxGeometry(0.006, 0.036, 0.105), 'dark', 0.0405, 0.042, -0.025);
+    B.add(rbox(0.012, 0.028, 0.085, 0.004, 0.003), 'bright', 0.047, 0.043, -0.04);
+    B.add(new T.CylinderGeometry(0.0095, 0.0095, 0.075, 10), 'bright', 0.085, 0.048, -0.075, 0, 0, Math.PI / 2);
+    B.add(new T.SphereGeometry(0.019, 12, 8), 'blue', 0.125, 0.048, -0.075);
+    const pins = [-0.125, -0.06, 0.085, 0.14];
+    for (let i = 0; i < pins.length; i++) {
+      B.add(new T.CylinderGeometry(0.009, 0.009, 0.007, 10), 'bright', 0.0405, 0.0, pins[i], 0, 0, Math.PI / 2);
+      B.add(new T.CylinderGeometry(0.009, 0.009, 0.007, 10), 'bright', -0.0405, 0.0, pins[i], 0, 0, Math.PI / 2);
+    }
+
+    // спусковой механизм
+    B.add(rbox(0.018, 0.013, 0.12, 0.006, 0.003), 'steel', 0, -0.096, -0.045);
+    B.add(rbox(0.018, 0.052, 0.013, 0.006, 0.003), 'steel', 0, -0.072, -0.10);
+    B.add(rbox(0.018, 0.048, 0.013, 0.006, 0.003), 'steel', 0, -0.073, 0.012);
+    B.add(rbox(0.008, 0.011, 0.036, 0.004, 0.002), 'bright', 0, -0.059, -0.052, 0.38);
+
+    // пистолетная рукоять
+    B.add(rbox(0.05, 0.145, 0.07, 0.024, 0.008), 'woodDk', 0, -0.125, -0.115, 0.34);
+    B.add(rbox(0.053, 0.018, 0.075, 0.02, 0.006), 'steel', 0, -0.195, -0.135, 0.34);
+    for (let i = 0; i < 4; i++) {
+      B.add(new T.BoxGeometry(0.054, 0.008, 0.074), 'dark', 0, -0.088 - i * 0.026, -0.106 - i * 0.009, 0.34);
+    }
+
+    // магазин
+    B.add(rbox(0.04, 0.135, 0.075, 0.014, 0.006), 'steel', 0, -0.105, 0.038, -0.12);
+    B.add(rbox(0.047, 0.017, 0.084, 0.01, 0.004), 'bright', 0, -0.176, 0.03, -0.12);
+
+    // приклад
+    const stock = new T.Shape();
+    stock.moveTo(-0.13, 0.074);
+    stock.lineTo(-0.29, 0.09);
+    stock.quadraticCurveTo(-0.37, 0.098, -0.44, 0.088);
+    stock.quadraticCurveTo(-0.474, 0.082, -0.478, 0.05);
+    stock.lineTo(-0.466, -0.07);
+    stock.quadraticCurveTo(-0.47, -0.125, -0.436, -0.132);
+    stock.lineTo(-0.398, -0.127);
+    stock.quadraticCurveTo(-0.30, -0.105, -0.225, -0.068);
+    stock.lineTo(-0.13, -0.045);
+    stock.closePath();
+    B.add(sideGeo(stock, 0.064, 0.008), 'wood');
+    B.add(rbox(0.06, 0.02, 0.19, 0.014, 0.006), 'leather', 0, 0.102, -0.29, 0.07);
+    B.add(rbox(0.066, 0.215, 0.032, 0.024, 0.008), 'woodDk', 0, -0.022, -0.484, 0.05);
+    B.add(rbox(0.069, 0.016, 0.02, 0.007, 0.003), 'steel', 0, 0.055, -0.482, 0.05);
+    B.add(new T.CylinderGeometry(0.006, 0.006, 0.072, 8), 'bright', 0, -0.06, -0.487, 0, 0, Math.PI / 2);
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      B.add(rbox(0.004, 0.012, 0.25, 0.002, 0.001), 'woodDk', sgn * 0.0325, -0.002, -0.295, -0.12);
+      B.add(rbox(0.004, 0.008, 0.2, 0.002, 0.001), 'woodDk', sgn * 0.0325, -0.05, -0.27, -0.15);
+      B.add(rbox(0.004, 0.008, 0.15, 0.002, 0.001), 'woodDk', sgn * 0.0325, 0.045, -0.27, -0.05);
+    }
+
+    // цевьё
+    const fore = new T.Shape();
+    fore.moveTo(0.15, 0.06);
+    fore.quadraticCurveTo(0.29, 0.074, 0.43, 0.052);
+    fore.quadraticCurveTo(0.465, 0.034, 0.452, 0.0);
+    fore.quadraticCurveTo(0.438, -0.033, 0.40, -0.04);
+    fore.lineTo(0.17, -0.04);
+    fore.lineTo(0.15, 0.06);
+    B.add(sideGeo(fore, 0.07, 0.008), 'wood');
+    for (let i = 0; i < 4; i++) {
+      B.add(new T.BoxGeometry(0.074, 0.007, 0.02), 'woodDk', 0, -0.018, 0.22 + i * 0.052);
+    }
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      B.add(rbox(0.004, 0.009, 0.22, 0.002, 0.001), 'woodDk', sgn * 0.0352, 0.016, 0.29, 0.02);
+      B.add(rbox(0.004, 0.007, 0.17, 0.002, 0.001), 'woodDk', sgn * 0.0352, -0.008, 0.29, -0.02);
+    }
+    B.add(rbox(0.076, 0.1, 0.026, 0.022, 0.004), 'steel', 0, 0.006, 0.44);
+
+    // ствол и дульный тормоз
+    B.add(latheZ([
+      [0.0215, 0.165], [0.021, 0.22], [0.017, 0.38], [0.0145, 0.52],
+      [0.0128, 0.62], [0.0128, 0.665]
+    ], 18), 'blue', 0, 0.02, 0);
+    B.add(latheZ([
+      [0.0128, 0.662], [0.023, 0.674], [0.023, 0.704], [0.0205, 0.722],
+      [0.0255, 0.732], [0.0255, 0.752], [0.017, 0.752]
+    ], 18), 'steel', 0, 0.02, 0);
+    B.add(new T.TorusGeometry(0.0245, 0.0032, 6, 18), 'bright', 0, 0.02, 0.672);
+    B.add(new T.TorusGeometry(0.0265, 0.0032, 6, 18), 'bright', 0, 0.02, 0.744);
+    for (let i = 0; i < 3; i++) {
+      B.add(new T.BoxGeometry(0.012, 0.022, 0.011), 'dark', 0, 0.044, 0.684 + i * 0.022);
+    }
+    B.add(new T.CircleGeometry(0.016, 16), 'dark', 0, 0.02, 0.749);
+
+    // мушка
+    B.add(rbox(0.022, 0.02, 0.032, 0.005, 0.003), 'steel', 0, 0.052, 0.618);
+    B.add(new T.BoxGeometry(0.007, 0.028, 0.007), 'bright', 0, 0.074, 0.618);
+    B.add(new T.SphereGeometry(0.006, 8, 6), 'sight', 0, 0.09, 0.618);
+
+    // оптика
+    const sy = 0.154;
+    B.add(latheZ([
+      [0.024, -0.105], [0.034, -0.105], [0.034, -0.056], [0.0265, -0.04],
+      [0.0265, 0.09], [0.030, 0.13], [0.045, 0.205], [0.050, 0.27],
+      [0.052, 0.30], [0.052, 0.328], [0.047, 0.328]
+    ], 20), 'blue', 0, sy, 0);
+    B.add(new T.CircleGeometry(0.041, 24), 'lens', 0, sy, 0.3286);
+    B.add(new T.CircleGeometry(0.027, 20), 'lens', 0, sy, -0.1056, 0, Math.PI);
+    B.add(new T.TorusGeometry(0.052, 0.0045, 8, 24), 'bright', 0, sy, 0.324);
+    B.add(new T.TorusGeometry(0.035, 0.0038, 8, 20), 'bright', 0, sy, -0.106);
+    B.add(new T.TorusGeometry(0.0285, 0.004, 8, 20), 'dark', 0, sy, 0.128);
+    const ringZ = [-0.02, 0.135];
+    for (let i = 0; i < ringZ.length; i++) {
+      B.add(new T.TorusGeometry(0.0285, 0.0058, 8, 20), 'dark', 0, sy, ringZ[i]);
+      B.add(rbox(0.032, 0.045, 0.036, 0.008, 0.004), 'steel', 0, 0.1, ringZ[i]);
+      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', 0.040, sy, ringZ[i], 0, 0, Math.PI / 2);
+      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', -0.040, sy, ringZ[i], 0, 0, Math.PI / 2);
+    }
+    B.add(new T.CylinderGeometry(0.022, 0.022, 0.03, 14), 'steel', 0, sy + 0.038, 0.065);
+    B.add(new T.CylinderGeometry(0.018, 0.018, 0.012, 14), 'bright', 0, sy + 0.058, 0.065);
+    B.add(new T.CylinderGeometry(0.02, 0.02, 0.028, 14), 'steel', 0.042, sy, 0.065, 0, 0, Math.PI / 2);
+    B.add(new T.CylinderGeometry(0.016, 0.016, 0.01, 14), 'bright', 0.061, sy, 0.065, 0, 0, Math.PI / 2);
+
+    // перчатки
+    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.006, -0.09, 0.295, 0, 0, -0.2);
+    for (let i = 0; i < 4; i++) {
+      B.add(rbox(0.024, 0.088, 0.021, 0.008, 0.004), 'glove', 0.041, -0.005, 0.245 + i * 0.027, 0, 0, -0.25);
+    }
+    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.055, 0.222, 0, 0.3, -0.5);
+    B.add(rbox(0.065, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.118, 0.295);
+    B.add(rbox(0.075, 0.092, 0.088, 0.022, 0.009), 'glove', 0.044, -0.128, -0.13, 0.34);
+    for (let i = 0; i < 3; i++) {
+      B.add(rbox(0.07, 0.024, 0.027, 0.009, 0.004), 'glove', 0.008, -0.1 - i * 0.028, -0.086 - i * 0.0093, 0.34);
+    }
+    B.add(rbox(0.024, 0.065, 0.032, 0.01, 0.004), 'glove', 0.05, -0.088, -0.092, 0.55);
+    B.add(rbox(0.062, 0.04, 0.065, 0.012, 0.006), 'leather', 0.05, -0.17, -0.152, 0.34);
+
+    const g = B.build('PlayerRifle', { noCull: true });
+    const mz = new T.Object3D();
+    mz.name = 'Muzzle';
+    mz.position.set(0, 0.02, 0.752);
+    g.add(mz);
+    return g;
+  }
+
+  // ==========================================================
+  //  Дробовик «Штурмовика»
+  // ==========================================================
+  function buildShotgun() {
+    const B = new Builder();
+
+    B.add(rbox(0.062, 0.1, 0.25, 0.016, 0.008), 'steel', 0, 0.012, 0.01);
+    B.add(rbox(0.05, 0.024, 0.19, 0.008, 0.005), 'blue', 0, 0.074, 0.0);
+    B.add(new T.BoxGeometry(0.006, 0.035, 0.095), 'dark', 0.032, 0.038, -0.005);
+    B.add(rbox(0.01, 0.026, 0.07, 0.004, 0.003), 'bright', 0.037, 0.038, -0.012);
+    B.add(new T.BoxGeometry(0.034, 0.012, 0.085), 'dark', 0, -0.036, 0.02);
+    B.add(new T.CylinderGeometry(0.011, 0.011, 0.008, 10), 'bright', 0.033, 0.0, -0.07, 0, 0, Math.PI / 2);
+    B.add(new T.CylinderGeometry(0.006, 0.006, 0.01, 8), 'bright', 0.033, 0.045, -0.075, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 2; i++) {
+      B.add(new T.CylinderGeometry(0.007, 0.007, 0.008, 8), 'bright', -0.032, 0.02, 0.04 + i * 0.07, 0, 0, Math.PI / 2);
+    }
+
+    // спуск
+    B.add(rbox(0.018, 0.013, 0.115, 0.006, 0.003), 'steel', 0, -0.102, -0.038);
+    B.add(rbox(0.018, 0.05, 0.013, 0.006, 0.003), 'steel', 0, -0.078, -0.095);
+    B.add(rbox(0.018, 0.05, 0.013, 0.006, 0.003), 'steel', 0, -0.078, 0.02);
+    B.add(rbox(0.008, 0.011, 0.034, 0.004, 0.002), 'bright', 0, -0.064, -0.048, 0.35);
+
+    // приклад
+    const stock = new T.Shape();
+    stock.moveTo(-0.11, 0.062);
+    stock.lineTo(-0.2, 0.068);
+    stock.quadraticCurveTo(-0.31, 0.066, -0.39, 0.052);
+    stock.quadraticCurveTo(-0.42, 0.048, -0.43, 0.03);
+    stock.lineTo(-0.43, -0.098);
+    stock.quadraticCurveTo(-0.43, -0.122, -0.4, -0.125);
+    stock.lineTo(-0.35, -0.12);
+    stock.quadraticCurveTo(-0.25, -0.1, -0.165, -0.058);
+    stock.lineTo(-0.1, -0.032);
+    stock.closePath();
+    B.add(sideGeo(stock, 0.058, 0.008), 'wood');
+    B.add(rbox(0.061, 0.158, 0.03, 0.022, 0.007), 'woodDk', 0, -0.04, -0.436, 0.05);
+    B.add(rbox(0.056, 0.016, 0.15, 0.012, 0.005), 'leather', 0, 0.064, -0.275, 0.035);
+    B.add(new T.CylinderGeometry(0.006, 0.006, 0.064, 8), 'bright', 0, -0.085, -0.441, 0, 0, Math.PI / 2);
+    B.add(new T.TorusGeometry(0.014, 0.0035, 6, 12), 'bright', 0, -0.1, 0.36, Math.PI / 2);
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      B.add(rbox(0.004, 0.011, 0.23, 0.002, 0.001), 'woodDk', sgn * 0.0295, -0.006, -0.29, -0.045);
+      B.add(rbox(0.004, 0.008, 0.19, 0.002, 0.001), 'woodDk', sgn * 0.0295, -0.045, -0.3, -0.1);
+    }
+    for (let i = 0; i < 3; i++) {
+      B.add(new T.BoxGeometry(0.06, 0.008, 0.05), 'woodDk', 0, 0.03 - i * 0.03, -0.09 - i * 0.026, 0.35);
+    }
+
+    // ствол
+    B.add(latheZ([
+      [0.022, 0.135], [0.022, 0.2], [0.019, 0.42], [0.0175, 0.62], [0.0175, 0.655]
+    ], 18), 'blue', 0, 0.02, 0);
+    B.add(new T.CircleGeometry(0.016, 14), 'dark', 0, 0.02, 0.652);
+    B.add(new T.TorusGeometry(0.018, 0.003, 6, 16), 'bright', 0, 0.02, 0.653);
+
+    // теплозащита
+    B.add(latheZ([
+      [0.03, 0.205], [0.031, 0.215], [0.031, 0.43], [0.03, 0.44], [0.02, 0.44], [0.02, 0.205]
+    ], 16), 'steel', 0, 0.02, 0);
+    for (let i = 0; i < 5; i++) {
+      B.add(new T.TorusGeometry(0.032, 0.0035, 6, 18), 'bright', 0, 0.02, 0.225 + i * 0.045);
+    }
+    for (let i = 0; i < 6; i++) {
+      B.add(new T.BoxGeometry(0.016, 0.012, 0.032), 'dark', 0, 0.052, 0.248 + i * 0.03);
+    }
+
+    // магазинная трубка
+    B.add(latheZ([
+      [0.016, 0.17], [0.016, 0.58], [0.019, 0.592], [0.019, 0.608], [0.012, 0.608]
+    ], 14), 'blue', 0, -0.024, 0);
+    B.add(rbox(0.05, 0.08, 0.024, 0.012, 0.004), 'bright', 0, 0.0, 0.52);
+    B.add(new T.CylinderGeometry(0.007, 0.007, 0.022, 8), 'steel', 0.032, 0.0, 0.52, 0, 0, Math.PI / 2);
+
+    // мушка
+    B.add(new T.SphereGeometry(0.009, 10, 8), 'brass', 0, 0.058, 0.63);
+    B.add(rbox(0.012, 0.02, 0.02, 0.004, 0.002), 'steel', 0, 0.042, 0.63);
+
+    // патронташ
+    B.add(rbox(0.012, 0.07, 0.11, 0.004, 0.002), 'leather', -0.037, 0.02, 0.03);
+    for (let i = 0; i < 4; i++) {
+      const sz = -0.012 + i * 0.029;
+      B.add(new T.CylinderGeometry(0.011, 0.011, 0.05, 10), 'red', -0.05, 0.035, sz);
+      B.add(new T.CylinderGeometry(0.012, 0.012, 0.016, 10), 'brass', -0.05, 0.004, sz);
+    }
+
+    const g = B.build('Shotgun', { cast: true });
+
+    // помпа (анимируется отдельно)
+    const P = new Builder();
+    const fore = new T.Shape();
+    fore.moveTo(0.215, -0.005);
+    fore.quadraticCurveTo(0.3, 0.004, 0.38, -0.004);
+    fore.quadraticCurveTo(0.398, -0.03, 0.388, -0.06);
+    fore.quadraticCurveTo(0.375, -0.085, 0.34, -0.09);
+    fore.lineTo(0.245, -0.09);
+    fore.quadraticCurveTo(0.215, -0.075, 0.21, -0.05);
+    fore.closePath();
+    P.add(sideGeo(fore, 0.072, 0.008), 'wood');
+    for (let i = 0; i < 6; i++) {
+      P.add(new T.BoxGeometry(0.076, 0.007, 0.018), 'woodDk', 0, -0.035, 0.235 + i * 0.025);
+    }
+    const pump = P.build('Pump', { cast: true });
+    g.add(pump);
+
+    const mz = new T.Object3D();
+    mz.name = 'Muzzle';
+    mz.position.set(0, 0.02, 0.67);
+    g.add(mz);
+    return g;
+  }
+
+  // ==========================================================
+  //  Автомат «Автоматчика»
+  // ==========================================================
+  function buildAssaultRifle() {
+    const B = new Builder();
+
+    B.add(rbox(0.058, 0.088, 0.31, 0.014, 0.008), 'steel', 0, 0.006, 0.03);
+    B.add(rbox(0.052, 0.032, 0.25, 0.01, 0.006), 'blue', 0, 0.06, 0.02);
+    for (let i = 0; i < 5; i++) {
+      B.add(new T.BoxGeometry(0.053, 0.008, 0.018), 'steel', 0, 0.078, -0.075 + i * 0.048);
+    }
+    B.add(new T.BoxGeometry(0.006, 0.03, 0.085), 'dark', 0.03, 0.032, 0.005);
+    B.add(rbox(0.01, 0.022, 0.06, 0.004, 0.003), 'bright', 0.035, 0.032, -0.002);
+    B.add(rbox(0.007, 0.022, 0.14, 0.003, 0.002), 'bright', 0.032, 0.012, 0.02, 0, 0, -0.12);
+    B.add(new T.CylinderGeometry(0.012, 0.012, 0.009, 10), 'bright', 0.034, 0.01, 0.08, 0, 0, Math.PI / 2);
+    for (let i = 0; i < 4; i++) {
+      B.add(new T.CylinderGeometry(0.006, 0.006, 0.008, 8), 'bright', 0.03, -0.022, -0.06 + i * 0.06, 0, 0, Math.PI / 2);
+      B.add(new T.CylinderGeometry(0.006, 0.006, 0.008, 8), 'bright', -0.03, -0.022, -0.06 + i * 0.06, 0, 0, Math.PI / 2);
+    }
+
+    // спуск
+    B.add(rbox(0.018, 0.012, 0.115, 0.006, 0.003), 'steel', 0, -0.1, -0.045);
+    B.add(rbox(0.018, 0.055, 0.013, 0.006, 0.003), 'steel', 0, -0.073, -0.102);
+    B.add(rbox(0.018, 0.05, 0.013, 0.006, 0.003), 'steel', 0, -0.075, 0.008);
+    B.add(rbox(0.008, 0.011, 0.034, 0.004, 0.002), 'bright', 0, -0.06, -0.055, 0.32);
+
+    // рукоять
+    B.add(rbox(0.045, 0.135, 0.062, 0.02, 0.007), 'polymer', 0, -0.123, -0.12, 0.3);
+    for (let i = 0; i < 5; i++) {
+      B.add(new T.BoxGeometry(0.048, 0.006, 0.064), 'dark', 0, -0.085 - i * 0.02, -0.108 - i * 0.0063, 0.3);
+    }
+    B.add(rbox(0.047, 0.014, 0.064, 0.01, 0.004), 'steel', 0, -0.188, -0.137, 0.3);
+
+    // приклад
+    const stock = new T.Shape();
+    stock.moveTo(-0.12, 0.048);
+    stock.lineTo(-0.27, 0.054);
+    stock.quadraticCurveTo(-0.38, 0.047, -0.43, 0.03);
+    stock.lineTo(-0.435, -0.085);
+    stock.quadraticCurveTo(-0.43, -0.118, -0.395, -0.122);
+    stock.lineTo(-0.345, -0.112);
+    stock.quadraticCurveTo(-0.25, -0.105, -0.18, -0.065);
+    stock.lineTo(-0.12, -0.038);
+    stock.closePath();
+    B.add(sideGeo(stock, 0.054, 0.008), 'wood');
+    B.add(rbox(0.057, 0.172, 0.022, 0.02, 0.005), 'dark', 0, -0.046, -0.439, 0.02);
+    B.add(rbox(0.056, 0.042, 0.14, 0.012, 0.004), 'woodDk', 0, 0.012, -0.27, 0.02);
+    B.add(new T.CylinderGeometry(0.006, 0.006, 0.06, 8), 'bright', 0, -0.09, -0.443, 0, 0, Math.PI / 2);
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      B.add(rbox(0.004, 0.01, 0.22, 0.002, 0.001), 'woodDk', sgn * 0.0275, -0.015, -0.28, 0.09);
+      B.add(rbox(0.004, 0.008, 0.18, 0.002, 0.001), 'woodDk', sgn * 0.0275, -0.065, -0.29, -0.12);
+      B.add(rbox(0.004, 0.008, 0.17, 0.002, 0.001), 'woodDk', sgn * 0.0362, 0.012, 0.285, 0.0);
+      B.add(rbox(0.004, 0.008, 0.15, 0.002, 0.001), 'woodDk', sgn * 0.0255, 0.062, 0.285, 0.0);
+    }
+
+    // изогнутый магазин
+    const mag = new T.Shape();
+    mag.moveTo(0.125, -0.005);
+    mag.lineTo(0.068, -0.005);
+    mag.quadraticCurveTo(0.062, -0.115, 0.108, -0.2);
+    mag.lineTo(0.142, -0.262);
+    mag.lineTo(0.204, -0.244);
+    mag.quadraticCurveTo(0.172, -0.165, 0.146, -0.09);
+    mag.quadraticCurveTo(0.131, -0.04, 0.125, -0.005);
+    B.add(sideGeo(mag, 0.04, 0.005), 'blue');
+    B.add(rbox(0.044, 0.016, 0.07, 0.01, 0.004), 'steel', 0, -0.266, 0.173, -0.28);
+
+    // ствол и газовая трубка
+    B.add(latheZ([
+      [0.019, 0.18], [0.018, 0.25], [0.0145, 0.4], [0.0125, 0.52], [0.0125, 0.585]
+    ], 16), 'blue', 0, 0.018, 0);
+    B.add(latheZ([
+      [0.013, 0.19], [0.013, 0.40], [0.015, 0.415], [0.015, 0.43]
+    ], 12), 'steel', 0, 0.062, 0);
+    B.add(rbox(0.034, 0.075, 0.045, 0.01, 0.004), 'steel', 0, 0.04, 0.445);
+    B.add(new T.CylinderGeometry(0.012, 0.012, 0.04, 10), 'dark', 0.035, 0.047, 0.445, 0, 0, Math.PI / 2);
+    B.add(rbox(0.03, 0.04, 0.07, 0.008, 0.003), 'steel', 0, 0.058, 0.13);
+    B.add(new T.BoxGeometry(0.008, 0.028, 0.012), 'dark', 0.0, 0.083, 0.135);
+
+    // цевьё
+    const lower = new T.Shape();
+    lower.moveTo(0.17, 0.006);
+    lower.quadraticCurveTo(0.24, 0.02, 0.31, 0.006);
+    lower.quadraticCurveTo(0.325, -0.02, 0.31, -0.045);
+    lower.quadraticCurveTo(0.29, -0.058, 0.26, -0.058);
+    lower.lineTo(0.2, -0.05);
+    lower.quadraticCurveTo(0.17, -0.035, 0.17, 0.006);
+    B.add(sideGeo(lower, 0.068, 0.007), 'wood');
+    B.add(rbox(0.05, 0.045, 0.19, 0.016, 0.006), 'wood', 0, 0.064, 0.285);
+    B.add(rbox(0.072, 0.07, 0.02, 0.018, 0.004), 'steel', 0, 0.006, 0.33);
+    B.add(rbox(0.054, 0.05, 0.016, 0.014, 0.003), 'steel', 0, 0.064, 0.195);
+
+    // дульный тормоз
+    B.add(latheZ([
+      [0.013, 0.581], [0.021, 0.588], [0.021, 0.618], [0.024, 0.624],
+      [0.024, 0.648], [0.017, 0.648]
+    ], 16), 'steel', 0, 0.018, 0);
+    B.add(new T.BoxGeometry(0.03, 0.012, 0.03), 'dark', 0, 0.038, 0.632);
+    B.add(new T.TorusGeometry(0.0235, 0.003, 6, 16), 'bright', 0, 0.018, 0.648);
+    B.add(new T.CircleGeometry(0.016, 14), 'dark', 0, 0.018, 0.646);
+
+    // мушка
+    B.add(rbox(0.03, 0.045, 0.03, 0.008, 0.003), 'steel', 0, 0.044, 0.555);
+    B.add(new T.BoxGeometry(0.006, 0.035, 0.006), 'bright', 0, 0.08, 0.555);
+    B.add(new T.BoxGeometry(0.004, 0.036, 0.022), 'steel', -0.016, 0.08, 0.555);
+    B.add(new T.BoxGeometry(0.004, 0.036, 0.022), 'steel', 0.016, 0.08, 0.555);
+
+    // шомпол
+    B.add(new T.CylinderGeometry(0.004, 0.004, 0.37, 6), 'bright', 0, -0.012, 0.37, Math.PI / 2);
+    B.add(new T.TorusGeometry(0.013, 0.0035, 6, 12), 'bright', 0, -0.03, 0.31, Math.PI / 2);
+
+    const g = B.build('AssaultRifle', { cast: true });
+    const mz = new T.Object3D();
+    mz.name = 'Muzzle';
+    mz.position.set(0, 0.018, 0.66);
+    g.add(mz);
+    return g;
+  }
+
+  // ==========================================================
+  //  Пистолет «Пистолетчика»
+  // ==========================================================
+  function buildPistol() {
+    const B = new Builder();
+    const SB = new Builder();
+
+    B.add(rbox(0.036, 0.042, 0.165, 0.01, 0.005), 'steel', 0, 0.004, 0.005);
+    B.add(rbox(0.032, 0.026, 0.1, 0.008, 0.004), 'blue', 0, -0.014, 0.045);
+    for (let i = 0; i < 4; i++) {
+      B.add(new T.BoxGeometry(0.034, 0.006, 0.012), 'dark', 0, -0.028, 0.012 + i * 0.022);
+    }
+
+    // спуск
+    B.add(rbox(0.014, 0.01, 0.075, 0.004, 0.002), 'steel', 0, -0.066, -0.015);
+    B.add(rbox(0.014, 0.042, 0.01, 0.004, 0.002), 'steel', 0, -0.045, -0.052);
+    B.add(rbox(0.014, 0.04, 0.01, 0.004, 0.002), 'steel', 0, -0.047, 0.022);
+    B.add(rbox(0.007, 0.01, 0.028, 0.003, 0.002), 'bright', 0, -0.04, -0.014, 0.3);
+
+    // курок и хвост
+    B.add(rbox(0.018, 0.028, 0.016, 0.006, 0.003), 'bright', 0, 0.028, -0.082, -0.25);
+    B.add(rbox(0.03, 0.02, 0.05, 0.01, 0.004), 'steel', 0, 0.026, -0.072, 0.2);
+    for (let i = 0; i < 2; i++) {
+      B.add(new T.CylinderGeometry(0.005, 0.005, 0.041, 8), 'bright', 0, 0.008, -0.035 + i * 0.07, 0, 0, Math.PI / 2);
+    }
+
+    // рукоять
+    const grip = new T.Shape();
+    grip.moveTo(0.018, -0.016);
+    grip.lineTo(-0.052, -0.016);
+    grip.lineTo(-0.102, -0.135);
+    grip.quadraticCurveTo(-0.104, -0.152, -0.084, -0.155);
+    grip.lineTo(-0.05, -0.155);
+    grip.quadraticCurveTo(-0.034, -0.152, -0.026, -0.135);
+    grip.lineTo(0.018, -0.016);
+    grip.closePath();
+    B.add(sideGeo(grip, 0.042, 0.006), 'polymer');
+    B.add(rbox(0.01, 0.105, 0.062, 0.008, 0.003), 'woodDk', 0.0225, -0.083, -0.047, 0.3);
+    B.add(rbox(0.01, 0.105, 0.062, 0.008, 0.003), 'woodDk', -0.0225, -0.083, -0.047, 0.3);
+    for (let sgn = -1; sgn <= 1; sgn += 2) {
+      for (let i = 0; i < 4; i++) {
+        B.add(new T.BoxGeometry(0.004, 0.006, 0.05), 'dark', sgn * 0.0285, -0.045 - i * 0.024, -0.03 - i * 0.011, 0.3);
+      }
+    }
+    B.add(new T.CylinderGeometry(0.005, 0.005, 0.052, 8), 'bright', 0, -0.06, -0.047, 0, 0, Math.PI / 2);
+    B.add(new T.CylinderGeometry(0.005, 0.005, 0.052, 8), 'bright', 0, -0.115, -0.062, 0, 0, Math.PI / 2);
+    B.add(rbox(0.046, 0.016, 0.062, 0.01, 0.003), 'steel', 0, -0.158, -0.07, 0.2);
+
+    // ствол
+    B.add(latheZ([
+      [0.0125, 0.055], [0.0125, 0.15], [0.0145, 0.156], [0.0145, 0.168], [0.011, 0.168]
+    ], 14), 'blue', 0, 0.045, 0);
+    B.add(new T.CircleGeometry(0.0105, 12), 'dark', 0, 0.045, 0.167);
+
+    const g = B.build('Pistol', { cast: true });
+
+    // затвор (анимируется отдельно)
+    SB.add(rbox(0.038, 0.05, 0.205, 0.012, 0.006), 'steel', 0, 0.048, 0.022);
+    SB.add(rbox(0.028, 0.012, 0.18, 0.005, 0.003), 'blue', 0, 0.077, 0.022);
+    for (let i = 0; i < 6; i++) {
+      SB.add(new T.BoxGeometry(0.041, 0.04, 0.006), 'dark', 0, 0.048, -0.058 + i * 0.013);
+    }
+    SB.add(new T.BoxGeometry(0.008, 0.02, 0.06), 'dark', 0.018, 0.058, 0.02);
+    SB.add(rbox(0.01, 0.014, 0.048, 0.004, 0.002), 'bright', 0.021, 0.058, 0.02);
+    SB.add(new T.BoxGeometry(0.007, 0.016, 0.025), 'bright', 0, 0.09, 0.108);
+    SB.add(new T.BoxGeometry(0.026, 0.014, 0.016), 'steel', 0, 0.088, -0.062);
+    SB.add(new T.BoxGeometry(0.007, 0.012, 0.016), 'dark', 0, 0.094, -0.062);
+    SB.add(latheZ([[0.021, 0.118], [0.021, 0.132], [0.015, 0.142]], 14), 'steel', 0, 0.048, 0);
+    const slide = SB.build('Slide', { cast: true });
+    g.add(slide);
+
+    const mz = new T.Object3D();
+    mz.name = 'Muzzle';
+    mz.position.set(0, 0.045, 0.19);
+    g.add(mz);
+    return g;
+  }
+
+  const builders = { shotgun: buildShotgun, rifle: buildAssaultRifle, pistol: buildPistol };
+  const enemyCache = {};
+  function enemyTemplate(type) {
+    if (!enemyCache[type]) enemyCache[type] = builders[type]();
+    return enemyCache[type];
+  }
+
+  return {
+    playerRifle: buildPlayerRifle,
+    enemyTemplate: enemyTemplate,
+    materials: getMats
+  };
+})();
