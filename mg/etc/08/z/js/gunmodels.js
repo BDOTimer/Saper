@@ -23,7 +23,11 @@ window.GunModels = (function () {
       wood:    std(0x59361e, 0.03, 0.52),
       woodDk:  std(0x2f1c0e, 0.03, 0.62),
       leather: std(0x3d2b1b, 0.03, 0.88),
-      glove:   std(0x352e27, 0.02, 0.92),
+      glove:   std(0x3d342b, 0.02, 0.92),
+      gloveLt: std(0x564b3d, 0.02, 0.86),
+      pad:     std(0x675744, 0.03, 0.80),
+      sleeve:  std(0x4a4d3c, 0.02, 0.90, 0.12),
+      cuff:    std(0x27251f, 0.04, 0.82),
       brass:   std(0xcfa551, 0.60, 0.28),
       red:     std(0xa52d21, 0.05, 0.62),
       lens: (() => {
@@ -154,6 +158,218 @@ window.GunModels = (function () {
   }
 
   // ==========================================================
+  //  Сочленённые руки для винтовки игрока (от первого лица):
+  //  рукав-предплечье, запястье, ладонь, 4 пальца по 3 фаланги
+  //  и большой палец. Узлы ArmR/HandR/ArmL/HandL и R_*/L_*
+  //  анимируются в WeaponRig.
+  // ==========================================================
+  const Z_AXIS = new T.Vector3(0, 0, 1);
+  const Y_AXIS = new T.Vector3(0, 1, 0);
+
+  function quatZTo(dir) {
+    return new T.Quaternion().setFromUnitVectors(Z_AXIS, dir.clone().normalize());
+  }
+
+  function noHandCull(g) {
+    g.traverse((o) => {
+      if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
+    });
+    return g;
+  }
+
+  function addSleeveParts(B, L, rW, rE) {
+    const rAt = (t) => rW + (rE - rW) * t; // t=0 локоть, t=1 запястье
+    // рукав: эллиптический конус от локтя (y=0) к запястью (y=L)
+    const main = new T.CylinderGeometry(rW * 1.06, rE, L * 0.9, 14, 2);
+    main.scale(0.82, 1, 1.06);
+    B.add(main, 'sleeve', 0, L * 0.47, 0);
+    // мягкие складки ткани (ближе к локтю)
+    const folds = [[0.16, 0.028, 0.045], [0.31, 0.024, 0.036], [0.46, 0.020, 0.028]];
+    for (let i = 0; i < folds.length; i++) {
+      const t = folds[i][0], w = folds[i][1], k = folds[i][2];
+      const r = rAt(t) * (1 + k);
+      const fg = new T.CylinderGeometry(r * 0.93, r, w, 14, 1);
+      fg.scale(0.84, 1, 1.08);
+      B.add(fg, 'sleeve', 0, L * t, 0);
+    }
+    // кожаная крага у запястья
+    const cuffLen = 0.07;
+    const cuff = new T.CylinderGeometry(rW * 1.08, rW * 1.17, cuffLen, 14, 1);
+    cuff.scale(0.84, 1, 1.08);
+    B.add(cuff, 'leather', 0, L - cuffLen * 0.45, 0);
+    const cuffRim = new T.TorusGeometry(rW * 1.15, 0.006, 6, 16);
+    cuffRim.scale(0.84, 1.08, 1);
+    B.add(cuffRim, 'cuff', 0, L - cuffLen * 0.92, 0, Math.PI / 2);
+    // ремешок с пряжкой
+    const strap = new T.CylinderGeometry(rW * 1.235, rW * 1.235, 0.018, 14, 1);
+    strap.scale(0.86, 1, 1.1);
+    B.add(strap, 'cuff', 0, L - 0.047, 0);
+    B.add(rbox(0.010, 0.020, 0.016, 0.004, 0.002), 'steel', rW * 0.96, L - 0.047, rW * 0.36);
+    // подгиб у локтя
+    const hem = new T.CylinderGeometry(rE * 0.99, rE * 1.01, 0.028, 14, 1);
+    hem.scale(0.84, 1, 1.08);
+    B.add(hem, 'sleeve', 0, 0.018, 0);
+  }
+
+  // одна фаланга пальца (вдоль +Z, от сустава в 0 до следующего сустава в len)
+  function buildPhalanx(name, len, w, th, tip, prox) {
+    const B = new Builder();
+    const s = Math.min(w, th);
+    const r = s * 0.47;
+    B.add(rbox(w, th, len * 1.03, r, Math.min(0.006, len * 0.2)), 'gloveLt', 0, 0, len * 0.5);
+    B.add(new T.SphereGeometry(s * 0.52, 10, 8), 'gloveLt', 0, 0, 0.003);
+    if (prox) B.add(rbox(w * 1.02, th * 1.04, len * 0.34, r, 0.004), 'pad', 0, 0, len * 0.24);
+    if (tip) {
+      B.add(new T.SphereGeometry(s * 0.50, 10, 8), 'gloveLt', 0, 0, len - 0.002);
+      B.add(rbox(w * 0.84, th * 0.92, len * 0.36, r * 0.8, 0.004), 'pad', 0, 0, len * 0.7);
+    }
+    return noHandCull(B.build(name, { noCull: true }));
+  }
+
+  // цепочка из 3 фаланг: pts = [MCP, PIP, DIP, кончик] в осях parent;
+  // curlAxis — ось сгибания в осях parent, curlSign: +1/-1 — «сжать»
+  function buildFingerChain(parent, name, pts, w, th, curlAxis, curlSign) {
+    const widths = [1, 0.94, 0.86];
+    let prevJoint = null, prevQ = null, prevLen = 0;
+    for (let i = 0; i < 3; i++) {
+      const d = pts[i + 1].clone().sub(pts[i]);
+      const len = d.length();
+      d.normalize();
+      const absQ = quatZTo(d);
+      const joint = new T.Group();
+      joint.name = name + '_' + (i + 1);
+      if (i === 0) {
+        joint.position.copy(pts[i]);
+        joint.quaternion.copy(absQ);
+        parent.add(joint);
+      } else {
+        joint.position.set(0, 0, prevLen);
+        joint.quaternion.copy(prevQ).invert().multiply(absQ);
+        prevJoint.add(joint);
+      }
+      joint.userData.baseQ = joint.quaternion.clone();
+      joint.userData.curlAxis = curlAxis.clone().applyQuaternion(absQ.clone().invert()).normalize();
+      joint.userData.curlSign = curlSign;
+      joint.add(buildPhalanx(name + '_seg' + (i + 1), len, w * widths[i], th * widths[i], i === 2, i === 0));
+      prevJoint = joint; prevQ = absQ; prevLen = len;
+    }
+  }
+
+  function buildRifleHands() {
+    const root = new T.Group();
+    root.name = 'HandsRifle';
+
+    // -------- правая рука: хват пистолетной рукояти, палец на спуске --------
+    const G = new T.Vector3(0, -0.125, -0.115);
+    const gq = new T.Quaternion().setFromEuler(new T.Euler(0.34, 0, 0));
+    const oR = new T.Vector3(0.052, -0.085, -0.035);
+    const WR = oR.clone().applyQuaternion(gq).add(G);
+    const ER = WR.clone().add(new T.Vector3(0.085, -0.185, -0.330));
+    const LR = ER.distanceTo(WR);
+    const qArmR = new T.Quaternion().setFromUnitVectors(Y_AXIS, WR.clone().sub(ER).normalize());
+    const armR = new T.Group();
+    armR.name = 'ArmR';
+    armR.position.copy(ER);
+    armR.quaternion.copy(qArmR);
+    armR.userData.baseQ = qArmR.clone();
+    const RB = new Builder();
+    addSleeveParts(RB, LR, 0.036, 0.055);
+    armR.add(noHandCull(RB.build('ForearmR', { noCull: true })));
+    const handR = new T.Group();
+    handR.name = 'HandR';
+    handR.position.set(0, LR, 0);
+    const qHandR = qArmR.clone().invert().multiply(gq);
+    handR.quaternion.copy(qHandR);
+    handR.userData.baseQ = qHandR.clone();
+    armR.add(handR);
+    root.add(armR);
+
+    const relR = (x, y, z) => new T.Vector3(x - oR.x, y - oR.y, z - oR.z);
+    const PB = new Builder();
+    // ладонь на правой стороне рукояти
+    PB.add(rbox(0.034, 0.104, 0.086, 0.016, 0.008), 'glove', -0.002, 0.093, 0.033);
+    // подушечка большого пальца
+    PB.add(rbox(0.028, 0.044, 0.060, 0.013, 0.007), 'gloveLt', -0.010, 0.128, 0.012, 0.15, 0, 0.2);
+    // тыльная накладка и ремешки
+    PB.add(rbox(0.010, 0.070, 0.058, 0.005, 0.003), 'leather', 0.017, 0.096, 0.038);
+    PB.add(rbox(0.012, 0.016, 0.064, 0.004, 0.002), 'cuff', 0.016, 0.060, 0.036);
+    PB.add(rbox(0.012, 0.016, 0.064, 0.004, 0.002), 'cuff', 0.016, 0.128, 0.034);
+    // накладка на костяшках у основания пальцев
+    PB.add(rbox(0.018, 0.074, 0.020, 0.006, 0.003), 'pad', -0.011, 0.072, 0.060);
+    // манжета у запястья
+    PB.add(rbox(0.050, 0.050, 0.058, 0.016, 0.008), 'glove', 0.002, 0.010, 0.022);
+    PB.add(rbox(0.054, 0.018, 0.062, 0.008, 0.004), 'leather', 0.002, -0.012, 0.022);
+    handR.add(noHandCull(PB.build('PalmR', { noCull: true })));
+
+    const rp = (arr) => arr.map((p) => relR(p[0], p[1], p[2]));
+    const R_FING = {
+      R_Index: { pts: rp([[0.034, 0.042, 0.027], [0.008, 0.060, 0.050], [-0.014, 0.074, 0.054], [-0.002, 0.084, 0.041]]), w: 0.0205, th: 0.021 },
+      R_Middle: { pts: rp([[0.035, 0.014, 0.027], [0.014, 0.018, 0.048], [-0.016, 0.015, 0.046], [-0.036, 0.008, 0.022]]), w: 0.0225, th: 0.0225 },
+      R_Ring: { pts: rp([[0.035, -0.013, 0.027], [0.014, -0.009, 0.048], [-0.016, -0.012, 0.046], [-0.036, -0.019, 0.022]]), w: 0.0215, th: 0.0215 },
+      R_Pinky: { pts: rp([[0.034, -0.038, 0.026], [0.015, -0.034, 0.046], [-0.012, -0.037, 0.044], [-0.031, -0.044, 0.023]]), w: 0.019, th: 0.0195 },
+      R_Thumb: { pts: rp([[0.032, 0.044, -0.030], [0.004, 0.069, -0.052], [-0.034, 0.072, -0.040], [-0.040, 0.067, -0.004]]), w: 0.025, th: 0.024 }
+    };
+    for (const key in R_FING) {
+      const f = R_FING[key];
+      buildFingerChain(handR, key, f.pts, f.w, f.th, Y_AXIS, key === 'R_Thumb' ? 1 : -1);
+    }
+
+    // -------- левая рука: поддержка цевья снизу --------
+    const F = new T.Vector3(0, -0.005, 0.30);
+    const oL = new T.Vector3(0.034, -0.078, -0.064);
+    const WL = F.clone().add(oL);
+    const EL = WL.clone().add(new T.Vector3(0.085, -0.195, -0.235));
+    const LL = EL.distanceTo(WL);
+    const qArmL = new T.Quaternion().setFromUnitVectors(Y_AXIS, WL.clone().sub(EL).normalize());
+    const armL = new T.Group();
+    armL.name = 'ArmL';
+    armL.position.copy(EL);
+    armL.quaternion.copy(qArmL);
+    armL.userData.baseQ = qArmL.clone();
+    const LB = new Builder();
+    addSleeveParts(LB, LL, 0.034, 0.054);
+    armL.add(noHandCull(LB.build('ForearmL', { noCull: true })));
+    const handL = new T.Group();
+    handL.name = 'HandL';
+    handL.position.set(0, LL, 0);
+    const qHandL = qArmL.clone().invert();
+    handL.quaternion.copy(qHandL);
+    handL.userData.baseQ = qHandL.clone();
+    armL.add(handL);
+    root.add(armL);
+
+    const relL = (x, y, z) => new T.Vector3(x - oL.x, y - oL.y, z - oL.z);
+    const LB2 = new Builder();
+    // ладонь под цевьём, слегка «чашкой»
+    LB2.add(rbox(0.084, 0.030, 0.108, 0.017, 0.009), 'glove', -0.038, 0.020, 0.066, -0.04, 0, 0.10);
+    // накладка на тыльной стороне кисти и ремешки
+    LB2.add(rbox(0.062, 0.010, 0.058, 0.005, 0.003), 'leather', -0.038, 0.005, 0.066);
+    LB2.add(rbox(0.088, 0.014, 0.016, 0.004, 0.002), 'cuff', -0.038, 0.007, 0.044);
+    LB2.add(rbox(0.088, 0.014, 0.016, 0.004, 0.002), 'cuff', -0.038, 0.008, 0.088);
+    // накладка на костяшках у основания пальцев
+    LB2.add(rbox(0.016, 0.028, 0.096, 0.007, 0.004), 'leather', 0.008, 0.020, 0.070, -0.04, 0, 0.10);
+    // манжета у запястья
+    LB2.add(rbox(0.050, 0.050, 0.056, 0.016, 0.008), 'glove', 0.002, 0.010, 0.012);
+    LB2.add(rbox(0.054, 0.016, 0.060, 0.007, 0.004), 'leather', 0.002, -0.010, 0.012);
+    handL.add(noHandCull(LB2.build('PalmL', { noCull: true })));
+
+    const lp = (arr) => arr.map((p) => relL(p[0], p[1], p[2]));
+    const L_FING = {
+      L_Index: { pts: lp([[0.032, -0.064, 0.040], [0.054, -0.030, 0.040], [0.055, 0.002, 0.040], [0.046, 0.028, 0.040]]), w: 0.021, th: 0.022 },
+      L_Middle: { pts: lp([[0.032, -0.064, 0.013], [0.054, -0.030, 0.013], [0.055, 0.002, 0.013], [0.046, 0.028, 0.013]]), w: 0.0225, th: 0.0225 },
+      L_Ring: { pts: lp([[0.032, -0.064, -0.014], [0.054, -0.030, -0.014], [0.055, 0.002, -0.014], [0.046, 0.028, -0.014]]), w: 0.0215, th: 0.0215 },
+      L_Pinky: { pts: lp([[0.032, -0.064, -0.041], [0.054, -0.032, -0.041], [0.054, -0.002, -0.041], [0.045, 0.022, -0.041]]), w: 0.019, th: 0.0195 },
+      L_Thumb: { pts: lp([[-0.034, -0.060, -0.020], [-0.052, -0.032, -0.004], [-0.054, -0.002, 0.012], [-0.048, 0.022, 0.030]]), w: 0.025, th: 0.024 }
+    };
+    for (const key in L_FING) {
+      const f = L_FING[key];
+      buildFingerChain(handL, key, f.pts, f.w, f.th, Z_AXIS, key === 'L_Thumb' ? -1 : 1);
+    }
+
+    return root;
+  }
+
+  // ==========================================================
   //  Винтовка игрока (от первого лица)
   // ==========================================================
   function buildPlayerRifle() {
@@ -279,25 +495,13 @@ window.GunModels = (function () {
     B.add(new T.CylinderGeometry(0.018, 0.018, 0.026, 14), 'steel', 0.038, sy, 0.065, 0, 0, Math.PI / 2);
     B.add(new T.CylinderGeometry(0.014, 0.014, 0.01, 14), 'bright', 0.055, sy, 0.065, 0, 0, Math.PI / 2);
 
-    // перчатки
-    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.006, -0.09, 0.295, 0, 0, -0.2);
-    for (let i = 0; i < 4; i++) {
-      B.add(rbox(0.024, 0.088, 0.021, 0.008, 0.004), 'glove', 0.041, -0.005, 0.245 + i * 0.027, 0, 0, -0.25);
-    }
-    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.055, 0.222, 0, 0.3, -0.5);
-    B.add(rbox(0.065, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.118, 0.295);
-    B.add(rbox(0.075, 0.092, 0.088, 0.022, 0.009), 'glove', 0.044, -0.128, -0.13, 0.34);
-    for (let i = 0; i < 3; i++) {
-      B.add(rbox(0.07, 0.024, 0.027, 0.009, 0.004), 'glove', 0.008, -0.1 - i * 0.028, -0.086 - i * 0.0093, 0.34);
-    }
-    B.add(rbox(0.024, 0.065, 0.032, 0.01, 0.004), 'glove', 0.05, -0.088, -0.092, 0.55);
-    B.add(rbox(0.062, 0.04, 0.065, 0.012, 0.006), 'leather', 0.05, -0.17, -0.152, 0.34);
-
     const g = B.build('PlayerRifle', { noCull: true });
     const mz = new T.Object3D();
     mz.name = 'Muzzle';
     mz.position.set(0, 0.02, 0.752);
     g.add(mz);
+    // сочленённые руки, удерживающие винтовку
+    g.add(buildRifleHands());
     return g;
   }
 

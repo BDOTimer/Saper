@@ -176,6 +176,9 @@ window.Knife = class Knife extends Weapon {
 //  примитивов, привязаны к камере. Смена оружия — с анимацией
 //  «приседания», у винтовки есть мушка и точка дула.
 // ------------------------------------------------------------
+const _handQ = new THREE.Quaternion();
+const _handE = new THREE.Euler();
+
 window.WeaponRig = class WeaponRig {
   constructor(camera) {
     this.camera = camera;
@@ -205,6 +208,7 @@ window.WeaponRig = class WeaponRig {
       pistol: this.rigs.pistol.muzzle
     };
 
+    this.rifleHands = this.rigs.rifle.hand || null;
     this.knifeG = this._buildKnife();
     this.root.add(this.knifeG);
 
@@ -228,6 +232,9 @@ window.WeaponRig = class WeaponRig {
     this.pumpT = 1; this.pumpOn = false;
     this.slideT = 0;
 
+    // анимация рук винтовки: время, сжатие хвата, спусковой палец
+    this.handT = 0; this.gripKick = 0; this.triggerT = 0;
+
     // позы для каждого ствола: от бедра / прицеливание
     this.POSES = {
       shotgun: {
@@ -235,8 +242,8 @@ window.WeaponRig = class WeaponRig {
         aim: { x: 0.0, y: -0.128, z: -0.38, ry: 0.0 }
       },
       rifle: {
-        hip: { x: 0.3, y: -0.292, z: -0.56, ry: 0.065 },
-        aim: { x: 0.0, y: -0.222, z: -0.34, ry: 0.0 }
+        hip: { x: 0.235, y: -0.035, z: -0.55, ry: 0.2 },
+        aim: { x: 0.0, y: -0.148, z: -0.35, ry: 0.0 }
       },
       assault: {
         hip: { x: 0.28, y: -0.298, z: -0.54, ry: 0.06 },
@@ -276,13 +283,96 @@ window.WeaponRig = class WeaponRig {
       muzzle.position.set(0, 0.02, -0.5);
       g.add(muzzle);
     }
-    return {
+    const r = {
       group: g,
       model: model,
       muzzle: muzzle,
       pump: model.getObjectByName('Pump') || null,
-      slide: model.getObjectByName('Slide') || null
+      slide: model.getObjectByName('Slide') || null,
+      hand: null
     };
+    if (type === 'rifle') r.hand = this._collectRifleHands(model);
+    return r;
+  }
+
+  // Узлы сочленённых рук винтовки (см. GunModels.buildRifleHands)
+  _collectRifleHands(model) {
+    const get = (n) => model.getObjectByName(n);
+    const hand = {
+      armR: get('ArmR'), handR: get('HandR'),
+      armL: get('ArmL'), handL: get('HandL'),
+      fingers: {}
+    };
+    const keys = ['R_Index', 'R_Middle', 'R_Ring', 'R_Pinky', 'R_Thumb', 'L_Index', 'L_Middle', 'L_Ring', 'L_Pinky', 'L_Thumb'];
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      hand.fingers[k] = [get(k + '_1'), get(k + '_2'), get(k + '_3')];
+    }
+    return hand;
+  }
+
+  // поворот узла руки относительно его базовой ориентации (эйлеры в осях узла)
+  _wrist(node, x, y, z) {
+    if (!node) return;
+    _handE.set(x, y, z);
+    _handQ.setFromEuler(_handE);
+    node.quaternion.copy(node.userData.baseQ).multiply(_handQ);
+  }
+
+  // сгибание пальца: a0..a2 — углы трёх суставов (плюс = сжать)
+  _curlFinger(list, a0, a1, a2) {
+    if (!list) return;
+    for (let i = 0; i < 3; i++) {
+      const node = list[i];
+      if (!node) continue;
+      const ang = (i === 0 ? a0 : i === 1 ? a1 : a2) * (node.userData.curlSign || 1);
+      _handQ.setFromAxisAngle(node.userData.curlAxis, ang);
+      node.quaternion.copy(node.userData.baseQ).multiply(_handQ);
+    }
+  }
+
+  // Анимация рук винтовки: предплечья, кисти, пальцы, спусковой палец
+  _updateRifleHands(dt, o) {
+    const h = this.rifleHands;
+    if (!h) return;
+    this.handT += dt;
+    this.gripKick = Math.max(0, this.gripKick - dt * 4.4);
+    this.triggerT = Math.max(0, this.triggerT - dt * 6.2);
+    const k = Math.min(1.5, this.gripKick);
+    const pull = this.triggerT * this.triggerT;
+    const t = this.handT;
+    const air = o.aiming ? 0.55 : 1;
+    const br = Math.sin(t * 1.35) * air;
+    const br2 = Math.sin(t * 0.87 + 1.2) * air;
+    const br3 = Math.sin(t * 1.9 + 0.4) * air;
+    const idle = 0.5 + 0.5 * Math.sin(t * 1.25);
+
+    // предплечья и кисти: «живой» дрейф + отдача
+    this._wrist(h.armR, 0.011 * k + 0.004 * br, 0, 0.009 * k + 0.005 * br2);
+    this._wrist(h.handR, -0.042 * k + 0.010 * br, 0.022 * k + 0.008 * br2, 0.018 * k + 0.007 * br);
+    this._wrist(h.armL, 0.009 * k + 0.004 * br2, 0, 0.008 * k + 0.005 * br);
+    this._wrist(h.handL, -0.024 * k + 0.008 * br, 0.012 * br2, 0.014 * k + 0.006 * br3);
+
+    const F = h.fingers;
+    const gR = k * 1.15 + idle * 0.10;
+    // правая кисть: три пальца сжимают рукоять
+    this._curlFinger(F.R_Middle, 0.040 * gR, 0.085 * gR, 0.065 * gR);
+    this._curlFinger(F.R_Ring, 0.042 * gR, 0.090 * gR, 0.068 * gR);
+    this._curlFinger(F.R_Pinky, 0.046 * gR, 0.095 * gR, 0.072 * gR);
+    this._curlFinger(F.R_Thumb, 0.022 + 0.030 * k + 0.010 * br, 0.030 + 0.060 * k, 0.025 + 0.050 * k);
+    // спусковой палец: в покое чуть разогнут, на выстреле поджимается
+    this._curlFinger(F.R_Index,
+      -0.020 * (1 - pull) + 0.060 * pull + 0.003 * br3,
+      -0.075 * (1 - pull) + 0.250 * pull + 0.006 * br3,
+      -0.055 * (1 - pull) + 0.180 * pull);
+
+    // левая кисть: пальцы обхватывают цевьё и сжимают его на отдаче
+    const gL = k * 1.15 + idle * 0.10;
+    this._curlFinger(F.L_Index, 0.040 * gL, 0.085 * gL, 0.065 * gL);
+    this._curlFinger(F.L_Middle, 0.042 * gL, 0.090 * gL, 0.068 * gL);
+    this._curlFinger(F.L_Ring, 0.044 * gL, 0.092 * gL, 0.070 * gL);
+    this._curlFinger(F.L_Pinky, 0.048 * gL, 0.098 * gL, 0.074 * gL);
+    this._curlFinger(F.L_Thumb, 0.020 * gL + 0.010 * br2, 0.030 * gL + 0.012 * br3, 0.025 * gL);
   }
 
   _buildKnife() {
@@ -328,6 +418,9 @@ window.WeaponRig = class WeaponRig {
     this.recRotVel += 2.95 * k;
     this.recRollVel += (Math.random() - 0.5) * 1.5 * k;
     this.kick = Math.min(1.6, this.kick + k);
+    // руки винтовки: сжатие хвата и рывок спускового пальца
+    this.gripKick = Math.min(1.7, this.gripKick + k * 1.15);
+    this.triggerT = 1;
   }
 
   muzzleWorld(out) {
@@ -381,9 +474,9 @@ window.WeaponRig = class WeaponRig {
         B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012,
         B.z + (A.z - B.z) * t + this.recPos * rk);
       r.group.rotation.set(
-        this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
-        B.ry * (1 - t),
-        this.swayX * 1.4 + this.recRoll * rk * 0.6);
+        (B.rx || 0) * (1 - t) + (A.rx || 0) * t + this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
+        (B.ry || 0) * (1 - t) + (A.ry || 0) * t,
+        (B.rz || 0) * (1 - t) + (A.rz || 0) * t + this.swayX * 1.4 + this.recRoll * rk * 0.6);
 
       // помпа дробовика
       if (r.pump && this.pumpOn) {
@@ -414,6 +507,9 @@ window.WeaponRig = class WeaponRig {
       KB.y + bobY + this.swayY - dip + s * 0.05,
       KB.z - s * 0.26 + this.kick * 0.04);
     this.knifeG.rotation.set(-0.25 - s * 1.15 + this.kick * 0.05, KB.ry + s * 0.4, s * 0.55);
+
+    // сочленённые руки винтовки
+    this._updateRifleHands(dt, o);
   }
 };
 
