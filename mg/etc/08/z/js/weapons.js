@@ -182,7 +182,7 @@ window.WeaponRig = class WeaponRig {
     this.recRoll = 0; this.recRollVel = 0;
     this.kick = 0;
 
-    this.RIFLE_HIP = { x: 0.245, y: -0.25, z: -0.46, ry: 0.055 };
+    this.RIFLE_HIP = { x: 0.3, y: -0.292, z: -0.56, ry: 0.065 };
     this.RIFLE_AIM = { x: 0.0, y: -0.222, z: -0.34, ry: 0.0 };
     this.KNIFE_BASE = { x: 0.31, y: -0.31, z: -0.44, ry: -0.2 };
   }

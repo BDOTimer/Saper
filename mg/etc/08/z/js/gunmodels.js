@@ -15,21 +15,27 @@ window.GunModels = (function () {
       });
     };
     MATS = {
-      steel:   std(0x6b7078, 0.42, 0.42),
-      blue:    std(0x3d434b, 0.40, 0.40),
-      bright:  std(0xd2d6da, 0.55, 0.26),
-      dark:    std(0x222428, 0.20, 0.66),
-      polymer: std(0x2b2d2f, 0.06, 0.80),
-      wood:    std(0x7a4a24, 0.03, 0.52),
-      woodDk:  std(0x442814, 0.03, 0.62),
-      leather: std(0x4a3320, 0.03, 0.88),
-      glove:   std(0x3a332b, 0.02, 0.92),
-      brass:   std(0xd4ab58, 0.60, 0.28),
-      red:     std(0xb03224, 0.05, 0.62),
-      lens: new T.MeshStandardMaterial({
-        color: 0x112e36, emissive: 0x2f8a9c, emissiveIntensity: 1.25,
-        metalness: 0.55, roughness: 0.12, side: T.DoubleSide
-      }),
+      steel:   std(0x5c626a, 0.42, 0.42),
+      blue:    std(0x363c44, 0.40, 0.40),
+      bright:  std(0xc6ccd2, 0.55, 0.26),
+      dark:    std(0x1f2125, 0.20, 0.66),
+      polymer: std(0x282a2c, 0.06, 0.80),
+      wood:    std(0x59361e, 0.03, 0.52),
+      woodDk:  std(0x2f1c0e, 0.03, 0.62),
+      leather: std(0x3d2b1b, 0.03, 0.88),
+      glove:   std(0x352e27, 0.02, 0.92),
+      brass:   std(0xcfa551, 0.60, 0.28),
+      red:     std(0xa52d21, 0.05, 0.62),
+      lens: (() => {
+        const c = new T.Color(0x0c252b);
+        if (c.convertSRGBToLinear) c.convertSRGBToLinear();
+        const e = new T.Color(0x1d4d59);
+        if (e.convertSRGBToLinear) e.convertSRGBToLinear();
+        return new T.MeshStandardMaterial({
+          color: c, emissive: e, emissiveIntensity: 0.55,
+          metalness: 0.7, roughness: 0.08, transparent: true, opacity: 0.86, side: T.DoubleSide
+        });
+      })(),
       sight: new T.MeshBasicMaterial({ color: 0x9df3c4 })
     };
     return MATS;
@@ -249,28 +255,29 @@ window.GunModels = (function () {
     B.add(new T.SphereGeometry(0.006, 8, 6), 'sight', 0, 0.09, 0.618);
 
     // оптика
-    const sy = 0.154;
+    const sy = 0.148;
     B.add(latheZ([
-      [0.024, -0.105], [0.034, -0.105], [0.034, -0.056], [0.0265, -0.04],
-      [0.0265, 0.09], [0.030, 0.13], [0.045, 0.205], [0.050, 0.27],
-      [0.052, 0.30], [0.052, 0.328], [0.047, 0.328]
+      [0.022, -0.105], [0.031, -0.105], [0.031, -0.06], [0.025, -0.045],
+      [0.025, 0.085], [0.028, 0.125], [0.041, 0.2], [0.045, 0.265],
+      [0.046, 0.295], [0.046, 0.32], [0.041, 0.32]
     ], 20), 'blue', 0, sy, 0);
-    B.add(new T.CircleGeometry(0.041, 24), 'lens', 0, sy, 0.3286);
-    B.add(new T.CircleGeometry(0.027, 20), 'lens', 0, sy, -0.1056, 0, Math.PI);
-    B.add(new T.TorusGeometry(0.052, 0.0045, 8, 24), 'bright', 0, sy, 0.324);
-    B.add(new T.TorusGeometry(0.035, 0.0038, 8, 20), 'bright', 0, sy, -0.106);
-    B.add(new T.TorusGeometry(0.0285, 0.004, 8, 20), 'dark', 0, sy, 0.128);
-    const ringZ = [-0.02, 0.135];
+    B.add(new T.CircleGeometry(0.036, 24), 'lens', 0, sy, 0.3206);
+    B.add(new T.CircleGeometry(0.024, 20), 'lens', 0, sy, -0.1056, 0, Math.PI);
+    B.add(new T.TorusGeometry(0.046, 0.0042, 8, 24), 'bright', 0, sy, 0.316);
+    B.add(new T.TorusGeometry(0.031, 0.0035, 8, 20), 'steel', 0, sy, -0.106);
+    B.add(new T.TorusGeometry(0.0242, 0.002, 6, 20), 'bright', 0, sy, -0.107);
+    B.add(new T.TorusGeometry(0.0268, 0.0038, 8, 20), 'dark', 0, sy, 0.123);
+    const ringZ = [-0.02, 0.13];
     for (let i = 0; i < ringZ.length; i++) {
-      B.add(new T.TorusGeometry(0.0285, 0.0058, 8, 20), 'dark', 0, sy, ringZ[i]);
-      B.add(rbox(0.032, 0.045, 0.036, 0.008, 0.004), 'steel', 0, 0.1, ringZ[i]);
-      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', 0.040, sy, ringZ[i], 0, 0, Math.PI / 2);
-      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', -0.040, sy, ringZ[i], 0, 0, Math.PI / 2);
+      B.add(new T.TorusGeometry(0.0268, 0.0055, 8, 20), 'dark', 0, sy, ringZ[i]);
+      B.add(rbox(0.032, 0.045, 0.036, 0.008, 0.004), 'steel', 0, 0.098, ringZ[i]);
+      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', 0.038, sy, ringZ[i], 0, 0, Math.PI / 2);
+      B.add(new T.CylinderGeometry(0.0065, 0.0065, 0.016, 8), 'bright', -0.038, sy, ringZ[i], 0, 0, Math.PI / 2);
     }
-    B.add(new T.CylinderGeometry(0.022, 0.022, 0.03, 14), 'steel', 0, sy + 0.038, 0.065);
-    B.add(new T.CylinderGeometry(0.018, 0.018, 0.012, 14), 'bright', 0, sy + 0.058, 0.065);
-    B.add(new T.CylinderGeometry(0.02, 0.02, 0.028, 14), 'steel', 0.042, sy, 0.065, 0, 0, Math.PI / 2);
-    B.add(new T.CylinderGeometry(0.016, 0.016, 0.01, 14), 'bright', 0.061, sy, 0.065, 0, 0, Math.PI / 2);
+    B.add(new T.CylinderGeometry(0.02, 0.02, 0.028, 14), 'steel', 0, sy + 0.033, 0.065);
+    B.add(new T.CylinderGeometry(0.016, 0.016, 0.011, 14), 'bright', 0, sy + 0.051, 0.065);
+    B.add(new T.CylinderGeometry(0.018, 0.018, 0.026, 14), 'steel', 0.038, sy, 0.065, 0, 0, Math.PI / 2);
+    B.add(new T.CylinderGeometry(0.014, 0.014, 0.01, 14), 'bright', 0.055, sy, 0.065, 0, 0, Math.PI / 2);
 
     // перчатки
     B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.006, -0.09, 0.295, 0, 0, -0.2);
