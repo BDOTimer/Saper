@@ -5,9 +5,9 @@
 //  препятствия, вставание на коробки/груды, head-bob и FOV при беге.
 //
 //  Боевая часть: здоровье (100), урон от врагов = 20% за попадание,
-//  оружие через WeaponRig — винтовка (20 патронов) и нож
-//  (автоматически достаётся, когда патроны кончились). ЛКМ — огонь,
-//  ПКМ — прицеливание, 1/2 — смена оружия.
+//  оружие через WeaponRig — 5 слотов: 1 ружьё, 2 винтовка, 3 автомат,
+//  4 пистолет, 5 нож (автоматически достаётся на пустом магазине).
+//  ЛКМ — огонь, ПКМ — прицеливание, 1–5 / колесо — смена оружия.
 // ============================================================
 window.Player = (function () {
 
@@ -34,8 +34,25 @@ window.Player = (function () {
     this.health = this.maxHealth;
     this.alive = true;
     this.kills = 0;
-    this.rifle = new window.Rifle(this.cfg.combat.rifle);
-    this.knifeW = new window.Knife(this.cfg.combat.knife);
+    var wc = this.cfg.combat;
+    this.slots = ['shotgun', 'rifle', 'assault', 'pistol', 'knife'];
+    this.slotKeys = {
+      Digit1: 'shotgun', Digit2: 'rifle', Digit3: 'assault', Digit4: 'pistol', Digit5: 'knife',
+      Numpad1: 'shotgun', Numpad2: 'rifle', Numpad3: 'assault', Numpad4: 'pistol', Numpad5: 'knife'
+    };
+    this.weapons = {
+      shotgun: new window.Firearm(wc.shotgun),
+      rifle: new window.Firearm(wc.rifle),
+      assault: new window.Firearm(wc.assault),
+      pistol: new window.Firearm(wc.pistol),
+      knife: new window.Knife(wc.knife)
+    };
+    this.shotgun = this.weapons.shotgun;
+    this.rifle = this.weapons.rifle;
+    this.assault = this.weapons.assault;
+    this.pistol = this.weapons.pistol;
+    this.knifeW = this.weapons.knife;
+    this.mode = 'rifle';
     this.weapon = this.rifle;
     this.rig = new window.WeaponRig(this.camera);
     this.fireHeld = false;
@@ -43,6 +60,7 @@ window.Player = (function () {
     this.aiming = false;
     this._mdx = 0; this._mdy = 0;
     this._autoKnifeT = -1;
+    this._semiLatch = false;
     this._eyeV = new THREE.Vector3();
     this._dirV = new THREE.Vector3();
     this._originV = new THREE.Vector3();
@@ -54,8 +72,8 @@ window.Player = (function () {
       self.keys[e.code] = true;
       if (e.code === 'Space' && self.locked) e.preventDefault();
       if (!self.locked || !self.alive) return;
-      if (e.code === 'Digit1') self.switchWeapon('rifle');
-      if (e.code === 'Digit2') self.switchWeapon('knife');
+      var slot = self.slotKeys[e.code];
+      if (slot) self.switchWeapon(slot);
     });
     document.addEventListener('keyup', function (e) { self.keys[e.code] = false; });
     document.addEventListener('mousemove', function (e) {
@@ -81,7 +99,7 @@ window.Player = (function () {
       var now = performance.now();
       if (now - (self._wheelT || 0) < 300) return;
       self._wheelT = now;
-      self.switchWeapon(self.weapon === self.rifle ? 'knife' : 'rifle');
+      self.cycleWeapon(e.deltaY > 0 ? 1 : -1);
     });
     document.addEventListener('pointerlockchange', function () {
       self.locked = document.pointerLockElement === self.dom;
@@ -95,6 +113,20 @@ window.Player = (function () {
     this.enemies = deps.enemies;
   };
 
+  Player.prototype.resetWeapons = function () {
+    for (var i = 0; i < this.slots.length; i++) {
+      var key = this.slots[i];
+      var wpn = this.weapons[key];
+      if (wpn.spec.ammo !== undefined) wpn.ammo = wpn.spec.ammo;
+      wpn.cd = 0;
+    }
+    this._autoKnifeT = -1;
+    this._semiLatch = true;
+    this.fireHeld = false;
+    this.aimHeld = false;
+    this.aiming = false;
+  };
+
   Player.prototype.reset = function () {
     var w = this.getWorld();
     var c = this.cfg.player;
@@ -106,11 +138,9 @@ window.Player = (function () {
     this.health = this.maxHealth;
     this.alive = true;
     this.kills = 0;
-    this.rifle.ammo = this.cfg.combat.rifle.ammo;
+    this.resetWeapons();
     this.switchWeapon('rifle', true);
     window.HUD.setHealth(this.health, this.maxHealth);
-    window.HUD.setAmmo(this.rifle.ammo);
-    window.HUD.setWeapon(this.rifle.spec.name);
     window.HUD.setStats(this.kills, this.enemies ? this.enemies.aliveCount() : 0);
   };
 
@@ -123,13 +153,10 @@ window.Player = (function () {
     this.yaw = 0; this.pitch = 0;
     this.health = this.maxHealth;
     this.alive = true;
-    this.rifle.ammo = this.cfg.combat.rifle.ammo;
-    this._autoKnifeT = -1;
+    this.resetWeapons();
     this.switchWeapon('rifle', true);
     this.camera.position.set(this.pos.x, this.pos.y + c.eyeHeight, this.pos.z);
     window.HUD.setHealth(this.health, this.maxHealth);
-    window.HUD.setAmmo(this.rifle.ammo);
-    window.HUD.setWeapon(this.rifle.spec.name);
     window.HUD.setStats(this.kills, this.enemies ? this.enemies.aliveCount() : 0);
   };
 
@@ -220,17 +247,47 @@ window.Player = (function () {
   // ---------------- оружие ----------------
 
   Player.prototype.switchWeapon = function (mode, silent) {
-    if (mode === 'rifle' && this.rifle.ammo <= 0 && !silent) {
-      window.HUD.toast('Патроны закончились');
+    var w = this.weapons[mode];
+    if (!w) return;
+    if (mode !== 'knife' && w.ammo <= 0 && !silent) {
+      window.HUD.toast(w.spec.name + ': патроны закончились');
       return;
     }
-    var name;
-    if (mode === 'rifle') { this.weapon = this.rifle; name = this.rifle.spec.name; }
-    else { this.weapon = this.knifeW; name = this.knifeW.spec.name; }
+    this.mode = mode;
+    this.weapon = w;
+    this._autoKnifeT = -1;
+    this._semiLatch = true;
     this.rig.setMode(mode);
-    window.HUD.setWeapon(name);
-    window.HUD.setAmmo(mode === 'rifle' ? this.rifle.ammo : null);
+    window.HUD.setWeapon(w.spec.name);
+    window.HUD.setAmmo(mode === 'knife' ? null : w.ammo);
     if (!silent) window.AudioSys.swap();
+  };
+
+  Player.prototype.cycleWeapon = function (dir) {
+    var n = this.slots.length;
+    var idx = this.slots.indexOf(this.mode);
+    for (var step = 1; step <= n; step++) {
+      var key = this.slots[(idx + (dir >= 0 ? step : n - step)) % n];
+      if (key === 'knife' || this.weapons[key].ammo > 0) {
+        if (key !== this.mode) this.switchWeapon(key);
+        return;
+      }
+    }
+  };
+
+  // подбор патронов: пополняет магазины всего огнестрела
+  Player.prototype.addAmmo = function (n) {
+    var added = 0;
+    for (var i = 0; i < this.slots.length; i++) {
+      var key = this.slots[i];
+      if (key === 'knife') continue;
+      var w = this.weapons[key];
+      var before = w.ammo;
+      w.addAmmo(n);
+      added += w.ammo - before;
+    }
+    if (this.mode !== 'knife') window.HUD.setAmmo(this.weapon.ammo);
+    return added;
   };
 
   Player.prototype.addRecoil = function (power) {
@@ -340,8 +397,8 @@ window.Player = (function () {
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
 
     // ---------- боевой блок ----------
-    this.aiming = this.aimHeld && this.alive && this.weapon === this.rifle && this.rifle.ammo > 0;
-    var fovT = this.aiming ? 56 : (run ? c.runFov : c.fov);
+    this.aiming = this.aimHeld && this.alive && this.mode !== 'knife' && this.weapon.ammo > 0;
+    var fovT = this.aiming ? (this.weapon.spec.aimFov || 56) : (run ? c.runFov : c.fov);
     this.camera.fov += (fovT - this.camera.fov) * Math.min(1, dt * 6);
     this.camera.updateProjectionMatrix();
 
@@ -355,8 +412,9 @@ window.Player = (function () {
       });
       this._mdx = 0; this._mdy = 0;
 
-      this.rifle.update(dt);
-      this.knifeW.update(dt);
+      for (var wi = 0; wi < this.slots.length; wi++) {
+        this.weapons[this.slots[wi]].update(dt);
+      }
 
       // авто-переключение на нож после пустого магазина
       if (this._autoKnifeT > 0) {
@@ -364,33 +422,32 @@ window.Player = (function () {
         if (this._autoKnifeT <= 0) this.switchWeapon('knife');
       }
 
+      if (!this.fireHeld) this._semiLatch = false;
+
       // стрельба
       if (this.fireHeld && this.locked) {
-        if (this.weapon === this.rifle) {
-          if (this.rifle.ammo <= 0) {
-            this.rifle.cd = 0.3;
+        var isKnife = this.mode === 'knife';
+        var wantFire = isKnife || this.weapon.spec.auto !== false || !this._semiLatch;
+        if (wantFire) {
+          if (!isKnife && this.weapon.ammo <= 0) {
+            this.weapon.cd = 0.3;
+            this._semiLatch = true;
             this.onAmmoEmpty();
             this.fireHeld = false;
           } else {
             this._dirV.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
             this._originV.setFromMatrixPosition(this.camera.matrixWorld);
-            this.rifle.tryFire({
+            var moveSpread = this.weapon.spec.moveSpreadDeg !== undefined ? this.weapon.spec.moveSpreadDeg : 1.2;
+            this.weapon.tryFire({
               origin: this._originV, dir: this._dirV,
               aiming: this.aiming,
-              movePenalty: Math.min(2.4, hs / c.walkSpeed * this.cfg.combat.rifle.moveSpreadDeg),
+              movePenalty: Math.min(2.4, hs / c.walkSpeed * moveSpread),
               combat: this.combat, player: this,
-              rig: this.rig, hud: window.HUD
+              rig: this.rig, hud: window.HUD,
+              enemies: this.enemies
             });
+            this._semiLatch = true;
           }
-        } else {
-          this._dirV.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-          this._originV.setFromMatrixPosition(this.camera.matrixWorld);
-          this.knifeW.tryFire({
-            origin: this._originV, dir: this._dirV,
-            combat: this.combat, player: this,
-            rig: this.rig, hud: window.HUD,
-            enemies: this.enemies
-          });
         }
       }
     }

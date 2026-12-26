@@ -609,6 +609,72 @@ window.GunModels = (function () {
     return g;
   }
 
+  // ==========================================================
+  //  Перчатки для оружия игрока (от первого лица)
+  // ==========================================================
+  function buildHandsShotgun() {
+    const B = new Builder();
+    // правая рука на шейке приклада
+    B.add(rbox(0.072, 0.095, 0.09, 0.022, 0.008), 'glove', 0.044, -0.025, -0.125, 0.3);
+    for (let i = 0; i < 3; i++) {
+      B.add(rbox(0.066, 0.024, 0.025, 0.009, 0.004), 'glove', 0.006, -0.064, -0.098 - i * 0.027);
+    }
+    B.add(rbox(0.024, 0.03, 0.066, 0.01, 0.004), 'glove', 0.032, 0.058, -0.128, 0.06);
+    B.add(rbox(0.068, 0.044, 0.065, 0.012, 0.006), 'leather', 0.052, -0.098, -0.188, 0.45);
+    // левая рука на помпе
+    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.004, -0.112, 0.3, 0, 0, -0.15);
+    for (let i = 0; i < 4; i++) {
+      B.add(rbox(0.024, 0.086, 0.021, 0.008, 0.004), 'glove', 0.043, -0.04, 0.255 + i * 0.028, 0, 0, -0.18);
+    }
+    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.083, 0.232, 0, 0.3, -0.5);
+    B.add(rbox(0.066, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.136, 0.3);
+    const g = B.build('HandsShotgun', { noCull: true });
+    g.traverse((o) => { if (o.isMesh) o.castShadow = false; o.frustumCulled = false; });
+    return g;
+  }
+
+  function buildHandsAssault() {
+    const B = new Builder();
+    // правая рука на пистолетной рукояти
+    B.add(rbox(0.075, 0.092, 0.088, 0.022, 0.009), 'glove', 0.044, -0.128, -0.13, 0.34);
+    for (let i = 0; i < 3; i++) {
+      B.add(rbox(0.07, 0.024, 0.027, 0.009, 0.004), 'glove', 0.008, -0.1 - i * 0.028, -0.086 - i * 0.0093, 0.34);
+    }
+    B.add(rbox(0.024, 0.065, 0.032, 0.01, 0.004), 'glove', 0.05, -0.088, -0.092, 0.55);
+    B.add(rbox(0.062, 0.04, 0.065, 0.012, 0.006), 'leather', 0.05, -0.17, -0.152, 0.34);
+    // левая рука под деревянным цевьём
+    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.004, -0.088, 0.25, 0, 0, -0.2);
+    for (let i = 0; i < 4; i++) {
+      B.add(rbox(0.024, 0.086, 0.021, 0.008, 0.004), 'glove', 0.041, -0.022, 0.205 + i * 0.028, 0, 0, -0.25);
+    }
+    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.064, 0.188, 0, 0.3, -0.5);
+    B.add(rbox(0.066, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.116, 0.25);
+    const g = B.build('HandsAssault', { noCull: true });
+    g.traverse((o) => { if (o.isMesh) o.castShadow = false; o.frustumCulled = false; });
+    return g;
+  }
+
+  function buildHandsPistol() {
+    const B = new Builder();
+    // правая рука на рукояти
+    B.add(rbox(0.062, 0.082, 0.08, 0.02, 0.008), 'glove', 0.047, -0.078, -0.062, 0.3);
+    for (let i = 0; i < 3; i++) {
+      B.add(rbox(0.06, 0.023, 0.025, 0.009, 0.004), 'glove', 0.008, -0.049 - i * 0.026, 0.021 - i * 0.0095, 0.3);
+    }
+    B.add(rbox(0.022, 0.058, 0.03, 0.009, 0.004), 'glove', -0.033, -0.035, -0.055, 0.3);
+    B.add(rbox(0.056, 0.04, 0.06, 0.012, 0.006), 'leather', 0.054, -0.132, -0.11, 0.35);
+    // левая поддерживающая рука
+    B.add(rbox(0.064, 0.082, 0.078, 0.02, 0.008), 'glove', -0.048, -0.095, -0.072, 0.32, 0, -0.12);
+    for (let i = 0; i < 3; i++) {
+      B.add(rbox(0.058, 0.023, 0.026, 0.009, 0.004), 'glove', -0.012, -0.063 - i * 0.026, 0.027 - i * 0.0095, 0.3);
+    }
+    B.add(rbox(0.022, 0.055, 0.03, 0.009, 0.004), 'glove', 0.036, -0.038, -0.058, 0.45, 0.2, 0);
+    B.add(rbox(0.056, 0.04, 0.06, 0.012, 0.006), 'leather', -0.054, -0.148, -0.125, 0.38, 0, 0.15);
+    const g = B.build('HandsPistol', { noCull: true });
+    g.traverse((o) => { if (o.isMesh) o.castShadow = false; o.frustumCulled = false; });
+    return g;
+  }
+
   const builders = { shotgun: buildShotgun, rifle: buildAssaultRifle, pistol: buildPistol };
   const enemyCache = {};
   function enemyTemplate(type) {
@@ -616,8 +682,25 @@ window.GunModels = (function () {
     return enemyCache[type];
   }
 
+  // Модель оружия для игрока (от первого лица): клон шаблона + перчатки.
+  // type: 'shotgun' | 'rifle' | 'assault' | 'pistol'
+  function playerWeapon(type) {
+    if (type === 'rifle') return buildPlayerRifle();
+    const srcType = type === 'assault' ? 'rifle' : type;
+    const g = enemyTemplate(srcType).clone(true);
+    g.name = 'Player_' + type;
+    g.traverse((o) => {
+      if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
+    });
+    const hands = type === 'shotgun' ? buildHandsShotgun()
+      : type === 'assault' ? buildHandsAssault() : buildHandsPistol();
+    g.add(hands);
+    return g;
+  }
+
   return {
     playerRifle: buildPlayerRifle,
+    playerWeapon: playerWeapon,
     enemyTemplate: enemyTemplate,
     materials: getMats
   };

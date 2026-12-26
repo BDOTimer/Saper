@@ -1,10 +1,12 @@
 // ============================================================
 //  ОРУЖИЕ — всё инкапсулировано в классах.
 //    Weapon        — базовый класс (кулдаун, общий для всех)
-//    Rifle         — винтовка игрока, 20 патронов, hitscan
+//    Firearm       — оружие игрока (ружьё/винтовка/автомат/пистолет):
+//                    магазин, hitscan, залп дробин, отдача
+//    Rifle         — псевдоним Firearm (совместимость)
 //    Knife         — нож (конус удара), достаётся при пустом магазине
-//    WeaponRig     — процедурные вьюмодели на камере: sway, bob,
-//                    отдача, анимации смены/удара
+//    WeaponRig     — вьюмодели на камере для 5 слотов: sway, bob,
+//                    отдача, помпа/затвор, анимации смены/удара
 //    EnemyWeapon   — оружие врагов: дробовик (залп), автомат
 //                    (очередь по 3), пистолет (одиночные)
 // ============================================================
@@ -44,55 +46,79 @@ window.Weapon = class Weapon {
 };
 
 // ------------------------------------------------------------
-//  Винтовка игрока: ограниченный магазин (20), hitscan с
-//  разбросом (от бедра / при прицеливании), отдача, хитзоны.
+//  Огнестрел игрока: ограниченный магазин, hitscan с разбросом
+//  (от бедра / при прицеливании), хитзоны, отдача.
+//  kind: 'shotgun' (залп дробин) | 'rifle' | 'assault' | 'pistol'
 // ------------------------------------------------------------
-window.Rifle = class Rifle extends Weapon {
+window.Firearm = class Firearm extends Weapon {
   constructor(spec) {
     super(spec);
     this.ammo = spec.ammo;
+    this._base = new THREE.Vector3();
+    this._dir = new THREE.Vector3();
+    this._end = new THREE.Vector3();
   }
   addAmmo(n) { this.ammo = Math.min(this.spec.ammoCap, this.ammo + n); }
 
   // ctx: {origin, dir, aiming, movePenalty, combat, player, rig, hud}
   tryFire(ctx) {
     if (this.cd > 0 || this.ammo <= 0) return false;
-    this.cd = this.spec.cooldown;
+    const s = this.spec;
+    this.cd = s.cooldown;
     this.ammo--;
 
-    const spread = ((ctx.aiming
-      ? this.spec.spreadAimDeg
-      : this.spec.spreadHipDeg + ctx.movePenalty) * Math.PI) / 180;
-    const dir = ctx.combat._v1.copy(ctx.dir);
-    Weapon.applyCone(dir, spread);
+    const pellets = s.pellets || 1;
+    const spreadDeg = ctx.aiming ? s.spreadAimDeg : s.spreadHipDeg + ctx.movePenalty;
+    const spread = (spreadDeg * Math.PI) / 180;
+    const base = this._base.copy(ctx.dir);
+    Weapon.applyCone(base, spread);
 
-    const hit = ctx.combat.resolveShot(ctx.origin, dir, this.spec.range, 'player');
-    const end = hit
-      ? hit.point
-      : new THREE.Vector3().copy(ctx.origin).addScaledVector(dir, this.spec.range);
-
-    // трассер + вспышка из ствола
+    // точка вылета и вспышка
     const muzzle = ctx.rig.muzzleWorld(new THREE.Vector3());
-    ctx.combat.tracer(muzzle, end);
-    ctx.combat.flash(muzzle, 0.5);
+    ctx.combat.flash(muzzle, pellets > 1 ? 0.72 : (s.kind === 'pistol' ? 0.38 : 0.5));
 
-    if (hit) {
-      if (hit.kind === 'enemy') {
-        hit.enemy.takeDamage(this.spec.damage * hit.mul, hit.point, dir);
-        ctx.hud.hitmarker(hit.enemy.dead);
-        if (hit.enemy.dead) window.AudioSys.kill();
-        else window.AudioSys.hitTick();
-      } else {
-        ctx.combat.impact(hit);
+    // помпа дробовика / затвор пистолета
+    if (s.kind === 'shotgun' && ctx.rig.pump) ctx.rig.pump();
+    if (s.kind === 'pistol' && ctx.rig.slideKick) ctx.rig.slideKick();
+
+    const pelletAng = ((s.pelletSpreadDeg || 1.4) * Math.PI) / 180;
+    const maxTracers = pellets > 1 ? 4 : 1;
+    let anyHit = false, killed = false;
+    for (let i = 0; i < pellets; i++) {
+      const dir = this._dir.copy(base);
+      if (pellets > 1) Weapon.applyCone(dir, pelletAng);
+      const hit = ctx.combat.resolveShot(ctx.origin, dir, s.range, 'player');
+      const end = hit ? hit.point : this._end.copy(ctx.origin).addScaledVector(dir, s.range);
+      if (i < maxTracers) ctx.combat.tracer(muzzle, end);
+
+      if (hit) {
+        if (hit.kind === 'enemy') {
+          const enemy = hit.enemy;
+          const wasDead = enemy.dead;
+          enemy.takeDamage(s.damage * hit.mul, hit.point, dir);
+          anyHit = true;
+          if (enemy.dead && !wasDead) killed = true;
+        } else {
+          ctx.combat.impact(hit);
+        }
       }
     }
 
-    ctx.player.addRecoil(this.spec.recoil !== undefined ? this.spec.recoil : 1);
-    window.AudioSys.shot('rifle', 1);
+    if (anyHit) {
+      ctx.hud.hitmarker(killed);
+      if (killed) window.AudioSys.kill();
+      else window.AudioSys.hitTick();
+    }
+
+    ctx.player.addRecoil(s.recoil !== undefined ? s.recoil : 1);
+    window.AudioSys.shot(s.sound || s.kind || 'rifle', 1);
     ctx.hud.setAmmo(this.ammo);
     return true;
   }
 };
+
+// совместимость с прежним именем класса
+window.Rifle = window.Firearm;
 
 // ------------------------------------------------------------
 //  Нож: конусный удар ближнего боя. Бесконечный.
@@ -160,14 +186,30 @@ window.WeaponRig = class WeaponRig {
     this.mSteel = new THREE.MeshStandardMaterial({ color: 0xb9c0c5, roughness: 0.28, metalness: 0.68, side: THREE.DoubleSide });
     this.mDark = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.25, side: THREE.DoubleSide });
 
-    this.rifleG = this._buildRifle();
+    this.rigs = {};
+    const types = ['shotgun', 'rifle', 'assault', 'pistol'];
+    for (let i = 0; i < types.length; i++) {
+      const r = this._buildFirearm(types[i]);
+      this.rigs[types[i]] = r;
+      this.root.add(r.group);
+    }
+    this.shotgunG = this.rigs.shotgun.group;
+    this.rifleG = this.rigs.rifle.group;
+    this.assaultG = this.rigs.assault.group;
+    this.pistolG = this.rigs.pistol.group;
+    this.rifleMuzzle = this.rigs.rifle.muzzle;
+    this.muzzles = {
+      shotgun: this.rigs.shotgun.muzzle,
+      rifle: this.rigs.rifle.muzzle,
+      assault: this.rigs.assault.muzzle,
+      pistol: this.rigs.pistol.muzzle
+    };
+
     this.knifeG = this._buildKnife();
-    this.root.add(this.rifleG);
     this.root.add(this.knifeG);
 
     this.mode = 'rifle';
-    this.rifleG.visible = true;
-    this.knifeG.visible = false;
+    this._showMode(this.mode);
 
     // анимационное состояние
     this.bobT = 0;
@@ -182,8 +224,31 @@ window.WeaponRig = class WeaponRig {
     this.recRoll = 0; this.recRollVel = 0;
     this.kick = 0;
 
-    this.RIFLE_HIP = { x: 0.3, y: -0.292, z: -0.56, ry: 0.065 };
-    this.RIFLE_AIM = { x: 0.0, y: -0.222, z: -0.34, ry: 0.0 };
+    // помпа дробовика и затвор пистолета
+    this.pumpT = 1; this.pumpOn = false;
+    this.slideT = 0;
+
+    // позы для каждого ствола: от бедра / прицеливание
+    this.POSES = {
+      shotgun: {
+        hip: { x: 0.275, y: -0.3, z: -0.56, ry: 0.06 },
+        aim: { x: 0.0, y: -0.128, z: -0.38, ry: 0.0 }
+      },
+      rifle: {
+        hip: { x: 0.3, y: -0.292, z: -0.56, ry: 0.065 },
+        aim: { x: 0.0, y: -0.222, z: -0.34, ry: 0.0 }
+      },
+      assault: {
+        hip: { x: 0.28, y: -0.298, z: -0.54, ry: 0.06 },
+        aim: { x: 0.0, y: -0.118, z: -0.37, ry: 0.0 }
+      },
+      pistol: {
+        hip: { x: 0.25, y: -0.225, z: -0.46, ry: 0.045 },
+        aim: { x: 0.0, y: -0.118, z: -0.355, ry: 0.0 }
+      }
+    };
+    this.RIFLE_HIP = this.POSES.rifle.hip;
+    this.RIFLE_AIM = this.POSES.rifle.aim;
     this.KNIFE_BASE = { x: 0.31, y: -0.31, z: -0.44, ry: -0.2 };
   }
 
@@ -194,19 +259,30 @@ window.WeaponRig = class WeaponRig {
     return m;
   }
 
-  _buildRifle() {
+  _buildFirearm(type) {
     const g = new THREE.Group();
-    const model = window.GunModels.playerRifle();
+    g.name = 'Gun_' + type;
+    const model = window.GunModels.playerWeapon(type);
+    // разворачиваем стволом от камеры (-Z), сохраняя правую сторону
     model.rotation.y = Math.PI;
     model.scale.x = -1;
+    model.traverse((o) => {
+      if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
+    });
     g.add(model);
-    this.rifleMuzzle = model.getObjectByName('Muzzle');
-    if (!this.rifleMuzzle) {
-      this.rifleMuzzle = new THREE.Object3D();
-      this.rifleMuzzle.position.set(0, 0.02, -0.75);
-      g.add(this.rifleMuzzle);
+    let muzzle = model.getObjectByName('Muzzle');
+    if (!muzzle) {
+      muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0.02, -0.5);
+      g.add(muzzle);
     }
-    return g;
+    return {
+      group: g,
+      model: model,
+      muzzle: muzzle,
+      pump: model.getObjectByName('Pump') || null,
+      slide: model.getObjectByName('Slide') || null
+    };
   }
 
   _buildKnife() {
@@ -221,15 +297,31 @@ window.WeaponRig = class WeaponRig {
     return g;
   }
 
+  _showMode(mode) {
+    for (const t in this.rigs) this.rigs[t].group.visible = (t === mode);
+    this.knifeG.visible = (mode === 'knife');
+  }
+
   setMode(mode) {
+    if (mode !== 'knife' && !this.rigs[mode]) mode = 'rifle';
     if (mode === this.mode) return;
     this.mode = mode;
     this.switchT = 0;
-    this.rifleG.visible = mode === 'rifle';
-    this.knifeG.visible = mode === 'knife';
+    this.aim01 = 0;
+    this.pumpOn = false;
+    this.pumpT = 1;
+    this.slideT = 0;
+    for (const t in this.rigs) {
+      const r = this.rigs[t];
+      if (r.pump) r.pump.position.z = 0;
+      if (r.slide) r.slide.position.z = 0;
+    }
+    this._showMode(mode);
   }
 
   swing() { if (this.swingT >= 1) this.swingT = 0; }
+  pump() { this.pumpOn = true; this.pumpT = 0; }
+  slideKick() { this.slideT = 1; }
   kickAdd(k) {
     k = k === undefined ? 1 : k;
     this.recPosVel += 1.35 * k;
@@ -238,7 +330,10 @@ window.WeaponRig = class WeaponRig {
     this.kick = Math.min(1.6, this.kick + k);
   }
 
-  muzzleWorld(out) { return this.rifleMuzzle.getWorldPosition(out); }
+  muzzleWorld(out) {
+    const m = this.muzzles[this.mode] || this.rifleMuzzle;
+    return m.getWorldPosition(out);
+  }
 
   // o: {move01, aiming, mdx, mdy}
   update(dt, o) {
@@ -275,17 +370,40 @@ window.WeaponRig = class WeaponRig {
     if (this.switchT < 1) this.switchT = Math.min(1, this.switchT + dt / 0.22);
     const dip = Math.sin(Math.min(1, this.switchT) * Math.PI) * 0.3;
 
-    // винтовка
-    const B = this.RIFLE_HIP, A = this.RIFLE_AIM, t = this.aim01;
-    const rk = 1 - 0.35 * t;
-    this.rifleG.position.set(
-      B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX + this.recRoll * 0.018,
-      B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012,
-      B.z + (A.z - B.z) * t + this.recPos * rk);
-    this.rifleG.rotation.set(
-      this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
-      B.ry * (1 - t),
-      this.swayX * 1.4 + this.recRoll * rk * 0.6);
+    // огнестрел: поза + отдача
+    if (this.mode !== 'knife') {
+      const r = this.rigs[this.mode] || this.rigs.rifle;
+      const pose = this.POSES[this.mode] || this.POSES.rifle;
+      const B = pose.hip, A = pose.aim, t = this.aim01;
+      const rk = 1 - 0.35 * t;
+      r.group.position.set(
+        B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX + this.recRoll * 0.018,
+        B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012,
+        B.z + (A.z - B.z) * t + this.recPos * rk);
+      r.group.rotation.set(
+        this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
+        B.ry * (1 - t),
+        this.swayX * 1.4 + this.recRoll * rk * 0.6);
+
+      // помпа дробовика
+      if (r.pump && this.pumpOn) {
+        this.pumpT += dt;
+        let off = 0;
+        if (this.pumpT > 0.1 && this.pumpT < 0.44) {
+          off = Math.sin(((this.pumpT - 0.1) / 0.34) * Math.PI);
+        }
+        r.pump.position.z = -0.085 * off;
+        if (this.pumpT >= 0.44) { this.pumpOn = false; r.pump.position.z = 0; }
+      }
+      // затвор пистолета
+      if (r.slide && this.slideT > 0) {
+        this.slideT = Math.max(0, this.slideT - dt * 10);
+        let tr = this.slideT > 0.5 ? (1 - this.slideT) * 2 : this.slideT * 2;
+        tr = Math.max(0, Math.min(1, tr));
+        r.slide.position.z = -0.04 * tr;
+        if (this.slideT === 0) r.slide.position.z = 0;
+      }
+    }
 
     // нож: замах при ударе
     if (this.swingT < 1) this.swingT = Math.min(1, this.swingT + dt / 0.26);

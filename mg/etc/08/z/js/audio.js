@@ -75,7 +75,7 @@ window.AudioSys = (function () {
     o.start(); o.stop(ctx.currentTime + dur + 0.02);
   }
 
-  // kind: rifle | pistol | shotgun | rifle_enemy; gain 0..1 (дистанция)
+  // kind: rifle | assault | pistol | shotgun; gain 0..1 (дистанция)
   function shot(kind, gain) {
     if (!ctx) return;
     var g = Math.max(0.1, Math.min(1, gain === undefined ? 1 : gain));
@@ -86,6 +86,10 @@ window.AudioSys = (function () {
     } else if (kind === 'pistol') {
       noiseBurst(0.09, 1900, 1, 0.42 * g);
       osc('square', 300, 90, 0.07, 0.16 * g);
+    } else if (kind === 'assault') {
+      noiseBurst(0.1, 1700, 0.8, 0.42 * g);
+      noiseBurst(0.04, 4200, 2, 0.12 * g);
+      osc('square', 240, 85, 0.07, 0.18 * g);
     } else { // rifle
       noiseBurst(0.14, 1400, 0.7, 0.5 * g);
       noiseBurst(0.05, 3800, 2, 0.14 * g);

@@ -148,7 +148,8 @@
         '\nКоллайдеры: ' + world.grid.items.length +
         '\nВраги: ' + enemies.aliveCount() + ' / ' + enemies.list.length +
         '  (укрытий: ' + enemies.coverPoints.length + ')' +
-        '\nЗдоровье: ' + Math.ceil(player.health) + '  Патроны: ' + player.rifle.ammo +
+        '\nЗдоровье: ' + Math.ceil(player.health) + '  Оружие: ' + player.weapon.spec.name +
+        (player.mode === 'knife' ? '' : ' (' + player.weapon.ammo + ')') +
         '\nЗахваты: ' + world.claims.count +
         '\nЧанки травы: ' + world.grassCells.length
       );

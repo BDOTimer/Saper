@@ -781,8 +781,7 @@ window.Pickup = class Pickup {
     const dz = player.pos.z - this.mesh.position.z;
     if (player.alive && dx * dx + dz * dz < P.pickupRadius * P.pickupRadius) {
       if (this.kind === 'ammo') {
-        player.rifle.addAmmo(P.ammoAmount);
-        window.HUD.setAmmo(player.rifle.ammo);
+        player.addAmmo(P.ammoAmount);
         window.HUD.toast('+' + P.ammoAmount + ' патронов');
       } else {
         player.heal(P.medkitAmount);
