@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NEBULA // AUDIO — plist.txt player</title>
+<style>
+  :root{
+    --acc1:#6ee7ff; --acc2:#ff4fd8; --bg:#05030f;
+    --glass:rgba(12,9,32,.58); --line:rgba(140,160,255,.18);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden;background:var(--bg);
+    font-family:"Segoe UI",Inter,system-ui,sans-serif;color:#dfe6ff}
+  canvas#scene{position:fixed;inset:0;display:block}
+  .hidden{display:none!important}
+  .glass{background:var(--glass);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border:1px solid var(--line);border-radius:16px}
+
+  header{position:fixed;top:16px;left:20px;z-index:10;pointer-events:none}
+  header h1{font-size:18px;letter-spacing:.35em;font-weight:700;
+    background:linear-gradient(90deg,var(--acc1),var(--acc2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  header p{font-size:11px;opacity:.55;letter-spacing:.15em;margin-top:4px}
+
+  #badge{position:fixed;top:18px;right:70px;z-index:10;padding:7px 14px;border-radius:20px;
+    font-size:11px;letter-spacing:.18em;font-weight:700;border:1px solid var(--line)}
+  #badge.fft{color:var(--acc1);box-shadow:0 0 18px rgba(110,231,255,.35);background:rgba(10,30,40,.5)}
+  #badge.sim{color:#ffc46e;box-shadow:0 0 18px rgba(255,196,110,.3);background:rgba(40,28,8,.5)}
+
+  #btnList{position:fixed;top:14px;right:16px;z-index:11;width:42px;height:42px;border-radius:12px;
+    cursor:pointer;font-size:17px;color:#dfe6ff}
+  button{background:var(--glass);border:1px solid var(--line);color:#dfe6ff;
+    transition:.18s;backdrop-filter:blur(10px)}
+  button:hover{border-color:var(--acc1);box-shadow:0 0 14px rgba(110,231,255,.35);color:#fff}
+  button:active{transform:scale(.94)}
+
+  #plistPanel{position:fixed;top:70px;right:16px;bottom:128px;width:330px;z-index:9;
+    padding:12px;overflow:hidden;display:flex;flex-direction:column;
+    transition:transform .35s cubic-bezier(.2,.9,.25,1),opacity .3s}
+  #plistPanel.closed{transform:translateX(115%);opacity:0;pointer-events:none}
+  #plistPanel h2{font-size:11px;letter-spacing:.3em;opacity:.6;padding:4px 6px 10px}
+  ul#plist{list-style:none;overflow-y:auto;flex:1;scrollbar-width:thin;scrollbar-color:#3a3f6e transparent}
+  ul#plist::-webkit-scrollbar{width:5px}
+  ul#plist::-webkit-scrollbar-thumb{background:#3a3f6e;border-radius:3px}
+  ul#plist li{display:flex;gap:10px;align-items:center;padding:9px 10px;border-radius:10px;
+    cursor:pointer;font-size:12.5px;line-height:1.35;border:1px solid transparent}
+  ul#plist li:hover{background:rgba(110,231,255,.07)}
+  ul#plist li.active{background:rgba(110,231,255,.10);border-color:rgba(110,231,255,.35)}
+  ul#plist li .num{font-size:10px;opacity:.5;min-width:20px;font-variant-numeric:tabular-nums}
+  ul#plist li .ttl{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .eq{display:none;gap:2px;align-items:flex-end;height:12px;min-width:20px}
+  .eq i{width:3px;background:var(--acc1);border-radius:2px;animation:eq .7s infinite ease-in-out alternate}
+  .eq i:nth-child(2){animation-delay:.22s;background:var(--acc2)}
+  .eq i:nth-child(3){animation-delay:.44s}
+  @keyframes eq{from{height:3px}to{height:12px}}
+  body.playing li.active .eq{display:flex}
+  body.playing li.active .num{display:none}
+
+  #bar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:10;
+    width:min(880px,calc(100% - 24px));padding:12px 18px;
+    background:rgba(10,8,26,.26);
+    border:1px solid rgba(140,160,255,.12);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    text-shadow:0 1px 10px rgba(0,0,0,.55)}
+  #trackRow{display:flex;align-items:baseline;gap:12px;margin-bottom:8px}
+  #title{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+  #srcLabel{font-size:10px;letter-spacing:.14em;opacity:.55;white-space:nowrap}
+  #status{font-size:11px;color:var(--acc1);white-space:nowrap}
+  #btnSkip{font-size:10px;padding:3px 9px;border-radius:9px;cursor:pointer;letter-spacing:.08em}
+  #seekRow{display:flex;align-items:center;gap:10px;font-size:11px;
+    font-variant-numeric:tabular-nums;opacity:.95;margin-bottom:8px}
+  #controls{display:flex;align-items:center;gap:10px}
+  .cbtn{width:42px;height:42px;border-radius:50%;cursor:pointer;font-size:15px}
+  #btnPlay{width:56px;height:56px;font-size:20px;border-color:rgba(110,231,255,.5);
+    background:linear-gradient(135deg,rgba(110,231,255,.16),rgba(255,79,216,.16))}
+  .tbtn{width:36px;height:36px;border-radius:11px;cursor:pointer;font-size:13px;opacity:.65}
+  .tbtn.on{opacity:1;color:var(--acc1);border-color:rgba(110,231,255,.5);
+    box-shadow:0 0 10px rgba(110,231,255,.3)}
+  #volWrap{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;opacity:.9}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;
+    background:linear-gradient(90deg,var(--acc1),var(--acc2));outline:none;cursor:pointer}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:13px;height:13px;border-radius:50%;
+    background:#fff;box-shadow:0 0 10px var(--acc1);border:none}
+  input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:none;
+    box-shadow:0 0 10px var(--acc1)}
+  #seek{flex:1}
+  #vol{width:90px}
+
+  #overlay{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;gap:22px;
+    align-items:center;justify-content:center;text-align:center;
+    background:radial-gradient(ellipse at 50% 40%,rgba(30,16,70,.85),rgba(4,2,12,.97) 70%);
+    backdrop-filter:blur(6px);transition:opacity .6s}
+  #overlay.gone{opacity:0;pointer-events:none}
+  #overlay h1{font-size:clamp(30px,6vw,52px);letter-spacing:.3em;font-weight:800;
+    background:linear-gradient(90deg,var(--acc1),#a78bfa,var(--acc2));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  #overlay p{font-size:13px;opacity:.65;max-width:520px;line-height:1.7;padding:0 20px}
+  #startBtn{padding:16px 52px;font-size:16px;letter-spacing:.25em;border-radius:40px;cursor:pointer;
+    border:1px solid rgba(110,231,255,.6);animation:pulse 2.2s infinite;font-weight:700}
+  @keyframes pulse{0%,100%{box-shadow:0 0 18px rgba(110,231,255,.35)}50%{box-shadow:0 0 42px rgba(255,79,216,.55)}}
+  #ovInfo{font-size:12px;color:var(--acc1);letter-spacing:.1em;min-height:18px}
+
+  #toasts{position:fixed;left:16px;bottom:130px;z-index:40;display:flex;flex-direction:column;gap:8px}
+  .toast{padding:10px 16px;font-size:12px;border-radius:12px;max-width:320px;
+    animation:tin .3s ease-out;border-left:3px solid var(--acc1)}
+  @keyframes tin{from{transform:translateX(-20px);opacity:0}to{transform:none;opacity:1}}
+
+  #ytwrap{position:fixed;right:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none;z-index:-1}
+
+  @media (max-width:760px){
+    #plistPanel{width:calc(100% - 32px)}
+    #badge{right:66px;top:70px}
+    #volWrap{display:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<header>
+  <h1>NEBULA // AUDIO</h1>
+  <p id="sub">plist.txt · загрузка…</p>
+</header>
+
+<div id="badge" class="sim">INIT</div>
+<button id="btnList" class="glass" title="Плейлист">☰</button>
+
+<div id="plistPanel" class="glass">
+  <h2>PLAYLIST · plist.txt</h2>
+  <ul id="plist"></ul>
+</div>
+
+<div id="bar" class="glass">
+  <div id="trackRow">
+    <span id="title">—</span>
+    <span id="status"></span>
+    <button id="btnSkip" class="hidden">→ YouTube</button>
+    <span id="srcLabel"></span>
+  </div>
+  <div id="seekRow">
+    <span id="tCur">0:00</span>
+    <input id="seek" type="range" min="0" max="1000" value="0">
+    <span id="tDur">0:00</span>
+  </div>
+  <div id="controls">
+    <button id="btnShuffle" class="tbtn" title="Перемешать">🔀</button>
+    <button id="btnPrev" class="cbtn" title="Назад">⏮</button>
+    <button id="btnPlay" class="cbtn" title="Play/Pause">▶</button>
+    <button id="btnNext" class="cbtn" title="Вперёд">⏭</button>
+    <button id="btnRepeat" class="tbtn on" title="Повтор">🔁</button>
+    <div id="volWrap">🔊<input id="vol" type="range" min="0" max="100" value="80"></div>
+  </div>
+</div>
+
+<div id="toasts"></div>
+<div id="ytwrap"><div id="ytframe"></div></div>
+
+<div id="overlay">
+  <h1>NEBULA</h1>
+  <p>Аудио-плеер по ссылкам из <b>plist.txt</b> с 3D-визуализацией звука.<br>
+     Только звук — видео не показывается. Запускайте через локальный сервер
+     (<code>python -m http.server</code>), не через file://. Клавиши <b>-</b> / <b>=</b> — экспозиция.</p>
+  <div id="ovInfo">читаю plist.txt…</div>
+  <button id="startBtn" class="glass hidden">▶ СЛУШАТЬ</button>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls }   from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer }  from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass }      from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass }      from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass }      from 'three/addons/postprocessing/OutputPass.js';
+
+/* ═══════════ НАСТРОЙКИ (крутите под себя) ═══════════ */
+const LOOK={
+  exposure:1.0, bloomBase:0.30, bloomKick:0.30, bloomThr:0.85, vig:0.32,
+  gainFloor:0.85, gainK:1.1,
+  bassScale:0.32,     // насколько шар растёт от баса (0.32 = +32%)
+  snowSize:1.0,       // множитель размера снега
+  sparkGain:2.6       // насколько снег вспыхивает на высоких нотах
+};
+
+/* ============================== УТИЛИТЫ ============================== */
+const $ = s => document.querySelector(s);
+const frac = x => x - Math.floor(x);
+const clamp = (x,a,b) => Math.min(b, Math.max(a,x));
+const hashStr = s => { let h=5381; for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))>>>0; return h; };
+const hash01  = s => (hashStr(s)%1000)/1000;
+const fmt = s => { if(!isFinite(s)||s<0) s=0; s|=0; return (s/60|0)+':'+String(s%60).padStart(2,'0'); };
+function toast(msg, ms=3800){
+  const d=document.createElement('div'); d.className='toast glass'; d.textContent=msg;
+  $('#toasts').appendChild(d); setTimeout(()=>d.remove(), ms);
+  while($('#toasts').children.length>3) $('#toasts').firstChild.remove();
+}
+async function jget(url, ms=6000){
+  const c=new AbortController(); const to=setTimeout(()=>c.abort(), ms);
+  try{ const r=await fetch(url,{signal:c.signal}); if(!r.ok) throw new Error(r.status); return await r.json(); }
+  finally{ clearTimeout(to); }
+}
+function bump(arr,pred){ const i=arr.findIndex(pred); if(i>0){ const [x]=arr.splice(i,1); arr.unshift(x); } }
+
+/* ============================== ПЛЕЙЛИСТ ============================== */
+const RX = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/))([A-Za-z0-9_-]{11})/;
+let tracks=[]; let order=[], pos=0, idx=-1;
+let shuffle=false, repeat='all';
+let started=false, resolving=false, forceYT=false, loadGen=0, fails=0;
+let mode=null, vol=0.8, dragging=false, hueBase=0;
+
+async function loadPlaylist(){
+  try{
+    const txt = await (await fetch('plist.txt', {cache:'no-store'})).text();
+    const ids=[];
+    for(const line of txt.split(/\r?\n/)){
+      const s=line.trim(); if(!s || s.startsWith('#')) continue;
+      const m=s.match(RX);
+      const id = m ? m[1] : (/^[A-Za-z0-9_-]{11}$/.test(s) ? s : null);
+      if(id && !ids.includes(id)) ids.push(id);
+    }
+    if(!ids.length) throw new Error('в plist.txt нет ссылок');
+    tracks = ids.map(id=>({id, title:'youtu.be/'+id}));
+    order = tracks.map((_,i)=>i);
+    $('#sub').textContent = `plist.txt · ${tracks.length} треков`;
+    $('#ovInfo').textContent = `найдено треков: ${tracks.length}`;
+    $('#startBtn').classList.remove('hidden');
+    renderList(); fetchTitles();
+  }catch(e){
+    $('#ovInfo').textContent = '⚠ Не удалось прочитать plist.txt ('+e.message+'). Положите файл рядом и запустите через http-сервер.';
+  }
+}
+function renderList(){
+  const ul=$('#plist'); ul.innerHTML='';
+  tracks.forEach((t,i)=>{
+    const li=document.createElement('li');
+    li.innerHTML=`<span class="num">${String(i+1).padStart(2,'0')}</span>
+      <span class="eq"><i></i><i></i><i></i></span><span class="ttl"></span>`;
+    li.querySelector('.ttl').textContent=t.title;
+    li.onclick=()=>{ pos=order.indexOf(i); loadTrack(i,true); };
+    ul.appendChild(li); t.li=li;
+  });
+}
+function markActive(){
+  tracks.forEach((t,i)=>t.li.classList.toggle('active', i===idx));
+  tracks[idx]?.li.scrollIntoView({block:'nearest', behavior:'smooth'});
+}
+async function fetchTitles(){
+  for(let i=0;i<tracks.length;i+=3){
+    await Promise.all(tracks.slice(i,i+3).map(async t=>{
+      try{
+        const j=await apiGet('','https://noembed.com/embed?url='+encodeURIComponent('https://www.youtube.com/watch?v='+t.id));
+        if(j.title){ t.title=j.title; t.li.querySelector('.ttl').textContent=j.title; if(tracks[idx]===t) $('#title').textContent=j.title; }
+      }catch(e){}
+    }));
+  }
+}
+
+/* ============================== СЕТЬ ============================== */
+const PIPED = [
+  'https://pipedapi.kavin.rocks','https://pipedapi.adminforge.de',
+  'https://api.piped.private.coffee','https://pipedapi.drgns.space','https://api.piped.yt'
+];
+const INVIDIOUS = [
+  'https://inv.nadeko.net','https://invidious.nerdvpn.de',
+  'https://invidious.tiekoetter.com','https://yt.chocolatemoo53.com'
+];
+const PROXIES = [
+  {name:'corsproxy', wrap:u=>'https://corsproxy.io/?url='+encodeURIComponent(u)},
+  {name:'allorigins',wrap:u=>'https://api.allorigins.win/raw?url='+encodeURIComponent(u)},
+  {name:'codetabs',  wrap:u=>'https://api.codetabs.com/v1/proxy?quest='+encodeURIComponent(u)}
+];
+const dead=new Set(), streamCache=new Map(), apiTransport=new Map();
+async function apiGet(base,path){
+  const url=base+path, pref=apiTransport.get(base), tries=[];
+  if(pref==='direct') tries.push({k:'direct',u:url,ms:4000});
+  else if(pref){ const p=PROXIES.find(x=>x.name===pref); if(p) tries.push({k:p.name,u:p.wrap(url),ms:8000}); }
+  if(pref!=='direct') tries.push({k:'direct',u:url,ms:4000});
+  for(const p of PROXIES) if(p.name!==pref) tries.push({k:p.name,u:p.wrap(url),ms:8000});
+  for(const a of tries){
+    try{ const j=await jget(a.u,a.ms); apiTransport.set(base,a.k); return j; }catch(e){}
+  }
+  throw new Error('unreachable');
+}
+const invRewrite=(u,inv)=>{ const x=new URL(u); return inv+'/videoplayback?'+x.search.replace(/^\?/,'')+'&host='+x.host; };
+
+/* ============================== АУДИО ============================== */
+let ctx=null, analyser=null, gainNode=null, raw=null;
+const audioEl = new Audio(); audioEl.crossOrigin='anonymous'; audioEl.preload='auto';
+function silentWavURL(){
+  const sr=8000,n=800,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  const ws=(o,s)=>{for(let i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))};
+  ws(0,'RIFF'); v.setUint32(4,36+n*2,true); ws(8,'WAVE'); ws(12,'fmt ');
+  v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true);
+  v.setUint16(34,16,true); ws(36,'data'); v.setUint32(40,n*2,true);
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+async function initAudio(){
+  ctx = new (window.AudioContext||window.webkitAudioContext)();
+  const src=ctx.createMediaElementSource(audioEl);
+  analyser=ctx.createAnalyser(); analyser.fftSize=2048;
+  analyser.smoothingTimeConstant=0.25;   // меньше задержка → точнее.sync
+  gainNode=ctx.createGain(); gainNode.gain.value=vol;
+  src.connect(analyser); analyser.connect(gainNode); gainNode.connect(ctx.destination);
+  raw=new Uint8Array(analyser.frequencyBinCount);
+  await ctx.resume();
+  audioEl.src=silentWavURL();
+  try{ await audioEl.play(); }catch(e){}
+  audioEl.pause();
+}
+function probe(url, ms=6500){
+  return new Promise(res=>{
+    let done=false;
+    const fin=ok=>{ if(done)return; done=true; clearTimeout(to);
+      audioEl.removeEventListener('canplay',okH); audioEl.removeEventListener('error',errH); res(ok); };
+    const okH=()=>fin(true), errH=()=>fin(false);
+    const to=setTimeout(()=>fin(false), ms);
+    audioEl.addEventListener('canplay',okH); audioEl.addEventListener('error',errH);
+    audioEl.src=url; audioEl.load();
+  });
+}
+async function* candidates(id){
+  for(const inv of INVIDIOUS){
+    if(dead.has(inv)) continue;
+    let m; try{ m=await apiGet(inv,'/api/v1/videos/'+id); }catch(e){ dead.add(inv); continue; }
+    const auds=(m.adaptiveFormats||[]).filter(a=>(a.type||'').startsWith('audio')&&a.url)
+      .sort((a,b)=>(b.bitrate||0)-(a.bitrate||0));
+    for(const a of auds.slice(0,2)){
+      const u=a.url; if(!u.startsWith('http')) continue;
+      const local=u.startsWith(inv)?u:invRewrite(u,inv);
+      yield {url:local,label:'INVIDIOUS',title:m.title,base:inv,tr:'direct'};
+      for(const p of PROXIES) yield {url:p.wrap(local),label:'INV+'+p.name.toUpperCase(),title:m.title,base:inv,tr:p.name};
+    }
+  }
+  for(const p of PIPED){
+    if(dead.has(p)) continue;
+    let m; try{ m=await apiGet(p,'/streams/'+id); }catch(e){ dead.add(p); continue; }
+    const auds=(m.audioStreams||[]).filter(a=>a.url).sort((a,b)=>{
+      const pa=(a.mimeType||'').includes('mp4')?1:0, pb=(b.mimeType||'').includes('mp4')?1:0;
+      return pb-pa || (b.bitrate||0)-(a.bitrate||0);
+    });
+    const best=auds[0]?.url; if(!best) continue;
+    for(const inv of INVIDIOUS.slice(0,2)){
+      const r=invRewrite(best,inv);
+      yield {url:r,label:'PIPED→INV',title:m.title,base:p,tr:'direct'};
+      yield {url:PROXIES[0].wrap(r),label:'PIPED→INV+',title:m.title,base:p,tr:PROXIES[0].name};
+    }
+    for(const px of PROXIES) yield {url:px.wrap(best),label:'PIPED+'+px.name.toUpperCase(),title:m.title,base:p,tr:px.name};
+  }
+}
+async function resolveDirect(id, gen){
+  const cached=streamCache.get(id);
+  if(cached && await probe(cached.url)) return cached;
+  streamCache.delete(id);
+  let tries=0;
+  for await(const c of candidates(id)){
+    if(gen!==loadGen || forceYT) return null;
+    if(++tries>10) break;
+    $('#status').textContent=`подбираю поток… (${tries})`;
+    if(await probe(c.url)){
+      streamCache.set(id,c);
+      if(c.base) bump(INVIDIOUS.includes(c.base)?INVIDIOUS:PIPED, x=>x===c.base);
+      if(c.tr && c.tr!=='direct') bump(PROXIES, x=>x.name===c.tr);
+      return c;
+    }
+  }
+  return null;
+}
+
+/* --- скрытый YouTube --- */
+let ytPlayer=null, ytReady=null, ytState=-1;
+function ensureYT(firstId){
+  if(ytReady) return ytReady;
+  ytReady=new Promise((resolve,reject)=>{
+    const to=setTimeout(()=>{ ytReady=null; reject(new Error('YT timeout')); },12000);
+    window.onYouTubeIframeAPIReady=()=>{
+      const pv={autoplay:1,controls:0,disablekb:1,fs:0,playsinline:1,modestbranding:1,rel:0,enablejsapi:1};
+      if(location.protocol==='https:') pv.origin=location.origin;
+      ytPlayer=new YT.Player('ytframe',{
+        width:'2',height:'2',videoId:firstId,playerVars:pv,
+        events:{
+          onReady:()=>{ clearTimeout(to); try{ytPlayer.setVolume(vol*100);}catch(e){} resolve(); },
+          onStateChange:e=>{ ytState=e.data; if(e.data===1) fails=0; if(e.data===0) onEnded(); syncPlayUI(); },
+          onError:e=>{ toast('YouTube: трек недоступен (код '+e.data+'), пропускаю'); fails++; setTimeout(()=>next(true),900); }
+        }
+      });
+    };
+    const s=document.createElement('script'); s.src='https://www.youtube.com/iframe_api';
+    s.onerror=()=>{ clearTimeout(to); ytReady=null; reject(new Error('YT API blocked')); };
+    document.head.appendChild(s);
+  });
+  return ytReady;
+}
+async function playViaYT(id, gen){
+  mode='yt'; setBadge('SIM · YOUTUBE','sim');
+  $('#srcLabel').textContent='скрытый YT-плеер · процедурный ритм';
+  try{
+    const fresh=!ytPlayer;
+    await ensureYT(id);
+    if(gen!==loadGen) return;
+    if(!fresh) ytPlayer.loadVideoById(id); else ytPlayer.playVideo();
+    setTimeout(()=>{ if(mode==='yt'&&ytState!==1&&gen===loadGen) toast('Если звук не пошёл — нажмите ▶'); },1800);
+  }catch(e){ toast('YouTube недоступен'); fails++; next(true); }
+}
+function stopBackends(){
+  audioEl.pause();
+  try{ if(ytPlayer&&ytPlayer.stopVideo) ytPlayer.stopVideo(); }catch(e){}
+  ytState=-1;
+}
+async function loadTrack(i, autoplay=true){
+  const gen=++loadGen;
+  idx=i; pos=order.indexOf(i); if(pos<0){order.unshift(i);pos=0;}
+  hueBase=hash01(tracks[i].id);
+  simTime=0; simLastBeat=-1; simLastSnare=-1; simLastHat=-1; BEAT.reset(); bassEnv=0;
+  markActive();
+  $('#title').textContent=tracks[i].title;
+  document.title=tracks[i].title+' — NEBULA';
+  stopBackends();
+  resolving=true; forceYT=false;
+  $('#btnSkip').classList.remove('hidden');
+  $('#status').textContent='подбираю источник…';
+  let direct=null;
+  try{ direct=await resolveDirect(tracks[i].id, gen); }catch(e){}
+  if(gen!==loadGen) return;
+  resolving=false; $('#btnSkip').classList.add('hidden'); $('#status').textContent='';
+  if(direct){
+    mode='direct'; setBadge('FFT · '+direct.label,'fft');
+    $('#srcLabel').textContent='прямой аудиопоток · реальный FFT';
+    if(direct.title){ tracks[i].title=direct.title; $('#title').textContent=direct.title;
+      tracks[i].li.querySelector('.ttl').textContent=direct.title; }
+    if(autoplay){ try{ await ctx.resume(); await audioEl.play(); fails=0; }catch(e){ toast('Нажмите ▶ для старта'); } }
+  }else{
+    await playViaYT(tracks[i].id, gen);
+  }
+  mediaSession(); syncPlayUI();
+}
+function setBadge(txt, cls){ const b=$('#badge'); b.textContent=txt; b.className=cls; }
+function isPlaying(){ return mode==='direct' ? (!audioEl.paused && !audioEl.ended) : ytState===1; }
+function syncPlayUI(){
+  const p=isPlaying();
+  $('#btnPlay').textContent=p?'⏸':'▶';
+  document.body.classList.toggle('playing',p);
+  if(p) fails=0;
+}
+function pauseAll(){ if(mode==='direct') audioEl.pause(); else try{ytPlayer?.pauseVideo();}catch(e){} syncPlayUI(); }
+async function togglePlay(){
+  if(!started||idx<0) return;
+  if(mode==='direct'){
+    if(audioEl.paused){ try{ await ctx.resume(); await audioEl.play(); }catch(e){ toast('Нажмите ещё раз'); } }
+    else audioEl.pause();
+  }else if(ytPlayer){
+    if(ytState===1) ytPlayer.pauseVideo(); else ytPlayer.playVideo();
+  }
+  syncPlayUI();
+}
+function restart(){
+  if(mode==='direct'){ audioEl.currentTime=0; audioEl.play().catch(()=>{}); }
+  else try{ ytPlayer.seekTo(0,true); ytPlayer.playVideo(); }catch(e){}
+}
+function next(auto=false){
+  if(fails>=tracks.length){ toast('Не удалось воспроизвести ни один трек 😞'); fails=0; return; }
+  if(repeat==='one'&&auto){ restart(); return; }
+  pos++;
+  if(pos>=order.length){
+    if(auto&&repeat==='off'){ pos=order.length-1; pauseAll(); return; }
+    pos=0;
+  }
+  loadTrack(order[pos], true);
+}
+function prev(){
+  const cur=mode==='direct'?audioEl.currentTime:(ytPlayer?ytPlayer.getCurrentTime():0);
+  if(cur>3){ restart(); return; }
+  pos=(pos-1+order.length)%order.length;
+  loadTrack(order[pos], true);
+}
+function onEnded(){ if(started&&!resolving) next(true); }
+audioEl.addEventListener('ended', onEnded);
+audioEl.addEventListener('error', ()=>{
+  if(started && !resolving && mode==='direct'){
+    toast('Поток оборвался — переключаюсь на YouTube');
+    streamCache.delete(tracks[idx].id);
+    resolving=true;
+    playViaYT(tracks[idx].id, loadGen).finally(()=>resolving=false);
+  }
+});
+function mediaSession(){
+  try{
+    navigator.mediaSession.metadata=new MediaMetadata({
+      title:tracks[idx].title, artist:'YouTube · plist.txt',
+      artwork:[{src:'https://i.ytimg.com/vi/'+tracks[idx].id+'/hqdefault.jpg',sizes:'480x360',type:'image/jpeg'}]
+    });
+    navigator.mediaSession.setActionHandler('play',togglePlay);
+    navigator.mediaSession.setActionHandler('pause',togglePlay);
+    navigator.mediaSession.setActionHandler('nexttrack',()=>next());
+    navigator.mediaSession.setActionHandler('previoustrack',prev);
+  }catch(e){}
+}
+
+/* ============================== СПЕКТР ============================== */
+const NBARS=180;
+const spec=new Float32Array(NBARS), tgt=new Float32Array(NBARS);
+const freqData=new Uint8Array(NBARS);
+const sm={bass:0,mid:0,treble:0};
+let simTime=0, simLastBeat=-1, simLastSnare=-1, simLastHat=-1;
+let gainSm=1, bassEnv=0;
+
+/* ============================== БИТ-ДВИЖОК (kick / snare / spark) ============================== */
+const BEAT={
+  kick:0, snare:0, pulse:0, spark:0,
+  lastKick:-10, lastSnare:-10, lastSpark:-10,
+  fluxH:new Float32Array(43), fi:0, fn:0,
+  midH:new Float32Array(43), mi:0, mn:0,
+  sparkH:new Float32Array(43), si:0, sn:0,
+  prev:new Float32Array(NBARS), prevBF:0, prevSF:0,
+  reset(){ this.fn=this.mn=this.sn=this.fi=this.mi=this.si=0;
+    this.prev.fill(0); this.prevBF=this.prevSF=0;
+    this.kick=this.snare=this.pulse=this.spark=0;
+    this.lastKick=this.lastSnare=this.lastSpark=-10; },
+  stats(h,n){ let m=0; for(let i=0;i<n;i++)m+=h[i]; m/=n;
+    let v=0; for(let i=0;i<n;i++){const d=h[i]-m; v+=d*d;} return [m,Math.sqrt(v/n)]; },
+  fireKick(t,s){ this.kick=Math.max(this.kick,s); this.pulse=Math.max(this.pulse,0.45*s);
+    this.lastKick=t; const v=U.uBeatTimes.value; v.set(t,v.x,v.y,v.z); },
+  fireSnare(t,s){ this.snare=Math.max(this.snare,s); this.lastSnare=t;
+    const v=U.uSnareTimes.value; v.set(t,v.x,v.y,v.z); },
+  fireSpark(t,s){ this.spark=Math.max(this.spark,s); this.lastSpark=t; },
+  feed(t){
+    let bf=0,mf=0,sf=0;
+    for(let i=0;i<16;i++) bf+=Math.max(0,spec[i]-this.prev[i])*(1-i/22);
+    for(let i=40;i<120;i++) mf+=Math.max(0,spec[i]-this.prev[i]);
+    for(let i=120;i<176;i++) sf+=Math.max(0,spec[i]-this.prev[i]);
+    this.prev.set(spec);
+    this.fluxH[this.fi]=bf; this.fi=(this.fi+1)%43; this.fn=Math.min(43,this.fn+1);
+    this.midH[this.mi]=mf; this.mi=(this.mi+1)%43; this.mn=Math.min(43,this.mn+1);
+    this.sparkH[this.si]=sf; this.si=(this.si+1)%43; this.sn=Math.min(43,this.sn+1);
+    const pbf=this.prevBF, psf=this.prevSF; this.prevBF=bf; this.prevSF=sf;
+    if(this.fn<8) return;
+    const [bm,bs]=this.stats(this.fluxH,this.fn);
+    const [mm,ms]=this.stats(this.midH,this.mn);
+    const [hm,hs]=this.stats(this.sparkH,this.sn);
+    const bThr=bm+1.8*bs+0.016, mThr=mm+2.1*ms+0.016, sThr=hm+2.0*hs+0.012;
+    if(bf>bThr && bf>=pbf && sm.bass>0.10 && t-this.lastKick>0.25)
+      this.fireKick(t, clamp(bf/(bThr+1e-5),0.6,1.15));
+    if(mf>mThr && t-this.lastSnare>0.20 && t-this.lastKick>0.07)
+      this.fireSnare(t, clamp(mf/(mThr+1e-5),0.5,1.0));
+    if(sf>sThr && sf>=psf && sm.treble>0.08 && t-this.lastSpark>0.12)
+      this.fireSpark(t, clamp(sf/(sThr+1e-5),0.5,1.2));
+  },
+  decay(dt){ this.kick*=Math.exp(-9*dt); this.snare*=Math.exp(-11*dt);
+    this.pulse*=Math.exp(-3.2*dt); this.spark*=Math.exp(-10*dt); }
+};
+
+function simFill(t,id){
+  const h=hashStr(id), bpm=92+h%40, bp=t*bpm/60;
+  const kick=Math.exp(-frac(bp)*7);
+  const snare=Math.exp(-frac((bp-1)/2)*9);
+  const hat=Math.exp(-frac(bp*2)*10);
+  const section=0.55+0.45*Math.sin(t*0.06+(h%100));
+  const nb=Math.floor(bp);
+  if(nb!==simLastBeat){ simLastBeat=nb; BEAT.fireKick(nowT,0.95); }
+  const ns=Math.floor((bp-1)/2);
+  if(ns!==simLastSnare && bp>1){ simLastSnare=ns; BEAT.fireSnare(nowT,0.7); }
+  const nh=Math.floor(bp*2);
+  if(nh!==simLastHat){ simLastHat=nh; BEAT.fireSpark(nowT,0.85); }
+  for(let i=0;i<NBARS;i++){
+    const f=i/NBARS;
+    const mel=0.5+0.5*Math.sin(f*23+t*2.1)*Math.sin(f*7-t*1.3)*Math.sin(f*57+t*4.7);
+    const bass=Math.pow(Math.max(0,1-f*3.0),2)*kick*1.2;
+    const mid=Math.exp(-Math.pow((f-0.33)*4.0,2))*(0.3+0.7*mel)*section*(0.55+0.45*Math.max(kick,snare));
+    const rnd=frac(Math.sin(i*12.9898+Math.floor(t*8)*78.233)*43758.5453);
+    const treb=(f>0.55?(f-0.55)/0.45:0)*hat*(0.35+0.65*rnd)*0.9;
+    tgt[i]=clamp(bass+mid+treb,0,1);
+  }
+}
+let nowT=0;
+function updateAudio(dt,t){
+  nowT=t;
+  let has=false;
+  if(mode==='direct' && !audioEl.paused && analyser){
+    analyser.getByteFrequencyData(raw);
+    for(let i=0;i<NBARS;i++){
+      const bin=2+Math.floor(Math.pow(i/(NBARS-1),1.7)*640);
+      tgt[i]=clamp(raw[bin]/255*(0.7+1.1*i/NBARS),0,1);
+    }
+    has=true;
+  }else if(mode==='yt' && ytState===1){
+    simTime+=dt; simFill(simTime, tracks[idx]?.id||'x'); has=true;
+  }
+  const rel=Math.exp(-6*dt);
+  for(let i=0;i<NBARS;i++){
+    spec[i]=Math.max(has?tgt[i]:0, spec[i]*rel);
+    freqData[i]=spec[i]*255;
+  }
+  freqTex.needsUpdate=true;
+  const avg=(a,b)=>{let s=0;for(let i=a;i<b;i++)s+=spec[i];return s/(b-a);};
+  const b=avg(0,12), m=avg(30,110), tr=avg(120,176), all=avg(0,NBARS);
+  sm.bass+=(b-sm.bass)*(b>sm.bass?0.5:0.10);
+  sm.mid +=(m-sm.mid )*(m>sm.mid ?0.5:0.10);
+  sm.treble+=(tr-sm.treble)*(tr>sm.treble?0.5:0.10);
+  if(has && mode==='direct') BEAT.feed(t);
+  BEAT.decay(dt);
+  /* бас-огибающая: мгновенный рост, затухание ~90мс → шар растёт точно в такт басам */
+  bassEnv=Math.max(b, bassEnv*Math.exp(-8*dt));
+  const idle=isPlaying()?0:0.06+0.04*Math.sin(t*0.6);
+  U.uBass.value=Math.max(bassEnv,idle);
+  U.uMid.value=sm.mid; U.uTreble.value=sm.treble;
+  U.uBeat.value=BEAT.kick; U.uSnare.value=BEAT.snare; U.uPulse.value=BEAT.pulse; U.uSpark.value=BEAT.spark;
+  const energy=sm.bass*0.55+BEAT.kick*0.5+BEAT.pulse*0.25+all*0.6;
+  const gTarget=1/(LOOK.gainFloor+energy*LOOK.gainK);
+  gainSm+=(gTarget-gainSm)*(gTarget<gainSm?0.35:0.06);
+  U.uGain.value=gainSm;
+}
+
+/* ============================== СЦЕНА ============================== */
+const renderer=new THREE.WebGLRenderer({canvas:$('#scene'),antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.75));
+renderer.setSize(innerWidth,innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=LOOK.exposure;
+renderer.setClearColor(0x020106,1);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(57,innerWidth/innerHeight,0.1,1000);
+camera.position.set(0,7,27);
+
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.target.set(0,0.5,0);
+controls.enableDamping=true; controls.dampingFactor=0.06;
+controls.autoRotate=true; controls.autoRotateSpeed=0.5;   // constant, no jitter
+controls.enablePan=false; controls.minDistance=12; controls.maxDistance=70;
+controls.maxPolarAngle=1.75;
+
+const freqTex=new THREE.DataTexture(freqData,NBARS,1,THREE.RedFormat,THREE.UnsignedByteType);
+freqTex.magFilter=freqTex.minFilter=THREE.LinearFilter; freqTex.needsUpdate=true;
+
+const U={
+  uTime:{value:0}, uBass:{value:0}, uMid:{value:0}, uTreble:{value:0},
+  uBeat:{value:0}, uSnare:{value:0}, uPulse:{value:0}, uSpark:{value:0}, uHue:{value:0}, uGain:{value:1},
+  uBeatTimes:{value:new THREE.Vector4(-100,-100,-100,-100)},
+  uSnareTimes:{value:new THREE.Vector4(-100,-100,-100,-100)},
+  uFreq:{value:freqTex}, uPixelRatio:{value:renderer.getPixelRatio()}
+};
+
+/* ---- GLSL ---- */
+const GLSL_NOISE=`
+vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 mod289(vec4 x){return x-floor(x*(1.0/289.0))*289.0;}
+vec4 permute(vec4 x){return mod289(((x*34.0)+1.0)*x);}
+vec4 taylorInvSqrt(vec4 r){return 1.79284291400159-0.85373472095314*r;}
+float snoise(vec3 v){
+  const vec2 C=vec2(1.0/6.0,1.0/3.0); const vec4 D=vec4(0.0,0.5,1.0,2.0);
+  vec3 i=floor(v+dot(v,C.yyy)); vec3 x0=v-i+dot(i,C.xxx);
+  vec3 g=step(x0.yzx,x0.xyz); vec3 l=1.0-g;
+  vec3 i1=min(g.xyz,l.zxy); vec3 i2=max(g.xyz,l.zxy);
+  vec3 x1=x0-i1+C.xxx; vec3 x2=x0-i2+C.yyy; vec3 x3=x0-D.yyy;
+  i=mod289(i);
+  vec4 p=permute(permute(permute(i.z+vec4(0.0,i1.z,i2.z,1.0))+i.y+vec4(0.0,i1.y,i2.y,1.0))+i.x+vec4(0.0,i1.x,i2.x,1.0));
+  float n_=0.142857142857; vec3 ns=n_*D.wyz-D.xzx;
+  vec4 j=p-49.0*floor(p*ns.z*ns.z);
+  vec4 x_=floor(j*ns.z); vec4 y_=floor(j-7.0*x_);
+  vec4 x=x_*ns.x+ns.yyyy; vec4 y=y_*ns.x+ns.yyyy;
+  vec4 h=1.0-abs(x)-abs(y);
+  vec4 b0=vec4(x.xy,y.xy); vec4 b1=vec4(x.zw,y.zw);
+  vec4 s0=floor(b0)*2.0+1.0; vec4 s1=floor(b1)*2.0+1.0;
+  vec4 sh=-step(h,vec4(0.0));
+  vec4 a0=b0.xzyw+s0.xzyw*sh.xxyy; vec4 a1=b1.xzyw+s1.xzyw*sh.zzww;
+  vec3 p0=vec3(a0.xy,h.x); vec3 p1=vec3(a0.zw,h.y);
+  vec3 p2=vec3(a1.xy,h.z); vec3 p3=vec3(a1.zw,h.w);
+  vec4 norm=taylorInvSqrt(vec4(dot(p0,p0),dot(p1,p1),dot(p2,p2),dot(p3,p3)));
+  p0*=norm.x;p1*=norm.y;p2*=norm.z;p3*=norm.w;
+  vec4 m=max(0.6-vec4(dot(x0,x0),dot(x1,x1),dot(x2,x2),dot(x3,x3)),0.0);
+  m=m*m;
+  return 42.0*dot(m*m,vec4(dot(p0,x0),dot(p1,x1),dot(p2,x2),dot(p3,x3)));
+}`;
+const GLSL_FBM=`
+float fbm(vec3 p){
+  float s=0.0,a=0.5;
+  for(int i=0;i<4;i++){ s+=a*snoise(p); p=p*2.03+vec3(19.7,7.3,11.1); a*=0.5; }
+  return s;
+}`;
+const GLSL_PAL=`
+vec3 pal(float t){ return 0.5+0.5*cos(6.2831853*(t+vec3(0.00,0.10,0.20))); }`;
+
+/* ---- 1. Туманность ---- */
+const nebula=new THREE.Mesh(
+  new THREE.SphereGeometry(340,48,32),
+  new THREE.ShaderMaterial({
+    side:THREE.BackSide, depthWrite:false, depthTest:false,
+    uniforms:{uTime:U.uTime,uMid:U.uMid,uBeat:U.uBeat,uSpark:U.uSpark,uPulse:U.uPulse,uHue:U.uHue,uGain:U.uGain},
+    vertexShader:`varying vec3 vDir;
+      void main(){ vDir=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader:`
+      uniform float uTime,uMid,uBeat,uSpark,uPulse,uHue,uGain; varying vec3 vDir;
+      ${GLSL_NOISE}${GLSL_FBM}${GLSL_PAL}
+      float hash13(vec3 p){ p=fract(p*0.1031); p+=dot(p,p.zyx+31.32); return fract((p.x+p.y)*p.z); }
+      void main(){
+        vec3 dir=normalize(vDir);
+        float t=uTime*0.015;
+        vec3 p=dir*3.0;
+        float w=fbm(p*1.5+vec3(t,-t*0.7,t*0.4));
+        float n=fbm(p+w*1.6+vec3(0.0,t*0.5,0.0));
+        float neb=smoothstep(-0.15,0.85,n);
+        vec3 col=vec3(0.010,0.008,0.026);
+        col+=pal(uHue+0.55+n*0.25)*neb*(0.055+uMid*0.05+uPulse*0.02);
+        col+=pal(uHue+0.15)*pow(max(w,0.0),3.0)*0.045;
+        vec3 cell=floor(dir*230.0);
+        float h=hash13(cell);
+        vec3 f=fract(dir*230.0)-0.5;
+        float star=step(0.9975,h)*smoothstep(0.35,0.0,length(f));
+        float tw=0.5+0.5*sin(uTime*(1.5+h*3.0)+h*80.0);
+        col+=vec3(0.9,0.95,1.0)*star*tw*(0.45+uBeat*0.35+uSpark*0.5);
+        col*=1.0+uBeat*0.05;
+        col*=uGain;
+        gl_FragColor=vec4(col,1.0);
+      }`
+  })
+);
+nebula.renderOrder=-1; scene.add(nebula);
+
+/* ---- 2. Ядро: размер пульсирует от баса (mesh.scale), поверхность лишь «дышит» ---- */
+const DETAIL=innerWidth<820?20:32;
+const blob=new THREE.Mesh(
+  new THREE.IcosahedronGeometry(5.6,DETAIL),
+  new THREE.ShaderMaterial({
+    uniforms:{uTime:U.uTime,uBass:U.uBass,uMid:U.uMid,uTreble:U.uTreble,uBeat:U.uBeat,uSnare:U.uSnare,uPulse:U.uPulse,uHue:U.uHue,uGain:U.uGain},
+    vertexShader:`
+      uniform float uTime,uBass,uTreble;
+      varying vec3 vN; varying vec3 vV; varying float vD; varying vec3 vP;
+      ${GLSL_NOISE}${GLSL_FBM}
+      vec3 displace(vec3 n){
+        float t=uTime*0.32;
+        vec3 flow=vec3(t,t*0.7,-t*0.55);
+        float f=fbm(n*2.4+flow);
+        float spike=pow(max(snoise(n*5.0+vec3(0.0,uTime*0.6,0.0)),0.0),3.0);
+        float d=f*(0.45+uBass*1.1)+spike*(0.12+uTreble*1.4);
+        return n*(5.6+d);
+      }
+      void main(){
+        vec3 n=normalize(position);
+        vec3 tang=normalize(cross(n,vec3(0.0,1.0,0.013)));
+        vec3 bitang=normalize(cross(n,tang));
+        float e=0.06;
+        vec3 p0=displace(n);
+        vec3 p1=displace(normalize(n+tang*e));
+        vec3 p2=displace(normalize(n+bitang*e));
+        vec3 N=normalize(cross(p1-p0,p2-p0));
+        if(dot(N,n)<0.0) N=-N;
+        vD=length(p0)-5.6; vP=p0;
+        vec4 mv=modelViewMatrix*vec4(p0,1.0);
+        vN=normalize(normalMatrix*N); vV=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      uniform float uTime,uBass,uMid,uBeat,uSnare,uPulse,uHue,uGain;
+      varying vec3 vN; varying vec3 vV; varying float vD; varying vec3 vP;
+      ${GLSL_NOISE}${GLSL_FBM}${GLSL_PAL}
+      void main(){
+        vec3 N=normalize(vN); vec3 V=normalize(vV);
+        float fres=pow(1.0-abs(dot(N,V)),2.2);
+        float ridge=1.0-abs(fbm(vP*0.85+vec3(0.0,uTime*0.12,uTime*0.07)));
+        float veins=pow(max(ridge,0.0),8.0);
+        vec3 base=pal(uHue+vD*0.22+dot(N,V)*0.18);
+        vec3 hot=pal(uHue+0.45);
+        vec3 rim=pal(uHue+0.72);
+        vec3 col=base*(0.045+0.10*max(dot(N,normalize(vec3(0.4,0.8,0.5))),0.0));
+        col+=hot*veins*(0.35+uBeat*1.5+uBass*0.55+uPulse*0.25);
+        col+=rim*fres*(0.30+uBass*0.75+uSnare*0.55);
+        col+=base*uMid*0.06;
+        col*=uGain;
+        gl_FragColor=vec4(col,1.0);
+      }`
+  })
+);
+blob.position.y=0.8; blob.frustumCulled=false; scene.add(blob);
+
+/* ---- 3. Кольцо спектра (статичное по радиусу, только высота от частот) ---- */
+const FLOOR_Y=-8, RING_R=11.8;
+const barGeo=new THREE.BoxGeometry(0.26,1,0.26); barGeo.translate(0,0.5,0);
+const ids=new Float32Array(NBARS); for(let i=0;i<NBARS;i++) ids[i]=i;
+barGeo.setAttribute('aId',new THREE.InstancedBufferAttribute(ids,1));
+const barVert=`
+  attribute float aId;
+  uniform sampler2D uFreq; uniform float uBeat;
+  varying float vA; varying float vY;
+  void main(){
+    float a=texture2D(uFreq,vec2((aId+0.5)/180.0,0.5)).r;
+    vA=a; vY=position.y;
+    vec3 p=position;
+    p.y*=0.16+a*a*9.5+uBeat*0.25;
+    vec4 w=vec4(p,1.0);
+    #ifdef USE_INSTANCING
+      w=instanceMatrix*w;
+    #endif
+    gl_Position=projectionMatrix*modelViewMatrix*w;
+  }`;
+const barFrag=`
+  uniform float uHue,uBeat,uOpacity,uGain;
+  varying float vA; varying float vY;
+  ${GLSL_PAL}
+  void main(){
+    vec3 col=pal(uHue+vA*0.30+vY*0.22);
+    col*=0.06+1.35*vA*vA+uBeat*0.15;
+    col+=vec3(1.0,0.95,0.9)*pow(vY,8.0)*vA*vA*0.35;
+    col*=uGain;
+    gl_FragColor=vec4(col,uOpacity*(1.0-vY*0.75));
+  }`;
+const barMat=new THREE.ShaderMaterial({
+  uniforms:{uFreq:U.uFreq,uBeat:U.uBeat,uHue:U.uHue,uGain:U.uGain,uOpacity:{value:1}},
+  vertexShader:barVert, fragmentShader:barFrag, side:THREE.DoubleSide
+});
+const mirrorMat=new THREE.ShaderMaterial({
+  uniforms:{uFreq:U.uFreq,uBeat:U.uBeat,uHue:U.uHue,uGain:U.uGain,uOpacity:{value:0.14}},
+  vertexShader:barVert, fragmentShader:barFrag, side:THREE.DoubleSide,
+  transparent:true, blending:THREE.AdditiveBlending, depthWrite:false
+});
+const bars=new THREE.InstancedMesh(barGeo,barMat,NBARS);
+const mirror=new THREE.InstancedMesh(barGeo,mirrorMat,NBARS);
+{
+  const d=new THREE.Object3D();
+  for(let i=0;i<NBARS;i++){
+    const a=i/NBARS*Math.PI*2;
+    d.position.set(Math.cos(a)*RING_R,0,Math.sin(a)*RING_R);
+    d.rotation.y=-a; d.updateMatrix();
+    bars.setMatrixAt(i,d.matrix); mirror.setMatrixAt(i,d.matrix);
+  }
+  bars.instanceMatrix.needsUpdate=true; mirror.instanceMatrix.needsUpdate=true;
+}
+bars.position.y=FLOOR_Y+0.03;
+mirror.position.y=FLOOR_Y-0.03; mirror.scale.y=-1; mirror.renderOrder=1;
+bars.frustumCulled=mirror.frustumCulled=false;
+const ringGroup=new THREE.Group(); ringGroup.add(bars,mirror); scene.add(ringGroup);
+
+/* ---- 4. Пол ---- */
+const floor=new THREE.Mesh(
+  new THREE.PlaneGeometry(260,260),
+  new THREE.ShaderMaterial({
+    uniforms:{uTime:U.uTime,uHue:U.uHue,uBass:U.uBass,uBeat:U.uBeat,uSnare:U.uSnare,uGain:U.uGain,
+      uBeatTimes:U.uBeatTimes,uSnareTimes:U.uSnareTimes},
+    transparent:true, blending:THREE.AdditiveBlending, depthWrite:false,
+    vertexShader:`varying vec3 vW;
+      void main(){ vec4 w=modelMatrix*vec4(position,1.0); vW=w.xyz;
+        gl_Position=projectionMatrix*viewMatrix*w; }`,
+    fragmentShader:`
+      uniform float uTime,uHue,uBass,uBeat,uSnare,uGain;
+      uniform vec4 uBeatTimes,uSnareTimes;
+      varying vec3 vW;
+      ${GLSL_PAL}
+      float gridLine(vec2 p){
+        vec2 g=abs(fract(p-0.5)-0.5)/fwidth(p);
+        return 1.0-min(min(g.x,g.y),1.0);
+      }
+      float ripple(float bt,float d){
+        float age=uTime-bt;
+        if(age<0.0||age>4.0) return 0.0;
+        return exp(-abs(d-age*14.0)*0.55)*exp(-age*1.4);
+      }
+      float ripple2(float bt,float d){
+        float age=uTime-bt;
+        if(age<0.0||age>2.5) return 0.0;
+        return exp(-abs(d-age*20.0)*0.9)*exp(-age*2.2);
+      }
+      void main(){
+        float d=length(vW.xz);
+        float g=gridLine(vW.xz*0.5);
+        float rip=ripple(uBeatTimes.x,d)+ripple(uBeatTimes.y,d)+ripple(uBeatTimes.z,d)+ripple(uBeatTimes.w,d);
+        float rip2=ripple2(uSnareTimes.x,d)+ripple2(uSnareTimes.y,d)+ripple2(uSnareTimes.z,d)+ripple2(uSnareTimes.w,d);
+        float fade=exp(-d*0.06);
+        vec3 col=pal(uHue+d*0.012)*g*(0.10+uBass*0.35)*fade;
+        col+=pal(uHue+0.5)*rip*(0.45+uBeat*0.5)*fade*1.1;
+        col+=pal(uHue+0.85)*rip2*fade*0.45;
+        col+=pal(uHue+0.2)*exp(-d*0.22)*(0.06+uBass*0.25+uSnare*0.10);
+        col*=uGain;
+        gl_FragColor=vec4(col,1.0);
+      }`
+  })
+);
+floor.rotation.x=-Math.PI/2; floor.position.y=FLOOR_Y; floor.renderOrder=2; scene.add(floor);
+
+/* ---- 5. Лёгкий ореол на удар ---- */
+const flash=new THREE.Mesh(
+  new THREE.PlaneGeometry(24,24),
+  new THREE.ShaderMaterial({
+    uniforms:{uHue:U.uHue,uBeat:U.uBeat,uPulse:U.uPulse,uGain:U.uGain},
+    transparent:true, blending:THREE.AdditiveBlending, depthWrite:false, depthTest:false,
+    vertexShader:`varying vec2 vUv;
+      void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+    fragmentShader:`
+      uniform float uHue,uBeat,uPulse,uGain; varying vec2 vUv;
+      ${GLSL_PAL}
+      void main(){
+        float d=length(vUv-0.5)*2.0;
+        float a=pow(max(0.0,1.0-d),3.0);
+        vec3 col=pal(uHue+0.5)*a*(uBeat*0.20+uPulse*0.05)*uGain;
+        gl_FragColor=vec4(col,1.0);
+      }`
+  })
+);
+flash.position.copy(blob.position); flash.renderOrder=3; scene.add(flash);
+
+/* ---- 6. Мелкий снег: пульсирует размером/яркостью на мощных ВЧ (spark) ---- */
+const NP=innerWidth<820?2500:5000;
+const pGeo=new THREE.BufferGeometry();
+{
+  const p=new Float32Array(NP*3), seed=new Float32Array(NP), size=new Float32Array(NP);
+  for(let i=0;i<NP;i++){
+    const r=16+Math.random()*30, th=Math.random()*Math.PI*2, ph=Math.acos(2*Math.random()-1);
+    p[i*3]=r*Math.sin(ph)*Math.cos(th); p[i*3+1]=r*Math.cos(ph)*0.7; p[i*3+2]=r*Math.sin(ph)*Math.sin(th);
+    seed[i]=Math.random(); size[i]=0.22+Math.random()*0.5;   // much smaller
+  }
+  pGeo.setAttribute('position',new THREE.BufferAttribute(p,3));
+  pGeo.setAttribute('aSeed',new THREE.BufferAttribute(seed,1));
+  pGeo.setAttribute('aSize',new THREE.BufferAttribute(size,1));
+}
+const particles=new THREE.Points(pGeo,new THREE.ShaderMaterial({
+  uniforms:{uTime:U.uTime,uTreble:U.uTreble,uMid:U.uMid,uHue:U.uHue,uSpark:U.uSpark,uGain:U.uGain,
+    uPixelRatio:U.uPixelRatio,uSnowSize:{value:LOOK.snowSize},uSparkGain:{value:LOOK.sparkGain}},
+  transparent:true, blending:THREE.AdditiveBlending, depthWrite:false,
+  vertexShader:`
+    attribute float aSeed; attribute float aSize;
+    uniform float uTime,uTreble,uMid,uPixelRatio,uSpark,uSnowSize,uSparkGain;
+    varying float vSeed;
+    void main(){
+      vSeed=aSeed;
+      float ang=uTime*(0.02+0.06*fract(aSeed*7.31))+aSeed*6.2831853;
+      float c=cos(ang),s=sin(ang);
+      vec3 p=position;
+      p.xz=mat2(c,-s,s,c)*p.xz;
+      p.y+=sin(uTime*0.35+aSeed*40.0)*1.6;
+      p*=1.0+uMid*0.06;
+      vec4 mv=modelViewMatrix*vec4(p,1.0);
+      float tw=0.75+0.25*sin(uTime*(1.0+aSeed*2.0)+aSeed*90.0);
+      float resp=fract(aSeed*3.7);                       // only some flakes flare per hit
+      float sz=aSize*uSnowSize*(1.0+uSpark*uSparkGain*resp)*tw*uPixelRatio*(140.0/max(1.0,-mv.z));
+      gl_PointSize=min(sz,28.0*uPixelRatio);
+      gl_Position=projectionMatrix*mv;
+    }`,
+  fragmentShader:`
+    uniform float uHue,uTreble,uSpark,uGain; varying float vSeed;
+    ${GLSL_PAL}
+    void main(){
+      float d=length(gl_PointCoord-0.5);
+      float a=smoothstep(0.5,0.05,d);
+      vec3 ice=mix(pal(uHue+vSeed*0.8),vec3(0.85,0.92,1.0),0.55);
+      vec3 col=ice*(0.16+uSpark*1.1+uTreble*0.25)*uGain;
+      gl_FragColor=vec4(col,a*0.5);
+    }`
+}));
+particles.frustumCulled=false; particles.renderOrder=4; scene.add(particles);
+
+/* ---- пост ---- */
+const composer=new EffectComposer(renderer);
+composer.setPixelRatio(renderer.getPixelRatio());
+composer.setSize(innerWidth,innerHeight);
+composer.addPass(new RenderPass(scene,camera));
+const bloom=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),LOOK.bloomBase,0.4,LOOK.bloomThr);
+composer.addPass(bloom);
+const grade=new ShaderPass({
+  uniforms:{ tDiffuse:{value:null}, uVig:{value:LOOK.vig} },
+  vertexShader:`varying vec2 vUv;
+    void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+  fragmentShader:`
+    uniform sampler2D tDiffuse; uniform float uVig; varying vec2 vUv;
+    void main(){
+      vec3 c=texture2D(tDiffuse,vUv).rgb;
+      float l=max(c.r,max(c.g,c.b));
+      c*=1.0/(1.0+max(0.0,l-1.0)*0.35);
+      float d=length(vUv-0.5)*1.4142;
+      c*=1.0-uVig*smoothstep(0.55,1.15,d);
+      gl_FragColor=vec4(c,1.0);
+    }`
+});
+composer.addPass(grade);
+composer.addPass(new OutputPass());
+
+addEventListener('resize',()=>{
+  camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+  composer.setSize(innerWidth,innerHeight);
+  U.uPixelRatio.value=renderer.getPixelRatio();
+});
+
+/* ---- цикл: камера и вращение СТАБИЛЬНЫ, пульсирует только шар/свет/снег ---- */
+const clock=new THREE.Clock(); let t=0;
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),0.05); t+=dt;
+  updateAudio(dt,t);
+  U.uTime.value=t;
+  U.uHue.value=hueBase+t*0.012;
+  blob.rotation.y=t*0.12;
+  blob.scale.setScalar(1+U.uBass.value*LOOK.bassScale);   // ← шар растёт в такт басам
+  ringGroup.rotation.y=-t*0.06;
+  flash.quaternion.copy(camera.quaternion);
+  bloom.strength=(LOOK.bloomBase+BEAT.kick*LOOK.bloomKick+BEAT.snare*0.10)*gainSm;
+  controls.update();
+  composer.render();
+});
+
+/* ============================== UI ============================== */
+$('#btnPlay').onclick=togglePlay;
+$('#btnNext').onclick=()=>next();
+$('#btnPrev').onclick=prev;
+$('#btnList').onclick=()=>$('#plistPanel').classList.toggle('closed');
+$('#btnSkip').onclick=()=>{ forceYT=true; };
+$('#btnShuffle').onclick=e=>{
+  shuffle=!shuffle; e.currentTarget.classList.toggle('on',shuffle);
+  if(shuffle){
+    order=tracks.map((_,i)=>i).filter(i=>i!==idx);
+    for(let i=order.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[order[i],order[j]]=[order[j],order[i]];}
+    if(idx>=0) order.unshift(idx);
+    pos=0;
+  }else{ order=tracks.map((_,i)=>i); pos=idx; }
+};
+$('#btnRepeat').onclick=e=>{
+  repeat=repeat==='all'?'one':repeat==='one'?'off':'all';
+  e.currentTarget.classList.toggle('on',repeat!=='off');
+  e.currentTarget.textContent=repeat==='one'?'🔂':'🔁';
+  toast('Повтор: '+(repeat==='all'?'весь плейлист':repeat==='one'?'один трек':'выключен'),1600);
+};
+const seek=$('#seek');
+seek.addEventListener('input',()=>dragging=true);
+seek.addEventListener('change',()=>{
+  try{
+    const dur=mode==='direct'?audioEl.duration:(ytPlayer?ytPlayer.getDuration():0);
+    if(dur>0){
+      const to=seek.value/1000*dur;
+      if(mode==='direct') audioEl.currentTime=to; else ytPlayer.seekTo(to,true);
+    }
+  }catch(e){}
+  dragging=false;
+});
+$('#vol').addEventListener('input',e=>{
+  vol=e.target.value/100;
+  if(gainNode) gainNode.gain.value=vol;
+  try{ ytPlayer?.setVolume(vol*100); }catch(err){}
+});
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT') return;
+  if(e.code==='Space'){ e.preventDefault(); togglePlay(); }
+  else if(e.code==='ArrowRight') next();
+  else if(e.code==='ArrowLeft') prev();
+  else if(e.code==='ArrowUp'){ $('#vol').value=Math.min(100,+$('#vol').value+5); $('#vol').dispatchEvent(new Event('input')); }
+  else if(e.code==='ArrowDown'){ $('#vol').value=Math.max(0,+$('#vol').value-5); $('#vol').dispatchEvent(new Event('input')); }
+  else if(e.code==='Minus'){ LOOK.exposure=clamp(LOOK.exposure-0.05,0.4,1.6); renderer.toneMappingExposure=LOOK.exposure; toast('Экспозиция: '+LOOK.exposure.toFixed(2),1200); }
+  else if(e.code==='Equal'){ LOOK.exposure=clamp(LOOK.exposure+0.05,0.4,1.6); renderer.toneMappingExposure=LOOK.exposure; toast('Экспозиция: '+LOOK.exposure.toFixed(2),1200); }
+});
+setInterval(()=>{
+  if(!started) return;
+  let cur=0,dur=0;
+  if(mode==='direct'){ cur=audioEl.currentTime||0; dur=audioEl.duration||0; }
+  else if(ytPlayer&&ytPlayer.getCurrentTime){ try{cur=ytPlayer.getCurrentTime()||0;dur=ytPlayer.getDuration()||0;}catch(e){} }
+  if(!dragging&&dur>0) seek.value=Math.round(cur/dur*1000);
+  $('#tCur').textContent=fmt(cur); $('#tDur').textContent=fmt(dur);
+  syncPlayUI();
+},250);
+
+$('#startBtn').onclick=async()=>{
+  $('#startBtn').disabled=true;
+  await initAudio();
+  started=true;
+  $('#overlay').classList.add('gone');
+  loadTrack(order[0],true);
+};
+
+loadPlaylist();
+</script>
+</body>
+</html>
