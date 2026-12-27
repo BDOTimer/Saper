@@ -182,6 +182,7 @@
   window.HUD.init({
     onPlay: function () {
       window.AudioSys.init();
+      if (window.MusicPlayer) window.MusicPlayer.start();
       window.HUD.hideMenu();
       renderer.domElement.requestPointerLock();
     },
@@ -190,6 +191,7 @@
     onRespawn: function () {
       if (player && world) {
         player.respawn();
+        if (window.MusicPlayer) window.MusicPlayer.start();
         window.HUD.hideMenu();
         renderer.domElement.requestPointerLock();
       }

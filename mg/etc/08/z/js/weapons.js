@@ -288,7 +288,8 @@ window.WeaponRig = class WeaponRig {
       fog: false,
       toneMapped: false
     });
-    this.scopeCam = new THREE.PerspectiveCamera(18, 1, 0.1, 900);
+    const sf = (window.CFG && CFG.combat && CFG.combat.rifle && CFG.combat.rifle.scopeFov) || 4;
+    this.scopeCam = new THREE.PerspectiveCamera(sf, 1, 0.1, 900);
     this.scopeCam.name = 'ScopeCam';
     this._scopePos = new THREE.Vector3();
     this._scopeQuat = new THREE.Quaternion();
@@ -314,7 +315,7 @@ window.WeaponRig = class WeaponRig {
     this.scopeCam.near = cam.near;
     this.scopeCam.far = cam.far;
     const spec = window.CFG && window.CFG.combat && window.CFG.combat.rifle;
-    this.scopeCam.fov = (spec && spec.scopeFov) || 18;
+    this.scopeCam.fov = (spec && spec.scopeFov) || 4;
     this.scopeCam.updateProjectionMatrix();
     this.scopeCam.updateMatrixWorld(true);
 
