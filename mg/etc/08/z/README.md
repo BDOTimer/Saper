@@ -106,6 +106,19 @@ python -m http.server 8000
   проигранным). Плавный fade-in, пропуск битых файлов. Стартует при загрузке
   (если autoplay разрешён), иначе — по первому жесту/кнопке «ИГРАТЬ».
   Настройки — в `CFG.music`.
+* **Материалы оружия** (`js/gunmats.js`, `window.GunMats`): полностью
+  процедурные PBR-текстуры на canvas — орех с волокнами, воронёная и
+  полированная сталь (color + roughness + bump), полимер-«шагрень», кожа,
+  ткань перчаток, латунь. UV генерируются коробочной проекцией в
+  `Builder.build()` (`gunmodels.js`), поэтому волокно/шлифовка идут вдоль
+  ствола. Карта окружения (закатное небо из `CFG.light`) запекается через
+  `PMREMGenerator` в `GunMats.setupEnv(renderer)` и ставится только на
+  материалы оружия — металл ловит тёплые отражения горизонта и блик солнца.
+  Шейдерный слой (`onBeforeCompile`): тёплый fresnel-ободок по силуэту,
+  усиливающийся импульсом `uPulse` при каждом выстреле (`AudioSys.shot` →
+  `GunMats.pulse()`), и «дыхание» светящейся мушки (`uTime`, `GunMats.update`
+  в игровом цикле). Дерево/лак/красный — `MeshPhysicalMaterial` с clearcoat.
+  Без DOM/canvas (Node-тесты) и при отсутствии `gunmats.js` — плоский fallback.
 
 ## Боевая система — `js/combat.js`, `js/weapons.js`, `js/enemies.js`
 
@@ -161,6 +174,8 @@ js/city.js          — кварталы и руины зданий
 js/props.js         — все инстансированные объекты
 js/lighting.js      — солнце, каскады теней, небо, лучи, пыль
 js/combat.js        — класс Combat: лучи, хитзоны, пулы VFX
+js/gunmats.js       — процедурные PBR-текстуры/материалы оружия, envMap, rim-шейдер
+js/gunmodels.js     — процедурные модели оружия и рук, коробочные UV
 js/weapons.js       — Weapon/Rifle/Knife/WeaponRig + EnemyWeapon
 js/enemies.js       — Enemy, EnemyManager, Pickup (3 типа врагов)
 js/player.js        — FPS-контроллер, здоровье и вооружение игрока

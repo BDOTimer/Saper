@@ -126,6 +126,7 @@
       combat.update(dt);
       world.light.update(t, player.pos);
       if (window.AudioSys) window.AudioSys.update(dt);
+      if (window.GunMats) window.GunMats.update(t, dt);
       if (frames % 10 === 0) cullGrass();
     }
     // винтовка в прицеле: увеличенный вид в текстуру-линзу оптики
@@ -178,6 +179,7 @@
   // ---------- запуск ----------
   initRenderer();
   initScene();
+  if (window.GunMats) window.GunMats.setupEnv(renderer);
   clock = new T.Clock();
   window.HUD.init({
     onPlay: function () {

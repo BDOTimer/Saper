@@ -3,8 +3,9 @@ window.GunModels = (function () {
   const T = window.THREE;
 
   let MATS = null;
-  function getMats() {
-    if (MATS) return MATS;
+  // Базовые плоские материалы — запасной вариант, если js/gunmats.js не
+  // подключён или canvas/PMREM недоступны (например, в Node-тестах).
+  function fallbackMats() {
     const std = (color, metalness, roughness, em) => {
       const c = new T.Color(color);
       if (c.convertSRGBToLinear) c.convertSRGBToLinear();
@@ -14,7 +15,7 @@ window.GunModels = (function () {
         emissiveIntensity: 1
       });
     };
-    MATS = {
+    return {
       steel:   std(0x5c626a, 0.42, 0.42),
       blue:    std(0x363c44, 0.40, 0.40),
       bright:  std(0xc6ccd2, 0.55, 0.26),
@@ -42,6 +43,11 @@ window.GunModels = (function () {
       })(),
       sight: new T.MeshBasicMaterial({ color: 0x9df3c4 })
     };
+  }
+
+  function getMats() {
+    if (MATS) return MATS;
+    MATS = (window.GunMats && window.GunMats.get) ? window.GunMats.get() : fallbackMats();
     return MATS;
   }
 
@@ -111,6 +117,14 @@ window.GunModels = (function () {
     return ni;
   }
 
+  // Размер тайла текстуры в метрах модели для каждой группы материалов
+  // (1 / tile — частота повтора UV на метр).
+  const UV_TILE = {
+    wood: 0.28, woodDk: 0.28, steel: 0.22, blue: 0.22, bright: 0.22, dark: 0.20,
+    polymer: 0.10, leather: 0.12, glove: 0.06, gloveLt: 0.06, pad: 0.08,
+    sleeve: 0.10, cuff: 0.09, brass: 0.07, red: 0.08, lens: 0.10, sight: 0.10
+  };
+
   class Builder {
     constructor() { this.parts = []; }
 
@@ -127,12 +141,24 @@ window.GunModels = (function () {
         const part = this.parts[i];
         const key = part.mat || 'steel';
         let bucket = buckets.get(key);
-        if (!bucket) { bucket = { p: [], n: [] }; buckets.set(key, bucket); }
+        if (!bucket) { bucket = { p: [], n: [], uv: [] }; buckets.set(key, bucket); }
+        const tile = 1 / (UV_TILE[key] || 0.15);
         const pa = part.geo.attributes.position.array;
         const na = part.geo.attributes.normal.array;
-        for (let k = 0; k < pa.length; k++) {
-          bucket.p.push(pa[k]);
-          bucket.n.push(na[k]);
+        const pa3 = pa.length / 3;
+        for (let v = 0; v < pa3; v++) {
+          const k3 = v * 3;
+          const x = pa[k3], y = pa[k3 + 1], z = pa[k3 + 2];
+          bucket.p.push(x, y, z);
+          bucket.n.push(na[k3], na[k3 + 1], na[k3 + 2]);
+          // Коробочная проекция UV по доминирующей оси нормали в модельных
+          // координатах: волокно дерева/шлифовка идут вдоль ствола (Z).
+          const ax = Math.abs(na[k3]), ay = Math.abs(na[k3 + 1]), az = Math.abs(na[k3 + 2]);
+          let u, w;
+          if (az > ax && az > ay) { u = x; w = y; }
+          else if (ax >= ay) { u = z; w = y; }
+          else { u = z; w = x; }
+          bucket.uv.push(u * tile, w * tile);
         }
         part.geo.dispose();
       }
@@ -144,6 +170,7 @@ window.GunModels = (function () {
         const geo = new T.BufferGeometry();
         geo.setAttribute('position', new T.Float32BufferAttribute(bucket.p, 3));
         geo.setAttribute('normal', new T.Float32BufferAttribute(bucket.n, 3));
+        geo.setAttribute('uv', new T.Float32BufferAttribute(bucket.uv, 2));
         geo.computeBoundingSphere();
         geo.computeBoundingBox();
         const mesh = new T.Mesh(geo, mats[key] || mats.steel);

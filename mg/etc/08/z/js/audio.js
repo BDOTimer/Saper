@@ -77,8 +77,10 @@ window.AudioSys = (function () {
 
   // kind: rifle | assault | pistol | shotgun; gain 0..1 (дистанция)
   function shot(kind, gain) {
-    if (!ctx) return;
     var g = Math.max(0.1, Math.min(1, gain === undefined ? 1 : gain));
+    // импульс fresnel-ободка на оружии при выстреле (в т.ч. если звук ещё не запущен)
+    if (window.GunMats && window.GunMats.pulse) window.GunMats.pulse(0.5 + 0.4 * g);
+    if (!ctx) return;
     if (kind === 'shotgun') {
       noiseBurst(0.26, 620, 0.6, 0.55 * g);
       noiseBurst(0.08, 1600, 1, 0.2 * g);

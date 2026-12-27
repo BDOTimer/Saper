@@ -186,8 +186,11 @@ window.WeaponRig = class WeaponRig {
     this.root.name = 'WeaponRig';
     camera.add(this.root);
 
-    this.mSteel = new THREE.MeshStandardMaterial({ color: 0xb9c0c5, roughness: 0.28, metalness: 0.68, side: THREE.DoubleSide });
-    this.mDark = new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.25, side: THREE.DoubleSide });
+    // Нож использует общие «эпичные» материалы оружия (GunMats: текстуры,
+    // envMap, fresnel-ободок); без GunMats — прежние плоские.
+    const GM = (window.GunMats && window.GunMats.get) ? window.GunMats.get() : null;
+    this.mSteel = GM ? GM.bright : new THREE.MeshStandardMaterial({ color: 0xb9c0c5, roughness: 0.28, metalness: 0.68, side: THREE.DoubleSide });
+    this.mDark = GM ? GM.polymer : new THREE.MeshStandardMaterial({ color: 0x1a1c1f, roughness: 0.62, metalness: 0.25, side: THREE.DoubleSide });
 
     this.rigs = {};
     const types = ['shotgun', 'rifle', 'assault', 'pistol'];
