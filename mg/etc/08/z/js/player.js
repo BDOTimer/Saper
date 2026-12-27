@@ -308,6 +308,46 @@ window.Player = (function () {
     return out.set(this.pos.x, this.pos.y + this.cfg.player.eyeHeight, this.pos.z);
   };
 
+  // Горизонтальные дистанции от камеры до стены/пропса/склона (лучи по yaw
+  // на высоте глаз и чуть ниже) — для анти-клиппинга вьюмодели оружия:
+  //   fwd — впереди (лучи 0° и 22°), lat — сбоку справа (лучи 65° и 90°,
+  //   поперечная координата точки попадания = dist·sinα).
+  Player.prototype.weaponClearance = function () {
+    var c = this.combat;
+    if (!c || !c.raycastWorld) return { fwd: 99, lat: 99 };
+    var cam = this.camera;
+    var yaw = cam.rotation.y;
+    var sy = Math.sin(yaw), cy = Math.cos(yaw);
+    var fx = -sy, fz = -cy;       // вперёд по yaw
+    var rx = cy, rz = -sy;        // вправо по yaw
+    var o = this._eyeV, d = this._dirV;
+    var oy = cam.position.y;
+    var bestF = 1.6, bestL = 99;
+    var angles = [0, 22, 65, 90];
+    for (var hi = 0; hi < 2; hi++) {
+      o.set(cam.position.x, oy - hi * 0.3, cam.position.z);
+      for (var i = 0; i < angles.length; i++) {
+        var deg = angles[i];
+        var a = deg * Math.PI / 180;
+        var ca = Math.cos(a), sa = Math.sin(a);
+        var lx = fx * ca + rx * sa, lz = fz * ca + rz * sa;
+        var L = Math.hypot(lx, lz) || 1;
+        d.set(lx / L, 0, lz / L);
+        var lateral = deg >= 65;
+        var md = lateral ? 0.9 : bestF;
+        var hit = c.raycastWorld(o, d, md);
+        if (!hit || hit.dist >= md) continue;
+        if (lateral) {
+          var lat = hit.dist * sa;
+          if (lat < bestL) bestL = lat;
+        } else if (hit.dist < bestF) {
+          bestF = hit.dist;
+        }
+      }
+    }
+    return { fwd: bestF, lat: bestL };
+  };
+
   // ---------------- здоровье ----------------
 
   Player.prototype.takeDamage = function (percent, fromPos) {
@@ -409,7 +449,8 @@ window.Player = (function () {
       this.rig.update(dt, {
         move01: Math.min(1, hs / c.runSpeed),
         aiming: this.aiming,
-        mdx: this._mdx, mdy: this._mdy
+        mdx: this._mdx, mdy: this._mdy,
+        clear: this.weaponClearance()
       });
       this._mdx = 0; this._mdy = 0;
 

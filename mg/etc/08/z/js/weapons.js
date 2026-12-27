@@ -179,6 +179,26 @@ window.Knife = class Knife extends Weapon {
 const _handQ = new THREE.Quaternion();
 const _handE = new THREE.Euler();
 
+// Выпуклая оболочка облака точек [y,z] (монотонная цепочка)
+function hull2D(pts) {
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (let i = 0; i < pts.length; i++) {
+    const p = pts[i];
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop(); upper.pop();
+  return lower.concat(upper);
+}
+
 window.WeaponRig = class WeaponRig {
   constructor(camera) {
     this.camera = camera;
@@ -224,6 +244,17 @@ window.WeaponRig = class WeaponRig {
     this._showMode(this.mode);
     this._initScope();
 
+    // 2D-оболочки (y,z) геометрии вьюмоделей в системе координат камеры
+    // (для проверки «вылета» вперёд при упоре в стену)
+    this.hulls = {};
+    for (const t in this.rigs) this.hulls[t] = this._collectHull(this.rigs[t].group);
+    this.hulls.knife = this._collectHull(this.knifeG);
+
+    // анти-клиппинг: насколько оружие поднято стволом вверх, отведено
+    // назад от фронтальной стены и сдвинуто влево от боковой стены справа
+    this.wallTilt = 0; this.wallPull = 0; this.wallShiftX = 0;
+    this.wall = { clear: 99, lat: 99, tilt: 0, pull: 0, shiftX: 0, need: 0 };
+
     // анимационное состояние
     this.bobT = 0;
     this.swayX = 0; this.swayY = 0;
@@ -266,6 +297,48 @@ window.WeaponRig = class WeaponRig {
     this.RIFLE_HIP = this.POSES.rifle.hip;
     this.RIFLE_AIM = this.POSES.rifle.aim;
     this.KNIFE_BASE = { x: 0.31, y: -0.31, z: -0.44, ry: -0.2 };
+  }
+
+  // Выпуклая оболочка (y,z) всех вершин геометрии группы в координатах камеры
+  // (на момент сборки камера в начале координат без поворота, группы — в 0)
+  // + боковые габариты по X (для стен сбоку)
+  _collectHull(group) {
+    const cam = this.camera.position;
+    const pts = [];
+    let xMax = -Infinity, xMin = Infinity;
+    const v = new THREE.Vector3();
+    group.updateWorldMatrix(true, true);
+    group.traverse((m) => {
+      if (!m.isMesh || !m.geometry) return;
+      const g = m.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      const b = g.boundingBox;
+      for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z);
+        v.applyMatrix4(m.matrixWorld);
+        pts.push([v.y - cam.y, v.z - cam.z]);
+        const lx = v.x - cam.x;
+        if (lx > xMax) xMax = lx;
+        if (lx < xMin) xMin = lx;
+      }
+    });
+    return { pts: hull2D(pts), xMax: xMax, xMin: xMin };
+  }
+
+  // Максимальный «вылет» вперёд по горизонтали (вдоль взгляда по yaw) точек
+  // оболочки при повороте группы на rx (вокруг X) и наклоне камеры pitch
+  _hullReach(hull, rx, pitch, bz, by) {
+    const ca = Math.cos(rx), sa = Math.sin(rx);
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    let best = -Infinity;
+    for (let i = 0; i < hull.length; i++) {
+      const y = hull[i][0], z = hull[i][1];
+      const y1 = by + y * ca - z * sa;
+      const z1 = bz + y * sa + z * ca;
+      const f = -(y1 * sp + z1 * cp);
+      if (f > best) best = f;
+    }
+    return best;
   }
 
   // Оптика винтовки: задняя линза получает текстуру с увеличенным видом
@@ -516,9 +589,80 @@ window.WeaponRig = class WeaponRig {
     return m.getWorldPosition(out);
   }
 
-  // o: {move01, aiming, mdx, mdy}
+  // Цель анти-клиппинга: по дистанции до стены впереди (o.clear) наклоняем
+  // ствол вверх (в мировых осях, чтобы не упирался при взгляде вниз) и
+  // отводим оружие назад по горизонтали — ни одна точка модели не выходит
+  // за плоскость стены.
+  _wallTargets(o) {
+    const cl = o.clear;
+    const clearF = (typeof cl === 'number') ? cl : (cl && cl.fwd !== undefined ? cl.fwd : 99);
+    const clearL = (cl && cl.lat !== undefined) ? cl.lat : 99;
+    const pitch = this.camera.rotation.x;
+    const hull = this.hulls[this.mode] || this.hulls.rifle;
+    let baseRx, baseBz, baseBy, baseBx, baseRy, extra = 0;
+    if (this.mode === 'knife') {
+      const s = Math.sin(Math.min(1, this.swingT) * Math.PI);
+      const KB = this.KNIFE_BASE;
+      baseRx = -0.25 + this.kick * 0.05;
+      baseBz = KB.z - s * 0.26 + this.kick * 0.04;
+      baseBy = KB.y;
+      baseBx = KB.x;
+      baseRy = KB.ry;
+      extra = s * 0.26;
+    } else {
+      const pose = this.POSES[this.mode] || this.POSES.rifle;
+      const B = pose.hip, A = pose.aim, t = this.aim01;
+      baseRx = (B.rx || 0) * (1 - t) + (A.rx || 0) * t;
+      baseBz = B.z + (A.z - B.z) * t;
+      baseBy = B.y + (A.y - B.y) * t;
+      baseBx = B.x + (A.x - B.x) * t;
+      baseRy = (B.ry || 0) * (1 - t) + (A.ry || 0) * t;
+    }
+    // фронтальная стена: наклон ствола вверх + отвод назад
+    const hmax = Math.max(0.12, clearF - 0.09);
+    const h0 = this._hullReach(hull.pts, baseRx, pitch, baseBz, baseBy) + extra;
+    let tilt = 0, pull = 0;
+    if (h0 > hmax) {
+      // поднимаем ствол к ~76° вверх в мировых осях (не выше предела)
+      tilt = Math.max(0, Math.min(1.45, 1.32 - (pitch + baseRx)));
+      const h1 = this._hullReach(hull.pts, baseRx + tilt, pitch, baseBz, baseBy) + extra;
+      pull = Math.max(0, h1 - hmax);
+    }
+    // боковая стена справа: сдвиг оружия влево (учитываем поворот ry,
+    // из-за которого вбок уходит и часть продольного вылета)
+    let shiftX = 0;
+    if (clearL < 50) {
+      let zAbs = 0;
+      for (let i = 0; i < hull.pts.length; i++) {
+        const az = Math.abs(hull.pts[i][1]);
+        if (az > zAbs) zAbs = az;
+      }
+      const latMax = baseBx + hull.xMax * Math.abs(Math.cos(baseRy)) + zAbs * Math.abs(Math.sin(baseRy));
+      const latAllow = clearL - 0.09;
+      if (latMax > latAllow) shiftX = -Math.max(0, Math.min(latMax - latAllow, baseBx + 0.25));
+    }
+    return { clear: clearF, lat: clearL, tilt: tilt, pull: pull, shiftX: shiftX, need: Math.max(0, h0 - hmax) };
+  }
+
+  // o: {move01, aiming, mdx, mdy, clear}
   update(dt, o) {
     const k = 1 - Math.exp(-10 * dt);
+
+    // анти-клиппинг у стен: плавно к целевой позе
+    const wt = this._wallTargets(o);
+    const wk = 1 - Math.exp(-14 * dt);
+    this.wallTilt += (wt.tilt - this.wallTilt) * wk;
+    this.wallPull += (wt.pull - this.wallPull) * wk;
+    this.wallShiftX += (wt.shiftX - this.wallShiftX) * wk;
+    this.wall.clear = wt.clear;
+    this.wall.lat = wt.lat;
+    this.wall.tilt = this.wallTilt;
+    this.wall.pull = this.wallPull;
+    this.wall.shiftX = this.wallShiftX;
+    this.wall.need = wt.need;
+    const camPitch = this.camera.rotation.x;
+    const pullY = this.wallPull * Math.sin(camPitch);
+    const pullZ = this.wallPull * Math.cos(camPitch);
 
     // инерция мыши (sway)
     this.swayX += (Math.max(-0.06, Math.min(0.06, -o.mdx * 0.0016)) - this.swayX) * k;
@@ -549,7 +693,8 @@ window.WeaponRig = class WeaponRig {
 
     // оптика винтовки: увеличенный вид в линзе, когда прицел уже поднят
     const aimFovR = (window.CFG && window.CFG.combat && window.CFG.combat.rifle && window.CFG.combat.rifle.aimFov) || 44;
-    this.scopeOn = (this.mode === 'rifle' && !!o.aiming && this.aim01 > 0.9 && Math.abs(this.camera.fov - aimFovR) < 6);
+    this.scopeOn = (this.mode === 'rifle' && !!o.aiming && this.aim01 > 0.9 && Math.abs(this.camera.fov - aimFovR) < 6 &&
+      this.wallTilt < 0.12 && this.wallPull < 0.04);
 
     // смена оружия — «приседание»
     if (this.switchT < 1) this.switchT = Math.min(1, this.switchT + dt / 0.22);
@@ -562,11 +707,11 @@ window.WeaponRig = class WeaponRig {
       const B = pose.hip, A = pose.aim, t = this.aim01;
       const rk = 1 - 0.35 * t;
       r.group.position.set(
-        B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX + this.recRoll * 0.018,
-        B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012,
-        B.z + (A.z - B.z) * t + this.recPos * rk);
+        B.x + (A.x - B.x) * t + bobX * (1 - t * 0.8) + this.swayX + this.recRoll * 0.018 + this.wallShiftX,
+        B.y + (A.y - B.y) * t + bobY * (1 - t * 0.8) + this.swayY - dip + this.recRot * 0.012 + pullY,
+        B.z + (A.z - B.z) * t + this.recPos * rk + pullZ);
       r.group.rotation.set(
-        (B.rx || 0) * (1 - t) + (A.rx || 0) * t + this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01,
+        (B.rx || 0) * (1 - t) + (A.rx || 0) * t + this.recRot * rk + this.swayY * 0.9 + Math.sin(this.bobT * 2) * 0.006 * o.move01 + this.wallTilt,
         (B.ry || 0) * (1 - t) + (A.ry || 0) * t,
         (B.rz || 0) * (1 - t) + (A.rz || 0) * t + this.swayX * 1.4 + this.recRoll * rk * 0.6);
 
@@ -595,10 +740,10 @@ window.WeaponRig = class WeaponRig {
     const s = Math.sin(Math.min(1, this.swingT) * Math.PI);
     const KB = this.KNIFE_BASE;
     this.knifeG.position.set(
-      KB.x + bobX + this.swayX - s * 0.16,
-      KB.y + bobY + this.swayY - dip + s * 0.05,
-      KB.z - s * 0.26 + this.kick * 0.04);
-    this.knifeG.rotation.set(-0.25 - s * 1.15 + this.kick * 0.05, KB.ry + s * 0.4, s * 0.55);
+      KB.x + bobX + this.swayX - s * 0.16 + this.wallShiftX,
+      KB.y + bobY + this.swayY - dip + s * 0.05 + pullY,
+      KB.z - s * 0.26 + this.kick * 0.04 + pullZ);
+    this.knifeG.rotation.set(-0.25 - s * 1.15 + this.kick * 0.05 + this.wallTilt, KB.ry + s * 0.4, s * 0.55);
 
     // сочленённые руки винтовки
     this._updateRifleHands(dt, o);
