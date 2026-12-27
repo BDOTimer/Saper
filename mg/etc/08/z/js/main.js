@@ -125,7 +125,10 @@
       enemies.update(dt, !window.HUD.isVisible() && player.alive);
       combat.update(dt);
       world.light.update(t, player.pos);
-      if (window.AudioSys) window.AudioSys.update(dt);
+      if (window.AudioSys) {
+        window.AudioSys.setPlayerHealth(player.health, player.maxHealth);
+        window.AudioSys.update(dt);
+      }
       if (window.GunMats) window.GunMats.update(t, dt);
       if (frames % 10 === 0) cullGrass();
     }

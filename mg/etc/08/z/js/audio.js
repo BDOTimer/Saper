@@ -5,11 +5,13 @@
 //  Выстрелы 4 видов оружия и щелчок пустого магазина играются из файлов
 //  mp3/guns/ (CFG.audio.guns, HTMLAudioElement-пул, работает с file://);
 //  если файла нет — фолбэк на процедурный синтез.
-//  Генератор гула (ветер + далёкие раскаты) идёт через узел hum:
-//  его громкость имеет 3 уровня (CFG.audio.hum.levels: 1 — как сейчас,
-//  1/3 — втрое тише, 0 — выключен) и раз в interval секунд плавно
-//  меняется на случайный другой. Остальные звуки — через master,
-//  общая громкость которых задаётся слайдером «Прочие звуки».
+//  Генератор гула (ветер + далёкие раскаты) идёт через узел hum, его
+//  громкость зависит только от здоровья игрока (setPlayerHealth):
+//  здоровье 100% — гула нет (0); получил урон — появляется тихий гул;
+//  чем больше урона, тем громче; при здоровье <= nearDeathHealth
+//  (25 HP) гул максимальный — «уровень 1» (1.0), вплоть до смерти.
+//  Остальные звуки — через master, общая громкость которых задаётся
+//  слайдером «Прочие звуки».
 // ============================================================
 window.AudioSys = (function () {
   var ctx = null, master = null, hum = null, started = false;
@@ -17,14 +19,12 @@ window.AudioSys = (function () {
   // ---- настройки из CFG.audio (audio.js подключается после config.js) ----
   var cfgA = (window.CFG && window.CFG.audio) || {};
   var humCfg = cfgA.hum || {};
-  var humLevels = (humCfg.levels && humCfg.levels.length === 3)
-    ? humCfg.levels.slice() : [1, 1 / 3, 0];
-  var humInterval = (humCfg.interval !== undefined) ? humCfg.interval : 120;
-  var humFade = (humCfg.fade !== undefined) ? humCfg.fade : 4;
   var sfxVolume = (cfgA.sfxVolume !== undefined) ? cfgA.sfxVolume : 1;
   sfxVolume = Math.max(0, Math.min(1, sfxVolume));
-  var humLevel = 0;          // индекс уровня: 0 — как сейчас, 1 — ×1/3, 2 — выкл.
-  var humTime = 0;           // накопленное время до следующей смены, с
+  var humNearDeath = (humCfg.nearDeathHealth !== undefined) ? humCfg.nearDeathHealth : 0.25;
+  var humDamageFade = (humCfg.damageFade !== undefined) ? humCfg.damageFade : 0.8;
+  var humFactor = 0;         // 0..1 — громкость гула от полученного урона (1 = «уровень 1»)
+  var humHealthFrac = 1;     // последняя известная доля здоровья игрока (1 = цел)
 
   // ---- озвучка выстрелов из mp3/guns/ (HTMLAudioElement-пул) ----
   // HTMLAudio, а не fetch/WebAudio-буфер: работает при открытии с file://,
@@ -110,7 +110,7 @@ window.AudioSys = (function () {
 
       // шина генератора гула (ветер + далёкие раскаты)
       hum = ctx.createGain();
-      hum.gain.value = humLevels[humLevel];
+      hum.gain.value = humTargetFactor();
       hum.connect(master);
 
       // ветер: коричневый шум через lowpass
@@ -153,40 +153,46 @@ window.AudioSys = (function () {
   }
   function getVolume() { return sfxVolume; }
 
-  // ---- уровни громкости генератора гула ----
-  function applyHum(instant) {
+  // ---- громкость генератора гула (зависит только от здоровья игрока) ----
+  // Здоровье 100% -> 0 (гула нет); получил урон -> тихий гул; чем больше
+  // урона, тем громче; здоровье <= nearDeathHealth -> 1.0 («уровень 1»).
+  function humTargetFactor() { return humFactor; }
+
+  function applyHum(dur) {
     if (!hum || !ctx) return;
-    var target = humLevels[humLevel];
+    var target = humTargetFactor();
     var now = ctx.currentTime;
+    var d = (dur === undefined) ? humDamageFade : dur;
     try {
       hum.gain.cancelScheduledValues(now);
-      if (instant || humFade <= 0) { hum.gain.setValueAtTime(target, now); return; }
+      if (d <= 0) { hum.gain.setValueAtTime(target, now); return; }
       hum.gain.setValueAtTime(hum.gain.value, now);
-      hum.gain.linearRampToValueAtTime(target, now + humFade);
+      hum.gain.linearRampToValueAtTime(target, now + d);
     } catch (e) { hum.gain.value = target; }
   }
 
-  // idx: 0 — как сейчас, 1 — втрое тише, 2 — выключен (или 1..3 — номер уровня)
-  function setHumLevel(idx, instant) {
-    idx = Math.floor(+idx);
-    if (!isFinite(idx)) return humLevel;
-    idx = ((idx % 3) + 3) % 3;
-    humLevel = idx;
-    humTime = 0;
-    applyHum(instant);
-    return humLevel;
+  // Здоровье игрока (вызывается из игрового цикла): громкость гула растёт
+  // от 0 (здоровье 100%) линейно до 1 (здоровье <= nearDeathHealth).
+  function setPlayerHealth(health, maxHealth) {
+    var m = (maxHealth === undefined || maxHealth === null) ? 100 : +maxHealth;
+    var frac = m > 0 ? Math.max(0, Math.min(1, (+health || 0) / m)) : 0;
+    humHealthFrac = frac;
+    var span = Math.max(0.0001, 1 - Math.max(0, Math.min(0.99, humNearDeath)));
+    var b = Math.max(0, Math.min(1, (1 - frac) / span));
+    if (Math.abs(b - humFactor) > 0.0005) {
+      humFactor = b;
+      applyHum(humDamageFade);
+    }
   }
 
   function humState() {
     return {
-      level: humLevel + 1,                       // 1..3 (человеческий номер)
-      factor: humLevels[humLevel],               // множитель: 1, 1/3, 0
+      factor: Math.round(humFactor * 1000) / 1000, // громкость гула 0..1 (1 = уровень 1)
+      healthFrac: Math.round(humHealthFrac * 1000) / 1000,
       gain: hum ? Math.round(hum.gain.value * 1000) / 1000 : null,
-      target: humLevels[humLevel],
-      nextIn: Math.max(0, Math.round((humInterval - humTime) * 10) / 10),
-      interval: humInterval,
-      fade: humFade,
-      levels: humLevels.slice()
+      target: Math.round(humTargetFactor() * 1000) / 1000,
+      nearDeathHealth: humNearDeath,
+      damageFade: humDamageFade
     };
   }
 
@@ -289,16 +295,6 @@ window.AudioSys = (function () {
   }
   function update(dt) {
     if (dt === undefined) dt = 0.016;
-    // каждые humInterval секунд — плавная смена уровня гула на случайный другой
-    humTime += dt;
-    if (humTime >= humInterval) {
-      humTime = humTime % humInterval;
-      var n = humLevels.length;
-      var next = Math.floor(Math.random() * (n - 1));
-      if (next >= humLevel) next++;              // любой другой уровень, кроме текущего
-      setHumLevel(next);
-      humTime = 0;
-    }
     if (ctx && Math.random() < dt / 28) rumble();
   }
 
@@ -308,6 +304,7 @@ window.AudioSys = (function () {
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
     swap: swap, pickup: pickup,
     setVolume: setVolume, getVolume: getVolume,
-    setHumLevel: setHumLevel, humState: humState, gunsState: gunsState
+    setPlayerHealth: setPlayerHealth,
+    humState: humState, gunsState: gunsState
   };
 })();
