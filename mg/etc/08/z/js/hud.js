@@ -46,7 +46,11 @@ window.HUD = (function () {
       hitmarker: $('hitmarker'),
       dmgVignette: $('dmgVignette'),
       dmgDir: $('dmgDir'),
-      killfeed: $('killfeed')
+      killfeed: $('killfeed'),
+      volMusic: $('volMusic'),
+      volSfx: $('volSfx'),
+      volMusicVal: $('volMusicVal'),
+      volSfxVal: $('volSfxVal')
     };
     els.play.addEventListener('click', function () { if (hooks.onPlay) hooks.onPlay(); });
     els.apply.addEventListener('click', function () {
@@ -56,6 +60,29 @@ window.HUD = (function () {
     els.rnd.addEventListener('click', function () { if (hooks.onRandom) hooks.onRandom(); });
     els.respawn.addEventListener('click', function () { if (hooks.onRespawn) hooks.onRespawn(); });
     els.newWorld.addEventListener('click', function () { if (hooks.onNewWorld) hooks.onNewWorld(); });
+    els.volMusic.addEventListener('input', function () { onVolumeSlider('music'); });
+    els.volSfx.addEventListener('input', function () { onVolumeSlider('sfx'); });
+  }
+
+  // Слайдеры громкости в меню паузы: фон (музыка) и остальные звуки
+  function onVolumeSlider(kind) {
+    if (kind === 'music') {
+      var mv = Math.max(0, Math.min(100, parseInt(els.volMusic.value, 10) || 0));
+      els.volMusicVal.textContent = mv + '%';
+      if (hooks.onMusicVolume) hooks.onMusicVolume(mv / 100);
+    } else {
+      var sv = Math.max(0, Math.min(100, parseInt(els.volSfx.value, 10) || 0));
+      els.volSfxVal.textContent = sv + '%';
+      if (hooks.onSfxVolume) hooks.onSfxVolume(sv / 100);
+    }
+  }
+  function setVolumes(music, sfx) {
+    var mv = Math.round(Math.max(0, Math.min(1, music === undefined ? 0.35 : music)) * 100);
+    var sv = Math.round(Math.max(0, Math.min(1, sfx === undefined ? 1 : sfx)) * 100);
+    els.volMusic.value = String(mv);
+    els.volSfx.value = String(sv);
+    els.volMusicVal.textContent = mv + '%';
+    els.volSfxVal.textContent = sv + '%';
   }
 
   function showProgress() {
@@ -166,6 +193,6 @@ window.HUD = (function () {
     debug: debug, debugText: debugText, toast: toast, isVisible: isVisible,
     setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon,
     setStats: setStats, hitmarker: hitmarker, damageFlash: damageFlash,
-    killFeed: killFeed
+    killFeed: killFeed, setVolumes: setVolumes
   };
 })();

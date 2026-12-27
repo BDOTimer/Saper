@@ -176,6 +176,30 @@
     window.HUD.toast('Ошибка: ' + e.message);
   });
 
+  // ---------- громкость: фон (музыка) и прочие звуки ----------
+  // Значения слайдеров меню паузы сохраняются в localStorage.
+  var volMusic = 0.35, volSfx = 1;
+  try {
+    var sm = parseFloat(localStorage.getItem('cb.vol.music'));
+    var sx = parseFloat(localStorage.getItem('cb.vol.sfx'));
+    var defMusic = (CFG.music && CFG.music.volume !== undefined) ? CFG.music.volume : 0.35;
+    var defSfx = (CFG.audio && CFG.audio.sfxVolume !== undefined) ? CFG.audio.sfxVolume : 1;
+    volMusic = isFinite(sm) ? Math.max(0, Math.min(1, sm)) : defMusic;
+    volSfx = isFinite(sx) ? Math.max(0, Math.min(1, sx)) : defSfx;
+  } catch (e) {}
+  function applyMusicVolume(v) {
+    volMusic = Math.max(0, Math.min(1, v));
+    if (window.MusicPlayer && window.MusicPlayer.setVolume) window.MusicPlayer.setVolume(volMusic);
+    try { localStorage.setItem('cb.vol.music', String(volMusic)); } catch (e) {}
+  }
+  function applySfxVolume(v) {
+    volSfx = Math.max(0, Math.min(1, v));
+    if (window.AudioSys && window.AudioSys.setVolume) window.AudioSys.setVolume(volSfx);
+    try { localStorage.setItem('cb.vol.sfx', String(volSfx)); } catch (e) {}
+  }
+  applyMusicVolume(volMusic);
+  applySfxVolume(volSfx);
+
   // ---------- запуск ----------
   initRenderer();
   initScene();
@@ -188,6 +212,8 @@
       window.HUD.hideMenu();
       renderer.domElement.requestPointerLock();
     },
+    onMusicVolume: function (v) { applyMusicVolume(v); },
+    onSfxVolume: function (v) { applySfxVolume(v); },
     onSeed: function (s) { regen(s); },
     onRandom: function () { regen(window.RNG.randomSeed()); },
     onRespawn: function () {
@@ -201,6 +227,7 @@
     onNewWorld: function () { regen(window.RNG.randomSeed()); }
   });
   window.HUD.setSeed(seed);
+  window.HUD.setVolumes(volMusic, volSfx);
   buildWorld(seed);
   renderer.setAnimationLoop(loop);
 

@@ -2,9 +2,26 @@
 //  Процедурный звук (WebAudio, без файлов): ветер (зацикленный
 //  фильтрованный шум), шаги, приземление, редкие далёкие гулы.
 //  Инициализируется после первого клика (autoplay policy).
+//  Генератор гула (ветер + далёкие раскаты) идёт через узел hum:
+//  его громкость имеет 3 уровня (CFG.audio.hum.levels: 1 — как сейчас,
+//  1/3 — втрое тише, 0 — выключен) и раз в interval секунд плавно
+//  меняется на случайный другой. Остальные звуки — через master,
+//  общая громкость которых задаётся слайдером «Прочие звуки».
 // ============================================================
 window.AudioSys = (function () {
-  var ctx = null, master = null, started = false;
+  var ctx = null, master = null, hum = null, started = false;
+
+  // ---- настройки из CFG.audio (audio.js подключается после config.js) ----
+  var cfgA = (window.CFG && window.CFG.audio) || {};
+  var humCfg = cfgA.hum || {};
+  var humLevels = (humCfg.levels && humCfg.levels.length === 3)
+    ? humCfg.levels.slice() : [1, 1 / 3, 0];
+  var humInterval = (humCfg.interval !== undefined) ? humCfg.interval : 120;
+  var humFade = (humCfg.fade !== undefined) ? humCfg.fade : 4;
+  var sfxVolume = (cfgA.sfxVolume !== undefined) ? cfgA.sfxVolume : 1;
+  sfxVolume = Math.max(0, Math.min(1, sfxVolume));
+  var humLevel = 0;          // индекс уровня: 0 — как сейчас, 1 — ×1/3, 2 — выкл.
+  var humTime = 0;           // накопленное время до следующей смены, с
 
   function init() {
     if (started) return;
@@ -14,8 +31,13 @@ window.AudioSys = (function () {
       if (!AC) return;
       ctx = new AC();
       master = ctx.createGain();
-      master.gain.value = 0.9;
+      master.gain.value = 0.9 * sfxVolume;
       master.connect(ctx.destination);
+
+      // шина генератора гула (ветер + далёкие раскаты)
+      hum = ctx.createGain();
+      hum.gain.value = humLevels[humLevel];
+      hum.connect(master);
 
       // ветер: коричневый шум через lowpass
       var len = ctx.sampleRate * 2;
@@ -31,14 +53,67 @@ window.AudioSys = (function () {
       var f = ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = 420;
       var wg = ctx.createGain(); wg.gain.value = 0.16;
-      src.connect(f); f.connect(wg); wg.connect(master);
+      src.connect(f); f.connect(wg); wg.connect(hum);
       src.start();
       var lfo = ctx.createOscillator();
       lfo.frequency.value = 0.07;
       var lg = ctx.createGain(); lg.gain.value = 0.06;
       lfo.connect(lg); lg.connect(wg.gain);
       lfo.start();
-    } catch (e) { ctx = null; }
+    } catch (e) { ctx = null; hum = null; }
+  }
+
+  function clamp01(v) { v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
+
+  // громкость «прочих звуков» (шаги, выстрелы, гул и т.д.), 0..1
+  function setVolume(v) {
+    sfxVolume = clamp01(v);
+    if (master && ctx) {
+      var now = ctx.currentTime;
+      try {
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(master.gain.value, now);
+        master.gain.linearRampToValueAtTime(0.9 * sfxVolume, now + 0.08);
+      } catch (e) { master.gain.value = 0.9 * sfxVolume; }
+    }
+  }
+  function getVolume() { return sfxVolume; }
+
+  // ---- уровни громкости генератора гула ----
+  function applyHum(instant) {
+    if (!hum || !ctx) return;
+    var target = humLevels[humLevel];
+    var now = ctx.currentTime;
+    try {
+      hum.gain.cancelScheduledValues(now);
+      if (instant || humFade <= 0) { hum.gain.setValueAtTime(target, now); return; }
+      hum.gain.setValueAtTime(hum.gain.value, now);
+      hum.gain.linearRampToValueAtTime(target, now + humFade);
+    } catch (e) { hum.gain.value = target; }
+  }
+
+  // idx: 0 — как сейчас, 1 — втрое тише, 2 — выключен (или 1..3 — номер уровня)
+  function setHumLevel(idx, instant) {
+    idx = Math.floor(+idx);
+    if (!isFinite(idx)) return humLevel;
+    idx = ((idx % 3) + 3) % 3;
+    humLevel = idx;
+    humTime = 0;
+    applyHum(instant);
+    return humLevel;
+  }
+
+  function humState() {
+    return {
+      level: humLevel + 1,                       // 1..3 (человеческий номер)
+      factor: humLevels[humLevel],               // множитель: 1, 1/3, 0
+      gain: hum ? Math.round(hum.gain.value * 1000) / 1000 : null,
+      target: humLevels[humLevel],
+      nextIn: Math.max(0, Math.round((humInterval - humTime) * 10) / 10),
+      interval: humInterval,
+      fade: humFade,
+      levels: humLevels.slice()
+    };
   }
 
   function noiseBurst(dur, freq, q, gain) {
@@ -125,10 +200,21 @@ window.AudioSys = (function () {
     g.gain.setValueAtTime(0.0001, ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.14, ctx.currentTime + 0.4);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.6);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(hum || master);   // далёкий гул — часть генератора гула
     o.start(); o.stop(ctx.currentTime + 2.7);
   }
   function update(dt) {
+    if (dt === undefined) dt = 0.016;
+    // каждые humInterval секунд — плавная смена уровня гула на случайный другой
+    humTime += dt;
+    if (humTime >= humInterval) {
+      humTime = humTime % humInterval;
+      var n = humLevels.length;
+      var next = Math.floor(Math.random() * (n - 1));
+      if (next >= humLevel) next++;              // любой другой уровень, кроме текущего
+      setHumLevel(next);
+      humTime = 0;
+    }
     if (ctx && Math.random() < dt / 28) rumble();
   }
 
@@ -136,6 +222,8 @@ window.AudioSys = (function () {
     init: init, step: step, land: land, rumble: rumble, update: update,
     shot: shot, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
-    swap: swap, pickup: pickup
+    swap: swap, pickup: pickup,
+    setVolume: setVolume, getVolume: getVolume,
+    setHumLevel: setHumLevel, humState: humState
   };
 })();
