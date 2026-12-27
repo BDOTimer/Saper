@@ -158,7 +158,7 @@ window.GunModels = (function () {
   }
 
   // ==========================================================
-  //  Сочленённые руки для винтовки игрока (от первого лица):
+  //  Сочленённые руки для оружия игрока (от первого лица):
   //  рукав-предплечье, запястье, ладонь, 4 пальца по 3 фаланги
   //  и большой палец. Узлы ArmR/HandR/ArmL/HandL и R_*/L_*
   //  анимируются в WeaponRig.
@@ -255,39 +255,17 @@ window.GunModels = (function () {
     }
   }
 
-  function buildRifleHands() {
-    const root = new T.Group();
-    root.name = 'HandsRifle';
+  // смещение набора точек [x,y,z] на вектор o
+  function offPts(arr, o) {
+    return arr.map((p) => new T.Vector3(p[0] - o[0], p[1] - o[1], p[2] - o[2]));
+  }
 
-    // -------- правая рука: хват пистолетной рукояти, палец на спуске --------
-    const G = new T.Vector3(0, -0.125, -0.115);
-    const gq = new T.Quaternion().setFromEuler(new T.Euler(0.34, 0, 0));
-    const oR = new T.Vector3(0.052, -0.085, -0.035);
-    const WR = oR.clone().applyQuaternion(gq).add(G);
-    const ER = WR.clone().add(new T.Vector3(0.085, -0.185, -0.330));
-    const LR = ER.distanceTo(WR);
-    const qArmR = new T.Quaternion().setFromUnitVectors(Y_AXIS, WR.clone().sub(ER).normalize());
-    const armR = new T.Group();
-    armR.name = 'ArmR';
-    armR.position.copy(ER);
-    armR.quaternion.copy(qArmR);
-    armR.userData.baseQ = qArmR.clone();
-    const RB = new Builder();
-    addSleeveParts(RB, LR, 0.036, 0.055);
-    armR.add(noHandCull(RB.build('ForearmR', { noCull: true })));
-    const handR = new T.Group();
-    handR.name = 'HandR';
-    handR.position.set(0, LR, 0);
-    const qHandR = qArmR.clone().invert().multiply(gq);
-    handR.quaternion.copy(qHandR);
-    handR.userData.baseQ = qHandR.clone();
-    armR.add(handR);
-    root.add(armR);
-
-    const relR = (x, y, z) => new T.Vector3(x - oR.x, y - oR.y, z - oR.z);
-    const PB = new Builder();
-    // ладонь на правой стороне рукояти
+  // -------- ладони (в осях кисти, от запястья) --------
+  // правая кисть на пистолетной рукояти / шейке приклада;
+  // bridge — перемычка между манжетой и ладонью (для тонкой шейки приклада)
+  function palmRightGrip(PB, bridge) {
     PB.add(rbox(0.034, 0.104, 0.086, 0.016, 0.008), 'glove', -0.002, 0.093, 0.033);
+    if (bridge) PB.add(rbox(0.046, 0.040, 0.072, 0.014, 0.007), 'glove', 0.001, 0.030, 0.026);
     // подушечка большого пальца
     PB.add(rbox(0.028, 0.044, 0.060, 0.013, 0.007), 'gloveLt', -0.010, 0.128, 0.012, 0.15, 0, 0.2);
     // тыльная накладка и ремешки
@@ -299,47 +277,10 @@ window.GunModels = (function () {
     // манжета у запястья
     PB.add(rbox(0.050, 0.050, 0.058, 0.016, 0.008), 'glove', 0.002, 0.010, 0.022);
     PB.add(rbox(0.054, 0.018, 0.062, 0.008, 0.004), 'leather', 0.002, -0.012, 0.022);
-    handR.add(noHandCull(PB.build('PalmR', { noCull: true })));
+  }
 
-    const rp = (arr) => arr.map((p) => relR(p[0], p[1], p[2]));
-    const R_FING = {
-      R_Index: { pts: rp([[0.034, 0.042, 0.027], [0.008, 0.060, 0.050], [-0.014, 0.074, 0.054], [-0.002, 0.084, 0.041]]), w: 0.0205, th: 0.021 },
-      R_Middle: { pts: rp([[0.035, 0.014, 0.027], [0.014, 0.018, 0.048], [-0.016, 0.015, 0.046], [-0.036, 0.008, 0.022]]), w: 0.0225, th: 0.0225 },
-      R_Ring: { pts: rp([[0.035, -0.013, 0.027], [0.014, -0.009, 0.048], [-0.016, -0.012, 0.046], [-0.036, -0.019, 0.022]]), w: 0.0215, th: 0.0215 },
-      R_Pinky: { pts: rp([[0.034, -0.038, 0.026], [0.015, -0.034, 0.046], [-0.012, -0.037, 0.044], [-0.031, -0.044, 0.023]]), w: 0.019, th: 0.0195 },
-      R_Thumb: { pts: rp([[0.032, 0.044, -0.030], [0.004, 0.069, -0.052], [-0.034, 0.072, -0.040], [-0.040, 0.067, -0.004]]), w: 0.025, th: 0.024 }
-    };
-    for (const key in R_FING) {
-      const f = R_FING[key];
-      buildFingerChain(handR, key, f.pts, f.w, f.th, Y_AXIS, key === 'R_Thumb' ? 1 : -1);
-    }
-
-    // -------- левая рука: поддержка цевья снизу --------
-    const F = new T.Vector3(0, -0.005, 0.30);
-    const oL = new T.Vector3(0.034, -0.078, -0.064);
-    const WL = F.clone().add(oL);
-    const EL = WL.clone().add(new T.Vector3(0.085, -0.195, -0.235));
-    const LL = EL.distanceTo(WL);
-    const qArmL = new T.Quaternion().setFromUnitVectors(Y_AXIS, WL.clone().sub(EL).normalize());
-    const armL = new T.Group();
-    armL.name = 'ArmL';
-    armL.position.copy(EL);
-    armL.quaternion.copy(qArmL);
-    armL.userData.baseQ = qArmL.clone();
-    const LB = new Builder();
-    addSleeveParts(LB, LL, 0.034, 0.054);
-    armL.add(noHandCull(LB.build('ForearmL', { noCull: true })));
-    const handL = new T.Group();
-    handL.name = 'HandL';
-    handL.position.set(0, LL, 0);
-    const qHandL = qArmL.clone().invert();
-    handL.quaternion.copy(qHandL);
-    handL.userData.baseQ = qHandL.clone();
-    armL.add(handL);
-    root.add(armL);
-
-    const relL = (x, y, z) => new T.Vector3(x - oL.x, y - oL.y, z - oL.z);
-    const LB2 = new Builder();
+  // левая кисть под цевьём
+  function palmLeftForend(LB2) {
     // ладонь под цевьём, слегка «чашкой»
     LB2.add(rbox(0.084, 0.030, 0.108, 0.017, 0.009), 'glove', -0.038, 0.020, 0.066, -0.04, 0, 0.10);
     // накладка на тыльной стороне кисти и ремешки
@@ -351,22 +292,182 @@ window.GunModels = (function () {
     // манжета у запястья
     LB2.add(rbox(0.050, 0.050, 0.056, 0.016, 0.008), 'glove', 0.002, 0.010, 0.012);
     LB2.add(rbox(0.054, 0.016, 0.060, 0.007, 0.004), 'leather', 0.002, -0.010, 0.012);
-    handL.add(noHandCull(LB2.build('PalmL', { noCull: true })));
+  }
 
-    const lp = (arr) => arr.map((p) => relL(p[0], p[1], p[2]));
-    const L_FING = {
-      L_Index: { pts: lp([[0.032, -0.064, 0.040], [0.054, -0.030, 0.040], [0.055, 0.002, 0.040], [0.046, 0.028, 0.040]]), w: 0.021, th: 0.022 },
-      L_Middle: { pts: lp([[0.032, -0.064, 0.013], [0.054, -0.030, 0.013], [0.055, 0.002, 0.013], [0.046, 0.028, 0.013]]), w: 0.0225, th: 0.0225 },
-      L_Ring: { pts: lp([[0.032, -0.064, -0.014], [0.054, -0.030, -0.014], [0.055, 0.002, -0.014], [0.046, 0.028, -0.014]]), w: 0.0215, th: 0.0215 },
-      L_Pinky: { pts: lp([[0.032, -0.064, -0.041], [0.054, -0.032, -0.041], [0.054, -0.002, -0.041], [0.045, 0.022, -0.041]]), w: 0.019, th: 0.0195 },
-      L_Thumb: { pts: lp([[-0.034, -0.060, -0.020], [-0.052, -0.032, -0.004], [-0.054, -0.002, 0.012], [-0.048, 0.022, 0.030]]), w: 0.025, th: 0.024 }
-    };
-    for (const key in L_FING) {
-      const f = L_FING[key];
-      buildFingerChain(handL, key, f.pts, f.w, f.th, Z_AXIS, key === 'L_Thumb' ? -1 : 1);
+  // -------- пальцы --------
+  // запястье правой кисти относительно точки хвата в осях кисти
+  const HAND_R_O = [0.052, -0.085, -0.035];
+  // запястье левой кисти относительно цевья (основание хвата)
+  const HAND_L_O = [0.034, -0.078, -0.064];
+
+  // правая кисть на пистолетной рукояти: указательный на спуске, три обжимают рукоять
+  const GRIP_FINGERS_R = {
+    R_Index: { pts: offPts([[0.034, 0.042, 0.027], [0.008, 0.060, 0.050], [-0.014, 0.074, 0.054], [-0.002, 0.084, 0.041]], HAND_R_O), w: 0.0205, th: 0.021 },
+    R_Middle: { pts: offPts([[0.035, 0.014, 0.027], [0.014, 0.018, 0.048], [-0.016, 0.015, 0.046], [-0.036, 0.008, 0.022]], HAND_R_O), w: 0.0225, th: 0.0225 },
+    R_Ring: { pts: offPts([[0.035, -0.013, 0.027], [0.014, -0.009, 0.048], [-0.016, -0.012, 0.046], [-0.036, -0.019, 0.022]], HAND_R_O), w: 0.0215, th: 0.0215 },
+    R_Pinky: { pts: offPts([[0.034, -0.038, 0.026], [0.015, -0.034, 0.046], [-0.012, -0.037, 0.044], [-0.031, -0.044, 0.023]], HAND_R_O), w: 0.019, th: 0.0195 },
+    R_Thumb: { pts: offPts([[0.032, 0.044, -0.030], [0.004, 0.069, -0.052], [-0.034, 0.072, -0.040], [-0.040, 0.067, -0.004]], HAND_R_O), w: 0.025, th: 0.024 }
+  };
+
+  // левая кисть под цевьём: четыре пальца обхватывают цевьё справа, большой слева
+  const FOREND_FINGERS_L = {
+    L_Index: { pts: offPts([[0.032, -0.064, 0.040], [0.054, -0.030, 0.040], [0.055, 0.002, 0.040], [0.046, 0.028, 0.040]], HAND_L_O), w: 0.021, th: 0.022 },
+    L_Middle: { pts: offPts([[0.032, -0.064, 0.013], [0.054, -0.030, 0.013], [0.055, 0.002, 0.013], [0.046, 0.028, 0.013]], HAND_L_O), w: 0.0225, th: 0.0225 },
+    L_Ring: { pts: offPts([[0.032, -0.064, -0.014], [0.054, -0.030, -0.014], [0.055, 0.002, -0.014], [0.046, 0.028, -0.014]], HAND_L_O), w: 0.0215, th: 0.0215 },
+    L_Pinky: { pts: offPts([[0.032, -0.064, -0.041], [0.054, -0.032, -0.041], [0.054, -0.002, -0.041], [0.045, 0.022, -0.041]], HAND_L_O), w: 0.019, th: 0.0195 },
+    L_Thumb: { pts: offPts([[-0.034, -0.060, -0.020], [-0.052, -0.032, -0.004], [-0.054, -0.002, 0.012], [-0.048, 0.022, 0.030]], HAND_L_O), w: 0.025, th: 0.024 }
+  };
+
+  // правая кисть на шейке приклада дробовика: пальцы обхватывают снизу,
+  // указательный лежит на спуске, большой — сверху (точки в осях модели)
+  const STOCK_FINGERS_R = {
+    R_Index: { abs: true, axis: Z_AXIS, sign: -1, w: 0.0205, th: 0.021, pts: [[0.045, -0.026, -0.098], [0.031, -0.049, -0.074], [0.014, -0.062, -0.058], [0.000, -0.068, -0.044]] },
+    R_Middle: { abs: true, axis: Z_AXIS, sign: -1, w: 0.0225, th: 0.0225, pts: [[0.047, -0.030, -0.122], [0.038, -0.051, -0.115], [0.010, -0.050, -0.110], [-0.018, -0.037, -0.103]] },
+    R_Ring: { abs: true, axis: Z_AXIS, sign: -1, w: 0.0215, th: 0.0215, pts: [[0.047, -0.032, -0.146], [0.036, -0.054, -0.144], [0.008, -0.060, -0.139], [-0.016, -0.050, -0.134]] },
+    R_Pinky: { abs: true, axis: Z_AXIS, sign: -1, w: 0.019, th: 0.0195, pts: [[0.045, -0.036, -0.170], [0.035, -0.058, -0.168], [0.010, -0.066, -0.164], [-0.012, -0.058, -0.160]] },
+    R_Thumb: { abs: true, axis: Z_AXIS, sign: 1, w: 0.025, th: 0.024, pts: [[0.033, 0.045, -0.152], [0.018, 0.074, -0.140], [-0.010, 0.075, -0.132], [-0.034, 0.064, -0.126]] }
+  };
+
+  // -------- сборка рук по конфигурации --------
+  // right: { grip+euler+wristOffset | wrist, elbow, sleeve:[rW,rE], palm(B), fingers }
+  // left:  { wrist, elbow, sleeve:[rW,rE], palm(B), fingers, parent? }
+  // fingers[*]: { pts, w, th, abs?, axis?, sign? } — abs: pts в осях модели
+  function buildHandsRig(cfg) {
+    const root = new T.Group();
+    root.name = cfg.name;
+
+    const R = cfg.right;
+    if (R) {
+      const gq = new T.Quaternion().setFromEuler(new T.Euler(R.euler[0], R.euler[1] || 0, R.euler[2] || 0));
+      let WR;
+      if (R.wrist) WR = new T.Vector3().fromArray(R.wrist);
+      else {
+        const G = new T.Vector3().fromArray(R.grip);
+        WR = new T.Vector3().fromArray(R.wristOffset).applyQuaternion(gq).add(G);
+      }
+      const ER = WR.clone().add(new T.Vector3().fromArray(R.elbow));
+      const LR = ER.distanceTo(WR);
+      const qArmR = new T.Quaternion().setFromUnitVectors(Y_AXIS, WR.clone().sub(ER).normalize());
+      const armR = new T.Group();
+      armR.name = 'ArmR';
+      armR.position.copy(ER);
+      armR.quaternion.copy(qArmR);
+      armR.userData.baseQ = qArmR.clone();
+      const RB = new Builder();
+      addSleeveParts(RB, LR, R.sleeve[0], R.sleeve[1]);
+      armR.add(noHandCull(RB.build('ForearmR', { noCull: true })));
+      const handR = new T.Group();
+      handR.name = 'HandR';
+      handR.position.set(0, LR, 0);
+      const qHandR = qArmR.clone().invert().multiply(gq);
+      handR.quaternion.copy(qHandR);
+      handR.userData.baseQ = qHandR.clone();
+      armR.add(handR);
+      root.add(armR);
+
+      const PB = new Builder();
+      R.palm(PB);
+      handR.add(noHandCull(PB.build('PalmR', { noCull: true })));
+
+      const qInv = gq.clone().invert();
+      for (const key in R.fingers) {
+        const f = R.fingers[key];
+        const pts = f.abs
+          ? f.pts.map((p) => new T.Vector3(p[0], p[1], p[2]).sub(WR).applyQuaternion(qInv))
+          : f.pts;
+        const axis = f.axis || Y_AXIS;
+        const sign = f.sign !== undefined ? f.sign : (key.indexOf('Thumb') >= 0 ? 1 : -1);
+        buildFingerChain(handR, key, pts, f.w, f.th, axis, sign);
+      }
+    }
+
+    const L = cfg.left;
+    if (L) {
+      const WL = new T.Vector3().fromArray(L.wrist);
+      const EL = WL.clone().add(new T.Vector3().fromArray(L.elbow));
+      const LL = EL.distanceTo(WL);
+      const qArmL = new T.Quaternion().setFromUnitVectors(Y_AXIS, WL.clone().sub(EL).normalize());
+      const armL = new T.Group();
+      armL.name = 'ArmL';
+      armL.position.copy(EL);
+      armL.quaternion.copy(qArmL);
+      armL.userData.baseQ = qArmL.clone();
+      const LB = new Builder();
+      addSleeveParts(LB, LL, L.sleeve[0], L.sleeve[1]);
+      armL.add(noHandCull(LB.build('ForearmL', { noCull: true })));
+      const handL = new T.Group();
+      handL.name = 'HandL';
+      handL.position.set(0, LL, 0);
+      const qHandL = qArmL.clone().invert();
+      handL.quaternion.copy(qHandL);
+      handL.userData.baseQ = qHandL.clone();
+      armL.add(handL);
+      if (L.parent) L.parent.add(armL); else root.add(armL);
+
+      const LB2 = new Builder();
+      L.palm(LB2);
+      handL.add(noHandCull(LB2.build('PalmL', { noCull: true })));
+
+      for (const key in L.fingers) {
+        const f = L.fingers[key];
+        const pts = f.abs
+          ? f.pts.map((p) => new T.Vector3(p[0], p[1], p[2]).sub(WL))
+          : f.pts;
+        const axis = f.axis || Z_AXIS;
+        const sign = f.sign !== undefined ? f.sign : (key.indexOf('Thumb') >= 0 ? -1 : 1);
+        buildFingerChain(handL, key, pts, f.w, f.th, axis, sign);
+      }
     }
 
     return root;
+  }
+
+  // -------- конфигурации рук по оружию --------
+  function buildRifleHands() {
+    return buildHandsRig({
+      name: 'HandsRifle',
+      right: {
+        grip: [0, -0.125, -0.115], euler: [0.34, 0, 0], wristOffset: HAND_R_O,
+        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        palm: palmRightGrip, fingers: GRIP_FINGERS_R
+      },
+      left: {
+        wrist: [0.034, -0.083, 0.236], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        palm: palmLeftForend, fingers: FOREND_FINGERS_L
+      }
+    });
+  }
+
+  function buildAssaultHands() {
+    return buildHandsRig({
+      name: 'HandsAssault',
+      right: {
+        grip: [0, -0.123, -0.12], euler: [0.30, 0, 0], wristOffset: HAND_R_O,
+        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        palm: palmRightGrip, fingers: GRIP_FINGERS_R
+      },
+      left: {
+        wrist: [0.034, -0.098, 0.191], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        palm: palmLeftForend, fingers: FOREND_FINGERS_L
+      }
+    });
+  }
+
+  // Дробовик: левая рука держит помпу (Pump), поэтому крепится к её узлу
+  function buildShotgunHands(model) {
+    const pump = model ? model.getObjectByName('Pump') : null;
+    return buildHandsRig({
+      name: 'HandsShotgun',
+      right: {
+        wrist: [0.040, -0.080, -0.192], euler: [0.18, 0, 0],
+        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        palm: (B) => palmRightGrip(B, true), fingers: STOCK_FINGERS_R
+      },
+      left: {
+        wrist: [0.034, -0.133, 0.231], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        palm: palmLeftForend, fingers: FOREND_FINGERS_L, parent: pump || null
+      }
+    });
   }
 
   // ==========================================================
@@ -816,48 +917,6 @@ window.GunModels = (function () {
   // ==========================================================
   //  Перчатки для оружия игрока (от первого лица)
   // ==========================================================
-  function buildHandsShotgun() {
-    const B = new Builder();
-    // правая рука на шейке приклада
-    B.add(rbox(0.072, 0.095, 0.09, 0.022, 0.008), 'glove', 0.044, -0.025, -0.125, 0.3);
-    for (let i = 0; i < 3; i++) {
-      B.add(rbox(0.066, 0.024, 0.025, 0.009, 0.004), 'glove', 0.006, -0.064, -0.098 - i * 0.027);
-    }
-    B.add(rbox(0.024, 0.03, 0.066, 0.01, 0.004), 'glove', 0.032, 0.058, -0.128, 0.06);
-    B.add(rbox(0.068, 0.044, 0.065, 0.012, 0.006), 'leather', 0.052, -0.098, -0.188, 0.45);
-    // левая рука на помпе
-    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.004, -0.112, 0.3, 0, 0, -0.15);
-    for (let i = 0; i < 4; i++) {
-      B.add(rbox(0.024, 0.086, 0.021, 0.008, 0.004), 'glove', 0.043, -0.04, 0.255 + i * 0.028, 0, 0, -0.18);
-    }
-    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.083, 0.232, 0, 0.3, -0.5);
-    B.add(rbox(0.066, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.136, 0.3);
-    const g = B.build('HandsShotgun', { noCull: true });
-    g.traverse((o) => { if (o.isMesh) o.castShadow = false; o.frustumCulled = false; });
-    return g;
-  }
-
-  function buildHandsAssault() {
-    const B = new Builder();
-    // правая рука на пистолетной рукояти
-    B.add(rbox(0.075, 0.092, 0.088, 0.022, 0.009), 'glove', 0.044, -0.128, -0.13, 0.34);
-    for (let i = 0; i < 3; i++) {
-      B.add(rbox(0.07, 0.024, 0.027, 0.009, 0.004), 'glove', 0.008, -0.1 - i * 0.028, -0.086 - i * 0.0093, 0.34);
-    }
-    B.add(rbox(0.024, 0.065, 0.032, 0.01, 0.004), 'glove', 0.05, -0.088, -0.092, 0.55);
-    B.add(rbox(0.062, 0.04, 0.065, 0.012, 0.006), 'leather', 0.05, -0.17, -0.152, 0.34);
-    // левая рука под деревянным цевьём
-    B.add(rbox(0.08, 0.052, 0.12, 0.018, 0.008), 'glove', -0.004, -0.088, 0.25, 0, 0, -0.2);
-    for (let i = 0; i < 4; i++) {
-      B.add(rbox(0.024, 0.086, 0.021, 0.008, 0.004), 'glove', 0.041, -0.022, 0.205 + i * 0.028, 0, 0, -0.25);
-    }
-    B.add(rbox(0.022, 0.036, 0.07, 0.009, 0.004), 'glove', 0.034, -0.064, 0.188, 0, 0.3, -0.5);
-    B.add(rbox(0.066, 0.014, 0.06, 0.006, 0.003), 'leather', -0.004, -0.116, 0.25);
-    const g = B.build('HandsAssault', { noCull: true });
-    g.traverse((o) => { if (o.isMesh) o.castShadow = false; o.frustumCulled = false; });
-    return g;
-  }
-
   function buildHandsPistol() {
     const B = new Builder();
     // правая рука на рукояти
@@ -896,8 +955,8 @@ window.GunModels = (function () {
     g.traverse((o) => {
       if (o.isMesh) { o.frustumCulled = false; o.castShadow = false; o.receiveShadow = false; }
     });
-    const hands = type === 'shotgun' ? buildHandsShotgun()
-      : type === 'assault' ? buildHandsAssault() : buildHandsPistol();
+    const hands = type === 'shotgun' ? buildShotgunHands(g)
+      : type === 'assault' ? buildAssaultHands() : buildHandsPistol();
     g.add(hands);
     return g;
   }

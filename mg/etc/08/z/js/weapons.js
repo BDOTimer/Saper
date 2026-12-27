@@ -209,6 +209,11 @@ window.WeaponRig = class WeaponRig {
     };
 
     this.rifleHands = this.rigs.rifle.hand || null;
+    this.handRigs = {
+      shotgun: this.rigs.shotgun.hand || null,
+      rifle: this.rifleHands,
+      assault: this.rigs.assault.hand || null
+    };
     this.knifeG = this._buildKnife();
     this.root.add(this.knifeG);
 
@@ -238,7 +243,7 @@ window.WeaponRig = class WeaponRig {
     // позы для каждого ствола: от бедра / прицеливание
     this.POSES = {
       shotgun: {
-        hip: { x: 0.275, y: -0.3, z: -0.56, ry: 0.06 },
+        hip: { x: 0.235, y: -0.045, z: -0.54, ry: 0.20 },
         aim: { x: 0.0, y: -0.128, z: -0.38, ry: 0.0 }
       },
       rifle: {
@@ -246,7 +251,7 @@ window.WeaponRig = class WeaponRig {
         aim: { x: 0.0, y: -0.148, z: -0.35, ry: 0.0 }
       },
       assault: {
-        hip: { x: 0.28, y: -0.298, z: -0.54, ry: 0.06 },
+        hip: { x: 0.235, y: -0.035, z: -0.55, ry: 0.20 },
         aim: { x: 0.0, y: -0.118, z: -0.37, ry: 0.0 }
       },
       pistol: {
@@ -291,11 +296,11 @@ window.WeaponRig = class WeaponRig {
       slide: model.getObjectByName('Slide') || null,
       hand: null
     };
-    if (type === 'rifle') r.hand = this._collectRifleHands(model);
+    if (type === 'rifle' || type === 'assault' || type === 'shotgun') r.hand = this._collectRifleHands(model);
     return r;
   }
 
-  // Узлы сочленённых рук винтовки (см. GunModels.buildRifleHands)
+  // Узлы сочленённых рук оружия (см. GunModels.buildHandsRig)
   _collectRifleHands(model) {
     const get = (n) => model.getObjectByName(n);
     const hand = {
@@ -331,10 +336,9 @@ window.WeaponRig = class WeaponRig {
     }
   }
 
-  // Анимация рук винтовки: предплечья, кисти, пальцы, спусковой палец
+  // Анимация рук оружия игрока: предплечья, кисти, пальцы, спусковой палец,
+  // рывок помпы дробовика
   _updateRifleHands(dt, o) {
-    const h = this.rifleHands;
-    if (!h) return;
     this.handT += dt;
     this.gripKick = Math.max(0, this.gripKick - dt * 4.4);
     this.triggerT = Math.max(0, this.triggerT - dt * 6.2);
@@ -347,11 +351,27 @@ window.WeaponRig = class WeaponRig {
     const br3 = Math.sin(t * 1.9 + 0.4) * air;
     const idle = 0.5 + 0.5 * Math.sin(t * 1.25);
 
-    // предплечья и кисти: «живой» дрейф + отдача
+    // помпа дробовика: левая кисть тянет цевьё вместе с узлом Pump
+    let pk = 0;
+    if (this.pumpOn) {
+      const pt = (this.pumpT - 0.1) / 0.34;
+      if (pt > 0 && pt < 1) pk = Math.sin(pt * Math.PI);
+    }
+
+    this._driveHands(this.handRigs.rifle, k, pull, idle, br, br2, br3, 0);
+    this._driveHands(this.handRigs.assault, k, pull, idle, br, br2, br3, 0);
+    this._driveHands(this.handRigs.shotgun, k, pull, idle, br, br2, br3, pk);
+  }
+
+  // Позы рук конкретного ствола; pk — фаза рывка помпы (0..1)
+  _driveHands(h, k, pull, idle, br, br2, br3, pk) {
+    if (!h) return;
+
+    // предплечья и кисти: «живой» дрейф + отдача + рывок помпы
     this._wrist(h.armR, 0.011 * k + 0.004 * br, 0, 0.009 * k + 0.005 * br2);
     this._wrist(h.handR, -0.042 * k + 0.010 * br, 0.022 * k + 0.008 * br2, 0.018 * k + 0.007 * br);
-    this._wrist(h.armL, 0.009 * k + 0.004 * br2, 0, 0.008 * k + 0.005 * br);
-    this._wrist(h.handL, -0.024 * k + 0.008 * br, 0.012 * br2, 0.014 * k + 0.006 * br3);
+    this._wrist(h.armL, 0.010 * pk + 0.009 * k + 0.004 * br2, 0, 0.008 * k + 0.005 * br);
+    this._wrist(h.handL, -0.030 * pk - 0.024 * k + 0.008 * br, 0.012 * br2, 0.014 * k + 0.006 * br3);
 
     const F = h.fingers;
     const gR = k * 1.15 + idle * 0.10;
@@ -366,8 +386,8 @@ window.WeaponRig = class WeaponRig {
       -0.075 * (1 - pull) + 0.250 * pull + 0.006 * br3,
       -0.055 * (1 - pull) + 0.180 * pull);
 
-    // левая кисть: пальцы обхватывают цевьё и сжимают его на отдаче
-    const gL = k * 1.15 + idle * 0.10;
+    // левая кисть: пальцы обхватывают цевьё (помпу) и сжимают его на отдаче/рывке
+    const gL = k * 1.15 + idle * 0.10 + pk * 0.55;
     this._curlFinger(F.L_Index, 0.040 * gL, 0.085 * gL, 0.065 * gL);
     this._curlFinger(F.L_Middle, 0.042 * gL, 0.090 * gL, 0.068 * gL);
     this._curlFinger(F.L_Ring, 0.044 * gL, 0.092 * gL, 0.070 * gL);
