@@ -128,7 +128,15 @@
       if (window.AudioSys) window.AudioSys.update(dt);
       if (frames % 10 === 0) cullGrass();
     }
+    // винтовка в прицеле: увеличенный вид в текстуру-линзу оптики
+    var scopeOn = false;
+    if (player && world && player.rig) {
+      scopeOn = player.rig.renderScope(renderer, scene, player.aiming && player.mode === 'rifle');
+    }
+    var shadowAuto = renderer.shadowMap.autoUpdate;
+    if (scopeOn) renderer.shadowMap.autoUpdate = false;
     renderer.render(scene, camera);
+    if (scopeOn) renderer.shadowMap.autoUpdate = shadowAuto;
     lastCalls = renderer.info.render.calls;
     lastTris = renderer.info.render.triangles;
 

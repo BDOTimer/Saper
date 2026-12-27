@@ -579,7 +579,6 @@ window.GunModels = (function () {
       [0.046, 0.295], [0.046, 0.32], [0.041, 0.32]
     ], 20), 'blue', 0, sy, 0);
     B.add(new T.CircleGeometry(0.036, 24), 'lens', 0, sy, 0.3206);
-    B.add(new T.CircleGeometry(0.024, 20), 'lens', 0, sy, -0.1056, 0, Math.PI);
     B.add(new T.TorusGeometry(0.046, 0.0042, 8, 24), 'bright', 0, sy, 0.316);
     B.add(new T.TorusGeometry(0.031, 0.0035, 8, 20), 'steel', 0, sy, -0.106);
     B.add(new T.TorusGeometry(0.0242, 0.002, 6, 20), 'bright', 0, sy, -0.107);
@@ -601,6 +600,13 @@ window.GunModels = (function () {
     mz.name = 'Muzzle';
     mz.position.set(0, 0.02, 0.752);
     g.add(mz);
+    // задняя линза оптики — отдельный меш с UV (в неё выводится увеличенный вид)
+    const rearLens = new T.Mesh(new T.CircleGeometry(0.024, 20), getMats().lens);
+    rearLens.name = 'ScopeLensRear';
+    rearLens.position.set(0, sy, -0.1056);
+    rearLens.rotation.y = Math.PI;
+    rearLens.frustumCulled = false;
+    g.add(rearLens);
     // сочленённые руки, удерживающие винтовку
     g.add(buildRifleHands());
     return g;

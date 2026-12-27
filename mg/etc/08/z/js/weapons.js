@@ -219,6 +219,7 @@ window.WeaponRig = class WeaponRig {
 
     this.mode = 'rifle';
     this._showMode(this.mode);
+    this._initScope();
 
     // анимационное состояние
     this.bobT = 0;
@@ -262,6 +263,69 @@ window.WeaponRig = class WeaponRig {
     this.RIFLE_HIP = this.POSES.rifle.hip;
     this.RIFLE_AIM = this.POSES.rifle.aim;
     this.KNIFE_BASE = { x: 0.31, y: -0.31, z: -0.44, ry: -0.2 };
+  }
+
+  // Оптика винтовки: задняя линза получает текстуру с увеличенным видом
+  // (рендер отдельной узкоугольной камерой, см. renderScope).
+  _initScope() {
+    const lens = this.rigs.rifle.model.getObjectByName('ScopeLensRear');
+    this.scopeLens = lens || null;
+    this.scopeLensMat = lens ? lens.material : null;
+    this.scopeOn = false;
+    this.scopeRT = new THREE.WebGLRenderTarget(512, 512, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      stencilBuffer: false
+    });
+    // линза в модели зеркальна по X — разворачиваем текстуру по горизонтали
+    this.scopeRT.texture.repeat.set(-1, 1);
+    this.scopeRT.texture.offset.set(1, 0);
+    this.scopeMat = new THREE.MeshBasicMaterial({
+      map: this.scopeRT.texture,
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false
+    });
+    this.scopeCam = new THREE.PerspectiveCamera(18, 1, 0.1, 900);
+    this.scopeCam.name = 'ScopeCam';
+    this._scopePos = new THREE.Vector3();
+    this._scopeQuat = new THREE.Quaternion();
+  }
+
+  // Увеличенный вид в оптический прицел: сцена рендерится в текстуру-линзу
+  // узкоугольной камерой из той же точки, что и камера игрока, без вьюмодели.
+  // Возвращает true, если проход в текстуру выполнен (тени в нём уже
+  // обновлены, и основной проход кадра может их переиспользовать).
+  renderScope(renderer, scene, active) {
+    const lens = this.scopeLens;
+    if (!lens) return false;
+    const on = !!(active && this.scopeOn && this.mode === 'rifle');
+    const mat = on ? this.scopeMat : this.scopeLensMat;
+    if (lens.material !== mat) lens.material = mat;
+    if (!on) return false;
+
+    const cam = this.camera;
+    cam.getWorldPosition(this._scopePos);
+    cam.getWorldQuaternion(this._scopeQuat);
+    this.scopeCam.position.copy(this._scopePos);
+    this.scopeCam.quaternion.copy(this._scopeQuat);
+    this.scopeCam.near = cam.near;
+    this.scopeCam.far = cam.far;
+    const spec = window.CFG && window.CFG.combat && window.CFG.combat.rifle;
+    this.scopeCam.fov = (spec && spec.scopeFov) || 18;
+    this.scopeCam.updateProjectionMatrix();
+    this.scopeCam.updateMatrixWorld(true);
+
+    // вьюмодель и руки не должны попадать в увеличенный вид
+    const prevVis = this.root.visible;
+    this.root.visible = false;
+    renderer.setRenderTarget(this.scopeRT);
+    renderer.render(scene, this.scopeCam);
+    renderer.setRenderTarget(null);
+    this.root.visible = prevVis;
+    return true;
   }
 
   _box(w, h, d, mat, x, y, z, rx) {
@@ -478,6 +542,10 @@ window.WeaponRig = class WeaponRig {
 
     // прицеливание
     this.aim01 += ((o.aiming ? 1 : 0) - this.aim01) * (1 - Math.exp(-12 * dt));
+
+    // оптика винтовки: увеличенный вид в линзе, когда прицел уже поднят
+    const aimFovR = (window.CFG && window.CFG.combat && window.CFG.combat.rifle && window.CFG.combat.rifle.aimFov) || 44;
+    this.scopeOn = (this.mode === 'rifle' && !!o.aiming && this.aim01 > 0.9 && Math.abs(this.camera.fov - aimFovR) < 6);
 
     // смена оружия — «приседание»
     if (this.switchT < 1) this.switchT = Math.min(1, this.switchT + dt / 0.22);
