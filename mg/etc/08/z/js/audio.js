@@ -2,6 +2,9 @@
 //  Процедурный звук (WebAudio, без файлов): ветер (зацикленный
 //  фильтрованный шум), шаги, приземление, редкие далёкие гулы.
 //  Инициализируется после первого клика (autoplay policy).
+//  Выстрелы 4 видов оружия и щелчок пустого магазина играются из файлов
+//  mp3/guns/ (CFG.audio.guns, HTMLAudioElement-пул, работает с file://);
+//  если файла нет — фолбэк на процедурный синтез.
 //  Генератор гула (ветер + далёкие раскаты) идёт через узел hum:
 //  его громкость имеет 3 уровня (CFG.audio.hum.levels: 1 — как сейчас,
 //  1/3 — втрое тише, 0 — выключен) и раз в interval секунд плавно
@@ -22,6 +25,77 @@ window.AudioSys = (function () {
   sfxVolume = Math.max(0, Math.min(1, sfxVolume));
   var humLevel = 0;          // индекс уровня: 0 — как сейчас, 1 — ×1/3, 2 — выкл.
   var humTime = 0;           // накопленное время до следующей смены, с
+
+  // ---- озвучка выстрелов из mp3/guns/ (HTMLAudioElement-пул) ----
+  // HTMLAudio, а не fetch/WebAudio-буфер: работает при открытии с file://,
+  // где XHR/fetch к локальным файлам запрещён. Громкость = gain (дистанция
+  // для врагов) × sfxVolume (слайдер «Прочие звуки»).
+  var gunCfg = cfgA.guns || {};
+  var gunEnabled = gunCfg.enabled !== false;
+  var gunDir = gunCfg.dir || 'mp3/guns/';
+  var gunFiles = gunCfg.files || {
+    shotgun: 'shotgun.mp3', rifle: 'rifle.mp3', assault: 'assault-rifle.mp3',
+    pistol: 'pistol.mp3', empty: 'empty-patron.mp3'
+  };
+  var gunVoiceCount = Math.max(1, gunCfg.voices | 0 || 5);
+  var gunPool = {};          // key -> { voices:[Audio], next, failed, played, last }
+
+  function ensureGunPool(key) {
+    if (!gunEnabled || !gunFiles[key]) return null;
+    if (key in gunPool) return gunPool[key];
+    if (typeof window.Audio !== 'function') { gunPool[key] = null; return null; }
+    var p = { voices: [], next: 0, failed: false, played: 0, last: null };
+    for (var i = 0; i < gunVoiceCount; i++) {
+      var a = new window.Audio();
+      a.preload = 'auto';
+      a.src = gunDir + gunFiles[key];
+      (function (pool) {
+        a.addEventListener('error', function () { pool.failed = true; });
+      })(p);
+      p.voices.push(a);
+    }
+    gunPool[key] = p;
+    return p;
+  }
+
+  // true — звук запущен из файла; false — файла нет/ошибка → процедурный синтез
+  function playGun(key, gain) {
+    var p = ensureGunPool(key);
+    if (!p || p.failed) return false;
+    var v = p.voices[p.next];
+    p.next = (p.next + 1) % p.voices.length;
+    try { v.pause(); v.currentTime = 0; } catch (e) {}
+    v.volume = Math.max(0, Math.min(1, (gain === undefined ? 1 : gain) * sfxVolume));
+    var pr = null;
+    try { pr = v.play(); } catch (e) { return false; }
+    if (pr && pr.catch) {
+      pr.catch(function (err) {
+        if (err && err.name === 'NotSupportedError') p.failed = true;
+      });
+    }
+    p.played++;
+    p.last = v;
+    return true;
+  }
+
+  function gunsState() {
+    var out = {};
+    for (var k in gunPool) {
+      var p = gunPool[k];
+      if (!p) { out[k] = null; continue; }
+      out[k] = {
+        failed: !!p.failed, voices: p.voices.length, next: p.next, played: p.played,
+        last: p.last ? {
+          file: String(p.last.src || '').split('/').pop(),
+          volume: Math.round(p.last.volume * 1000) / 1000,
+          t: Math.round(p.last.currentTime * 100) / 100,
+          paused: p.last.paused,
+          readyState: p.last.readyState
+        } : null
+      };
+    }
+    return out;
+  }
 
   function init() {
     if (started) return;
@@ -155,6 +229,8 @@ window.AudioSys = (function () {
     var g = Math.max(0.1, Math.min(1, gain === undefined ? 1 : gain));
     // импульс fresnel-ободка на оружии при выстреле (в т.ч. если звук ещё не запущен)
     if (window.GunMats && window.GunMats.pulse) window.GunMats.pulse(0.5 + 0.4 * g);
+    // озвучка из mp3/guns/ (если файл недоступен — процедурный синтез ниже)
+    if (playGun(kind, g)) return;
     if (!ctx) return;
     if (kind === 'shotgun') {
       noiseBurst(0.26, 620, 0.6, 0.55 * g);
@@ -172,6 +248,14 @@ window.AudioSys = (function () {
       noiseBurst(0.05, 3800, 2, 0.14 * g);
       osc('square', 210, 70, 0.09, 0.22 * g);
     }
+  }
+
+  // щелчок пустого магазина (empty-patron.mp3; фолбэк — сухой клик)
+  function empty() {
+    if (playGun('empty', 1)) return;
+    if (!ctx) return;
+    noiseBurst(0.025, 2600, 3, 0.16);
+    osc('square', 640, 220, 0.03, 0.05);
   }
 
   function knife() { noiseBurst(0.15, 950, 2.5, 0.16); }
@@ -220,10 +304,10 @@ window.AudioSys = (function () {
 
   return {
     init: init, step: step, land: land, rumble: rumble, update: update,
-    shot: shot, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
+    shot: shot, empty: empty, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
     swap: swap, pickup: pickup,
     setVolume: setVolume, getVolume: getVolume,
-    setHumLevel: setHumLevel, humState: humState
+    setHumLevel: setHumLevel, humState: humState, gunsState: gunsState
   };
 })();

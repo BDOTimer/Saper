@@ -250,6 +250,7 @@ window.Player = (function () {
     var w = this.weapons[mode];
     if (!w) return;
     if (mode !== 'knife' && w.ammo <= 0 && !silent) {
+      if (window.AudioSys && window.AudioSys.empty) window.AudioSys.empty();
       window.HUD.toast(w.spec.name + ': патроны закончились');
       return;
     }
@@ -432,6 +433,7 @@ window.Player = (function () {
           if (!isKnife && this.weapon.ammo <= 0) {
             this.weapon.cd = 0.3;
             this._semiLatch = true;
+            if (window.AudioSys && window.AudioSys.empty) window.AudioSys.empty();
             this.onAmmoEmpty();
             this.fireHeld = false;
           } else {
