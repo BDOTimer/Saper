@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouTube → MP3 конвертер</title>
+<style>
+  :root{
+    --bg1:#0f1020; --bg2:#221040; --card:#181a2e; --border:#2c2f4a;
+    --text:#e8e9f3; --muted:#9aa0c3; --accent:#ff3b5c; --accent2:#ff7a45;
+    --ok:#3ddc84; --err:#ff5470;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  [hidden]{display:none!important}
+  body{
+    min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;
+    font-family:"Segoe UI",system-ui,-apple-system,sans-serif;color:var(--text);
+    background:radial-gradient(1200px 800px at 20% 0%,var(--bg2),var(--bg1));
+  }
+  .card{
+    width:100%;max-width:660px;background:var(--card);border:1px solid var(--border);
+    border-radius:20px;padding:32px;box-shadow:0 20px 60px rgba(0,0,0,.45);
+  }
+  h1{font-size:26px;display:flex;align-items:center;gap:12px;margin-bottom:8px}
+  .logo{
+    width:42px;height:30px;border-radius:8px;flex:none;
+    background:linear-gradient(135deg,var(--accent),var(--accent2));
+    display:inline-flex;align-items:center;justify-content:center;font-size:14px;color:#fff;
+  }
+  .sub{color:var(--muted);font-size:14px;line-height:1.5;margin-bottom:22px}
+  .sub code{background:#232647;padding:2px 6px;border-radius:6px;font-size:12px}
+  .lbl{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  .row{display:flex;gap:10px}
+  input[type=url]{
+    flex:1;background:#10122a;border:1px solid var(--border);border-radius:12px;
+    color:var(--text);padding:14px 16px;font-size:15px;outline:none;transition:border-color .2s;
+  }
+  input[type=url]:focus{border-color:var(--accent)}
+  .ghost{
+    background:#232647;border:1px solid var(--border);border-radius:12px;color:var(--text);
+    padding:0 16px;font-size:18px;cursor:pointer;
+  }
+  .ghost:hover{border-color:var(--accent)}
+  .hint{font-size:13px;min-height:20px;margin:8px 2px 16px}
+  .hint.good{color:var(--ok)} .hint.bad{color:var(--err)}
+  .opts{align-items:end;margin-bottom:8px;flex-wrap:wrap}
+  .opts > div{flex:1;min-width:140px}
+  select{
+    width:100%;background:#10122a;border:1px solid var(--border);border-radius:12px;
+    color:var(--text);padding:13px 12px;font-size:15px;outline:none;cursor:pointer;
+  }
+  .primary{
+    background:linear-gradient(135deg,var(--accent),var(--accent2));border:none;border-radius:12px;
+    color:#fff;font-size:15px;font-weight:600;padding:14px 22px;cursor:pointer;
+    transition:transform .15s,opacity .2s;white-space:nowrap;text-decoration:none;display:inline-block;
+  }
+  .primary:hover{transform:translateY(-1px)}
+  .primary:disabled{opacity:.55;cursor:wait;transform:none}
+  .status{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:14px;margin-top:16px}
+  .spinner{
+    width:18px;height:18px;flex:none;border-radius:50%;
+    border:3px solid var(--border);border-top-color:var(--accent);animation:spin .8s linear infinite;
+  }
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .error{
+    margin-top:16px;background:rgba(255,84,112,.12);border:1px solid var(--err);
+    color:var(--err);border-radius:12px;padding:12px 14px;font-size:14px;word-break:break-word;
+  }
+  .result{margin-top:20px;border:1px solid var(--border);border-radius:14px;padding:18px;background:#10122a}
+  .track{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:14px;flex-wrap:wrap}
+  .track-title{font-weight:600;font-size:15px}
+  .muted{color:var(--muted);font-size:13px;margin-top:3px}
+  audio{width:100%}
+  footer{margin-top:22px;color:var(--muted);font-size:12px;line-height:1.5}
+</style>
+</head>
+<body>
+<main class="card">
+  <h1><span class="logo">▶</span>YouTube → MP3</h1>
+  <p class="sub">
+    Вставьте ссылку вида <code>https://youtu.be/8yu5SSFknzQ</code> или
+    <code>https://youtu.be/ID?list=…</code> — параметры плейлиста игнорируются,
+    конвертируется только само видео. Поддерживаются также <code>watch?v=</code> и Shorts.
+  </p>
+
+  <label class="lbl" for="url">Ссылка на видео</label>
+  <div class="row">
+    <input id="url" type="url" placeholder="https://youtu.be/…" autocomplete="off" spellcheck="false">
+    <button id="paste" class="ghost" type="button" title="Вставить из буфера обмена">📋</button>
+  </div>
+  <div id="hint" class="hint"></div>
+
+  <div class="row opts">
+    <div>
+      <label class="lbl" for="quality">Качество MP3</label>
+      <select id="quality">
+        <option value="128">128 kbps</option>
+        <option value="192" selected>192 kbps</option>
+        <option value="256">256 kbps</option>
+        <option value="320">320 kbps</option>
+      </select>
+    </div>
+    <button id="convert" class="primary" type="button">Конвертировать в MP3</button>
+  </div>
+
+  <div id="status" class="status" hidden>
+    <span class="spinner"></span>
+    Скачиваем и конвертируем… <span id="elapsed">0 с</span>
+  </div>
+
+  <div id="error" class="error" hidden></div>
+
+  <section id="result" class="result" hidden>
+    <div class="track">
+      <div>
+        <div id="trackTitle" class="track-title"></div>
+        <div id="size" class="muted"></div>
+      </div>
+      <a id="download" class="primary" href="#">⬇ Скачать MP3</a>
+    </div>
+    <audio id="player" controls preload="metadata"></audio>
+  </section>
+
+  <footer>
+    Работает локально через yt-dlp + FFmpeg. Скачивайте только свои видео,
+    контент с лицензией Creative Commons или с разрешения правообладателя.
+  </footer>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const urlInput = $("url"), btn = $("convert"), hint = $("hint");
+let objectUrl = null, timerId = null;
+
+// Распознаём youtu.be/ID, watch?v=ID (в т.ч. с ?list=…), shorts/, embed/, live/
+const ID_RE = /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|shorts\/|embed\/|live\/))([0-9A-Za-z_-]{11})(?![0-9A-Za-z_-])/;
+const getId = u => { const m = ID_RE.exec(u.trim()); return m ? m[1] : null; };
+
+urlInput.addEventListener("input", () => {
+  const v = urlInput.value.trim();
+  if (!v) { hint.textContent = ""; hint.className = "hint"; return; }
+  const id = getId(v);
+  hint.textContent = id ? "✓ Видео распознано: " + id : "Пока не похоже на ссылку на видео YouTube…";
+  hint.className = "hint " + (id ? "good" : "bad");
+});
+
+$("paste").addEventListener("click", async () => {
+  try {
+    urlInput.value = await navigator.clipboard.readText();
+    urlInput.dispatchEvent(new Event("input"));
+  } catch { /* браузер может запретить доступ к буферу */ }
+  urlInput.focus();
+});
+
+function showError(msg){ $("error").textContent = msg; $("error").hidden = false; }
+
+async function convert(){
+  const url = urlInput.value.trim();
+  const id = getId(url);
+  $("error").hidden = true; $("result").hidden = true;
+  if (objectUrl){ URL.revokeObjectURL(objectUrl); objectUrl = null; }
+  if (!id){ showError("Вставьте корректную ссылку: https://youtu.be/ID или https://www.youtube.com/watch?v=ID"); return; }
+
+  btn.disabled = true;
+  $("status").hidden = false;
+  const started = Date.now();
+  timerId = setInterval(() => { $("elapsed").textContent = Math.floor((Date.now() - started) / 1000) + " с"; }, 1000);
+
+  try{
+    const resp = await fetch("/api/convert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url, quality: $("quality").value })
+    });
+    if (!resp.ok){
+      let msg = "Ошибка сервера (" + resp.status + ")";
+      try{ const j = await resp.json(); if (j.error) msg = j.error; }catch{}
+      throw new Error(msg);
+    }
+    let title = "audio";
+    const h = resp.headers.get("X-Title");
+    if (h){ try{ title = decodeURIComponent(h); }catch{} }
+
+    const blob = await resp.blob();
+    objectUrl = URL.createObjectURL(blob);
+    const safe = title.replace(/[\\/:*?"<>|]+/g, "_").trim() || id;
+
+    $("trackTitle").textContent = title;
+    $("size").textContent = (blob.size / 1048576).toFixed(1) + " МБ · MP3";
+    $("player").src = objectUrl;
+    $("download").href = objectUrl;
+    $("download").download = safe + ".mp3";
+    $("result").hidden = false;
+  }catch(err){
+    showError(err.message || String(err));
+  }finally{
+    clearInterval(timerId);
+    $("status").hidden = true;
+    btn.disabled = false;
+  }
+}
+
+btn.addEventListener("click", convert);
+urlInput.addEventListener("keydown", e => { if (e.key === "Enter") convert(); });
+</script>
+</body>
+</html>

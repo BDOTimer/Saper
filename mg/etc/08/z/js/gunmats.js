@@ -252,9 +252,12 @@ window.GunMats = (function () {
   }
 
   // ---------- шейдерный слой: fresnel-ободок + импульс выстрела ----------
-  function enhance(mat, strength, power, basic) {
+  // col — цвет ободка (hex); по умолчанию тёплый RIM, для воронёного
+  // металла — холодный сине-стальной блик полировки.
+  function enhance(mat, strength, power, basic, col) {
+    const rimColor = col === undefined ? RIM : lin(col);
     mat.onBeforeCompile = function (shader) {
-      shader.uniforms.uRimColor = { value: RIM };
+      shader.uniforms.uRimColor = { value: rimColor };
       shader.uniforms.uRimStrength = { value: strength };
       shader.uniforms.uRimPow = { value: power };
       shader.uniforms.uTime = uTime;
@@ -314,7 +317,7 @@ window.GunMats = (function () {
       m.emissive.copy(params.color);
       m.emissiveIntensity = o.emit;
     }
-    if (o.rim) enhance(m, o.rim[0], o.rim[1], false);
+    if (o.rim) enhance(m, o.rim[0], o.rim[1], false, o.rimCol);
     return m;
   }
 
@@ -333,13 +336,13 @@ window.GunMats = (function () {
       metalness: 0.7, roughness: 0.08, transparent: true, opacity: 0.86, side: T.DoubleSide
     });
     return {
-      steel: std(0x5c626a, 0.42, 0.42), blue: std(0x363c44, 0.40, 0.40),
-      bright: std(0xc6ccd2, 0.55, 0.26), dark: std(0x1f2125, 0.20, 0.66),
+      steel: std(0x242b36, 0.92, 0.30), blue: std(0x1a2029, 0.94, 0.26),
+      bright: std(0x3a4658, 0.96, 0.18), dark: std(0x12161c, 0.85, 0.36),
       polymer: std(0x282a2c, 0.06, 0.80), wood: std(0x59361e, 0.03, 0.52),
       woodDk: std(0x2f1c0e, 0.03, 0.62), leather: std(0x3d2b1b, 0.03, 0.88),
       glove: std(0x3d342b, 0.02, 0.92), gloveLt: std(0x564b3d, 0.02, 0.86),
       pad: std(0x675744, 0.03, 0.80), sleeve: std(0x4a4d3c, 0.02, 0.90, 0.12),
-      cuff: std(0x27251f, 0.04, 0.82), brass: std(0xcfa551, 0.60, 0.28),
+      cuff: std(0x27251f, 0.04, 0.82), brass: std(0x3d4858, 0.96, 0.20),
       red: std(0xa52d21, 0.05, 0.62), lens: lens,
       sight: new T.MeshBasicMaterial({ color: 0x9df3c4 })
     };
@@ -362,26 +365,32 @@ window.GunMats = (function () {
       const clothBump = makeTex(256, false, (g, s) => drawClothBump(g, s, rng(0xc108)));
 
       MATS = {
-        // воронёная сталь: тёмный синевато-серый, мягкий блик
+        // Все металлические детали — чёрный воронёный металл с блеском:
+        // тёмная сине-чёрная основа (color × карта стали), высокая
+        // металличность, низкая шероховатость и усиленная карта окружения
+        // дают чёрный корпус с яркими холодными бликами; fresnel-ободок
+        // у металла холодный сине-стальной (rimCol) — «вороной» отлив.
         steel: mk({
-          color: 0xc2c8cf, metalness: 0.90, roughness: 0.62,
-          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.018,
-          env: 0.8, emit: 0.02, rim: [0.42, 3.0]
+          color: 0x1e252f, metalness: 0.95, roughness: 0.35,
+          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.015,
+          env: 1.5, emit: 0.02, rim: [0.32, 2.8], rimCol: 0x9fb8d8
         }),
         blue: mk({
-          color: 0x55616e, metalness: 0.92, roughness: 0.52,
-          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.016,
-          env: 0.95, emit: 0.02, rim: [0.72, 2.6]
+          color: 0x141922, metalness: 0.96, roughness: 0.29,
+          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.013,
+          env: 1.6, emit: 0.02, rim: [0.45, 2.6], rimCol: 0x9fb8d8
         }),
+        // полированная вороная сталь: винты, штифты, курок, лезвие ножа
         bright: mk({
-          color: 0xdfe4e9, metalness: 0.96, roughness: 0.34,
-          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.012,
-          env: 1.15, emit: 0.02, rim: [0.52, 3.0]
+          color: 0x4f5d71, metalness: 0.97, roughness: 0.17,
+          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.010,
+          env: 2.0, emit: 0.02, rim: [0.38, 2.8], rimCol: 0xa8c0e0
         }),
+        // глубокий чёрный воронёный металл: каналы стволов, прорези, пазы
         dark: mk({
-          color: 0x3a3d43, metalness: 0.35, roughness: 0.75,
-          map: steelMap, bumpMap: steelBump, bumpScale: 0.018,
-          env: 0.5, emit: 0.02, rim: [0.3, 3.0]
+          color: 0x0c0f14, metalness: 0.85, roughness: 0.43,
+          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.015,
+          env: 1.0, emit: 0.02, rim: [0.2, 3.0], rimCol: 0x8fa6c4
         }),
         polymer: mk({
           color: 0x4a4d52, metalness: 0.05, roughness: 0.80,
@@ -429,10 +438,12 @@ window.GunMats = (function () {
           map: clothMap, bumpMap: clothBump, bumpScale: 0.018,
           env: 0.2, emit: 0.02, rim: [0.16, 3.0]
         }),
+        // акценты (крест медальона, штифт цевья): тоже вороная сталь,
+        // чуть светлее и холоднее — «муаровая» синева полировки
         brass: mk({
-          color: 0xe0b160, metalness: 0.96, roughness: 0.34,
-          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.01,
-          env: 1.1, emit: 0.02, rim: [0.45, 3.0]
+          color: 0x505c6f, metalness: 0.97, roughness: 0.19,
+          map: steelMap, roughnessMap: steelRough, bumpMap: steelBump, bumpScale: 0.008,
+          env: 1.9, emit: 0.02, rim: [0.38, 2.8], rimCol: 0xa8c0e0
         }),
         red: mk({
           color: 0xc23a2c, metalness: 0.1, roughness: 0.38,

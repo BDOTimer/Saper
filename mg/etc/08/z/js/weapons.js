@@ -279,7 +279,7 @@ window.WeaponRig = class WeaponRig {
     this.POSES = {
       shotgun: {
         hip: { x: 0.235, y: -0.045, z: -0.54, ry: 0.20 },
-        aim: { x: 0.0, y: -0.128, z: -0.38, ry: 0.0 }
+        aim: { x: 0.0, y: -0.138, z: -0.38, ry: 0.0 }
       },
       rifle: {
         hip: { x: 0.235, y: -0.035, z: -0.55, ry: 0.2 },
