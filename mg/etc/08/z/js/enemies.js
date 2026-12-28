@@ -582,35 +582,45 @@ window.EnemyManager = class EnemyManager {
   // Порядок grid.items детерминирован — точки воспроизводимы.
   gatherCoverPoints() {
     const L = window.GridLib.LAYERS;
+    const sizeK = window.CFG.map.size / 256;
     const half = window.CFG.map.size / 2 - 2.5;
+    const target = Math.min(1600, Math.max(460, Math.round(460 * sizeK)));
     const used = new Set();
     const pts = [];
     const items = this.world.grid.items;
-    for (let i = 0; i < items.length && pts.length < 460; i++) {
-      const it = items[i];
-      if (!(it.layer & (L.BUILDING | L.PROP))) continue;
-      const b = it.box;
-      const sy = b.y1 - b.y0;
-      if (sy < 1.0) continue;
-      const sx = b.x1 - b.x0, sz = b.z1 - b.z0;
-      if (Math.max(sx, sz) < 0.5) continue;
-      const cx = (b.x0 + b.x1) * 0.5, cz = (b.z0 + b.z1) * 0.5;
-      const rad = Math.max(sx, sz) * 0.5;
-      for (let k = 0; k < 8; k++) {
-        const a = k * Math.PI / 4 + 0.39;
-        const dx = Math.cos(a), dz = Math.sin(a);
-        const px = cx + dx * (rad + 0.9), pz = cz + dz * (rad + 0.9);
-        if (Math.abs(px) > half || Math.abs(pz) > half) continue;
-        const key = Math.round(px / 3) * 4096 + Math.round(pz / 3);
-        if (used.has(key)) continue;
-        const gy = this.world.heightAt(px, pz);
-        const tb = { x0: px - 0.45, x1: px + 0.45, z0: pz - 0.45, z1: pz + 0.45, y0: gy, y1: gy + 1.7 };
-        if (this._boxBlocked(tb)) continue;
-        used.add(key);
-        pts.push({ x: px, z: pz, dx: dx, dz: dz });
-        if (pts.length >= 460) break;
+    // на больших картах коллайдеров в разы больше — идём с шагом,
+    // чтобы не перебирать все стены (детерминированно)
+    const stride = Math.max(1, Math.floor(items.length / (target * 3)));
+    const pass = (step, maxPts) => {
+      for (let i = step > 1 ? (step >> 1) : 0; i < items.length && pts.length < maxPts; i += step) {
+        const it = items[i];
+        if (!(it.layer & (L.BUILDING | L.PROP))) continue;
+        if (it.noCover) continue;              // плиты/лестницы/цоколь — не укрытия
+        const b = it.box;
+        const sy = b.y1 - b.y0;
+        if (sy < 1.0) continue;
+        const sx = b.x1 - b.x0, sz = b.z1 - b.z0;
+        if (Math.max(sx, sz) < 0.5) continue;
+        const cx = (b.x0 + b.x1) * 0.5, cz = (b.z0 + b.z1) * 0.5;
+        const rad = Math.max(sx, sz) * 0.5;
+        for (let k = 0; k < 8; k++) {
+          const a = k * Math.PI / 4 + 0.39;
+          const dx = Math.cos(a), dz = Math.sin(a);
+          const px = cx + dx * (rad + 0.9), pz = cz + dz * (rad + 0.9);
+          if (Math.abs(px) > half || Math.abs(pz) > half) continue;
+          const key = Math.round(px / 3) * 4096 + Math.round(pz / 3);
+          if (used.has(key)) continue;
+          const gy = this.world.heightAt(px, pz);
+          const tb = { x0: px - 0.45, x1: px + 0.45, z0: pz - 0.45, z1: pz + 0.45, y0: gy, y1: gy + 1.7 };
+          if (this._boxBlocked(tb)) continue;
+          used.add(key);
+          pts.push({ x: px, z: pz, dx: dx, dz: dz });
+          if (pts.length >= maxPts) break;
+        }
       }
-    }
+    };
+    pass(stride, target);
+    if (stride > 1 && pts.length < Math.min(target, 200)) pass(1, target);
     this.coverPoints = pts;
     return pts.length;
   }
@@ -638,6 +648,9 @@ window.EnemyManager = class EnemyManager {
     }
     const CFGc = window.CFG.combat;
     const S = window.CFG.spawn;
+    // количество врагов масштабируется по площади карты (база — 256×256 м), с потолком
+    const sizeK = window.CFG.map.size / 256;
+    const targetCount = Math.min(64, Math.max(1, Math.round(CFGc.enemies.count * sizeK * sizeK)));
     const types = ['shotgun', 'rifle', 'pistol'];
     const weights = [
       CFGc.enemies.types.shotgun.weight,
@@ -645,7 +658,7 @@ window.EnemyManager = class EnemyManager {
       CFGc.enemies.types.pistol.weight
     ];
     const chosen = [];
-    for (let i = 0; i < pts.length && this.list.length < CFGc.enemies.count; i++) {
+    for (let i = 0; i < pts.length && this.list.length < targetCount; i++) {
       const c = pts[i];
       const dSpawn = Math.hypot(c.x - S.x, c.z - S.z);
       if (dSpawn < CFGc.enemies.spawnMinDist) continue;
@@ -666,7 +679,7 @@ window.EnemyManager = class EnemyManager {
       this.list.push(e);
       chosen.push(c);
       if (this.list.length % 4 === 0 && onProgress) {
-        onProgress(this.list.length / CFGc.enemies.count);
+        onProgress(this.list.length / targetCount);
         await new Promise((r2) => requestAnimationFrame(r2));
       }
     }

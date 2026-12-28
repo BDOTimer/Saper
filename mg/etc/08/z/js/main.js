@@ -172,6 +172,8 @@
     if (player && world) {
       player.pos.set(x, world.heightAt(x, z) + 0.1, z);
       player.vel.set(0, 0, 0);
+      player._camY = null;
+      player._wasGrounded = false;
     }
   };
 
@@ -218,6 +220,11 @@
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
     onSeed: function (s) { regen(s); },
+    onMapSize: function (size) {
+      if (size === CFG.map.size) return;
+      CFG.map.size = size;
+      regen(seed);
+    },
     onRandom: function () { regen(window.RNG.randomSeed()); },
     onRespawn: function () {
       if (player && world) {
@@ -230,6 +237,7 @@
     onNewWorld: function () { regen(window.RNG.randomSeed()); }
   });
   window.HUD.setSeed(seed);
+  window.HUD.setMapSize(CFG.map.size);
   window.HUD.setVolumes(volMusic, volSfx);
   buildWorld(seed);
   renderer.setAnimationLoop(loop);

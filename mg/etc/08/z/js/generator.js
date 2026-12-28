@@ -23,11 +23,22 @@ window.Generator = (function () {
     var grid = new window.GridLib.SpatialGrid(8);
     var claims = new window.GridLib.ClaimGrid(8);
 
+    // Масштаб карты относительно базовых 256×256 м: sizeK — линейный,
+    // areaK — по площади. Базовые счётчики в CFG заданы на 256×256 м.
+    var sizeK = CFG.map.size / 256;
+    var areaK = sizeK * sizeK;
+
     var ctx = {
       T: T, CFG: CFG, seed: seed, noise: noise, scene: scene,
       env: env, props: props, lig: lig, grid: grid, claims: claims,
-      addCollider: function (box, layer) {
-        grid.insert({ box: box, layer: layer, mask: window.GridLib.LAYERS.PLAYER }, box);
+      sizeK: sizeK, areaK: areaK,
+      // extra — дополнительные флаги коллайдера (например, noCover: true
+      // для плит/лестниц/цоколя: они не считаются укрытиями, т.к. не дают
+      // защиты от огня на уровне глаз)
+      addCollider: function (box, layer, extra) {
+        var it = { box: box, layer: layer, mask: window.GridLib.LAYERS.PLAYER };
+        if (extra) for (var k in extra) it[k] = extra[k];
+        grid.insert(it, box);
       },
       heightAt: null, distRoad: null,
       veg: function (x, z) {

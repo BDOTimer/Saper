@@ -28,6 +28,7 @@ window.HUD = (function () {
       deathKills: $('deathKills'),
       deathSeed: $('deathSeed'),
       seed: $('seedInput'),
+      mapSize: $('mapSizeInput'),
       play: $('btnPlay'),
       apply: $('btnApply'),
       rnd: $('btnRandom'),
@@ -58,6 +59,12 @@ window.HUD = (function () {
       if (!isNaN(v) && hooks.onSeed) hooks.onSeed(v >>> 0);
     });
     els.rnd.addEventListener('click', function () { if (hooks.onRandom) hooks.onRandom(); });
+    if (els.mapSize) {
+      els.mapSize.addEventListener('change', function () {
+        var v = parseInt(els.mapSize.value, 10);
+        if (!isNaN(v) && hooks.onMapSize) hooks.onMapSize(v);
+      });
+    }
     els.respawn.addEventListener('click', function () { if (hooks.onRespawn) hooks.onRespawn(); });
     els.newWorld.addEventListener('click', function () { if (hooks.onNewWorld) hooks.onNewWorld(); });
     els.volMusic.addEventListener('input', function () { onVolumeSlider('music'); });
@@ -127,6 +134,7 @@ window.HUD = (function () {
     els.cross.classList.remove('hidden');
   }
   function setSeed(s) { els.seed.value = s; }
+  function setMapSize(s) { if (els.mapSize) els.mapSize.value = String(s); }
   function debug(on) {
     debugOn = on;
     els.debug.classList.toggle('hidden', !on);
@@ -190,6 +198,7 @@ window.HUD = (function () {
   return {
     init: init, showProgress: showProgress, progress: progress,
     showMenu: showMenu, showDeath: showDeath, hideMenu: hideMenu, setSeed: setSeed,
+    setMapSize: setMapSize,
     debug: debug, debugText: debugText, toast: toast, isVisible: isVisible,
     setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon,
     setStats: setStats, hitmarker: hitmarker, damageFlash: damageFlash,

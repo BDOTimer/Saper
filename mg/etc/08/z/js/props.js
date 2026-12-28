@@ -1,9 +1,12 @@
 // ============================================================
 //  Модульные генераторы объектов: камни, бетонные обломки,
-//  кирпичи, доски, арматура, брёвна, деревья (сухие/зелёные),
-//  кусты, трава (чанки с дистанционным culling), мусор,
-//  сгоревшие машины, фонари, контактные тени. GPU Instancing.
-//  Размещение — через claims-сетку (без пересечений) и шумы.
+//  кирпичи, доски, арматура, брёвна, деревья (живые/сухие,
+//  листва — карточки-кластеры с alpha-test и тенями),
+//  кусты, песчаные наносы, трава (чанки с дистанционным culling),
+//  мусор, сгоревшие машины, фонари, контактные тени.
+//  GPU Instancing. Размещение — через claims-сетку и шумы.
+//  Счётчики из CFG заданы на карту 256×256 м и масштабируются
+//  по площади (ctx.areaK).
 // ============================================================
 window.Props = (function () {
 
@@ -18,6 +21,9 @@ window.Props = (function () {
     var half = CFG.map.size / 2;
     var SPAWN = CFG.spawn;
     var buildings = city.buildings, mounds = city.mounds, lots = city.lots;
+    var areaK = ctx.areaK || 1;
+    function kc(n) { return Math.max(1, Math.round(n * areaK)); }
+    function kz(n) { return Math.max(0, Math.round(n * areaK)); }
 
     // ---------- утилиты ----------
     function inst(geo, mat, items, o) {
@@ -81,6 +87,7 @@ window.Props = (function () {
     // Универсальный скаттер: попытки > count, отсев по дороге/claims/шуму
     function scatter(count, fn, o) {
       o = o || {};
+      if (count <= 0) return;
       var r = window.RNG.mulberry32(window.RNG.hashCombine(seed, o.tag ? window.RNG.hashStr(o.tag) : 17, 0x1D3A));
       var placed = 0, att = count * 5;
       while (placed < count && att-- > 0) {
@@ -117,7 +124,7 @@ window.Props = (function () {
     var rockGeos = [];
     for (var rv = 0; rv < 3; rv++) rockGeos.push(seamJitter(new T.IcosahedronGeometry(1, 1), 0.55));
     var rockItems = [];
-    scatter(Math.floor(CFG.props.rocks * 0.4), function (x, z, r) {
+    scatter(Math.round(CFG.props.rocks * 0.4 * areaK), function (x, z, r) {
       var s = window.RNG.range(r, 0.9, 2.4);
       var y = heightAt(x, z);
       rockItems.push({ x: x, y: y + s * 0.3, z: z, sx: s * (0.8 + r() * 0.4), sy: s * 0.72, sz: s * (0.8 + r() * 0.4), ry: r() * 6.28, v: (r() * 3) | 0, c: new T.Color().setHSL(0.08 + r() * 0.03, 0.04 + r() * 0.1, 0.3 + r() * 0.14) });
@@ -125,7 +132,7 @@ window.Props = (function () {
       if (s > 1.2) addShadow(x, z, s * 1.3);
       return true;
     }, { tag: 'rocksBig', claimR: 1.5, big: true, roadGap: 1.2 });
-    scatter(Math.floor(CFG.props.rocks * 0.6), function (x, z, r) {
+    scatter(Math.round(CFG.props.rocks * 0.6 * areaK), function (x, z, r) {
       var s = window.RNG.range(r, 0.3, 0.85);
       rockItems.push({ x: x, y: heightAt(x, z) + s * 0.28, z: z, sx: s * (0.8 + r() * 0.4), sy: s * 0.7, sz: s * (0.8 + r() * 0.4), ry: r() * 6.28, v: (r() * 3) | 0, c: new T.Color().setHSL(0.08 + r() * 0.03, 0.04 + r() * 0.1, 0.3 + r() * 0.14) });
       return true;
@@ -144,14 +151,14 @@ window.Props = (function () {
       if (s > 0.9) { boxCollider(x, y, z, 1.5 * s * 0.8, 0.75 * s * 0.85, 1.05 * s * 0.8); addShadow(x, z, s); }
       return true;
     }
-    scatter(Math.floor(CFG.props.chunks * 0.6), addChunk, { tag: 'chunksNear', near: buildings, nearGap: 1.5, nearSpread: 7, claimR: 1.1, big: true, roadGap: 0.4 });
-    scatter(Math.floor(CFG.props.chunks * 0.25), addChunk, { tag: 'chunksRim', ring: craters, claimR: 1.1, big: true, roadGap: -1 });
-    scatter(Math.floor(CFG.props.chunks * 0.15), addChunk, { tag: 'chunksRnd', claimR: 1.0, big: true, roadGap: 0.6 });
+    scatter(Math.round(CFG.props.chunks * 0.6 * areaK), addChunk, { tag: 'chunksNear', near: buildings, nearGap: 1.5, nearSpread: 7, claimR: 1.1, big: true, roadGap: 0.4 });
+    scatter(Math.round(CFG.props.chunks * 0.25 * areaK), addChunk, { tag: 'chunksRim', ring: craters, claimR: 1.1, big: true, roadGap: -1 });
+    scatter(Math.round(CFG.props.chunks * 0.15 * areaK), addChunk, { tag: 'chunksRnd', claimR: 1.0, big: true, roadGap: 0.6 });
 
     // ---------- кирпичи ----------
     var brickGeo = new T.BoxGeometry(0.21, 0.07, 0.1);
     var brickItems = [];
-    scatter(CFG.props.bricks, function (x, z, r) {
+    scatter(Math.round(CFG.props.bricks * areaK), function (x, z, r) {
       brickItems.push({ x: x, y: heightAt(x, z) + 0.05, z: z, ry: r() * 6.28, sx: 0.7 + r() * 0.7, sy: 0.8 + r() * 0.6, sz: 0.7 + r() * 0.7, c: new T.Color().setHSL(0.02 + r() * 0.05, 0.3 + r() * 0.3, 0.2 + r() * 0.14) });
       return true;
     }, { tag: 'bricks', near: buildings, nearGap: 1, nearSpread: 8, claimR: 0.3 });
@@ -159,7 +166,7 @@ window.Props = (function () {
     // ---------- доски ----------
     var plankGeo = new T.BoxGeometry(1.5, 0.055, 0.19);
     var plankItems = [];
-    scatter(CFG.props.planks, function (x, z, r) {
+    scatter(Math.round(CFG.props.planks * areaK), function (x, z, r) {
       plankItems.push({ x: x, y: heightAt(x, z) + 0.07, z: z, ry: r() * 6.28, rz: (r() - 0.5) * 0.24, sx: 0.7 + r() * 1.1, sz: 0.8 + r() * 0.8 });
       return true;
     }, { tag: 'planks', near: buildings, nearGap: 1.5, nearSpread: 8, claimR: 0.4 });
@@ -167,11 +174,12 @@ window.Props = (function () {
     // ---------- арматура на грудках ----------
     var rebarGeo = new T.CylinderGeometry(0.014, 0.014, 1, 5);
     var rebarItems = [];
+    var rebarTarget = Math.round(CFG.props.rebar * areaK);
     var rrB = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xB0BA));
-    for (var mi = 0; mi < mounds.length && rebarItems.length < CFG.props.rebar; mi++) {
+    for (var mi = 0; mi < mounds.length && rebarItems.length < rebarTarget; mi++) {
       var mo = mounds[mi];
       var nb = 1 + ((rrB() * 3) | 0);
-      for (var bi = 0; bi < nb && rebarItems.length < CFG.props.rebar; bi++) {
+      for (var bi = 0; bi < nb && rebarItems.length < rebarTarget; bi++) {
         var q = new T.Quaternion().setFromEuler(new T.Euler((rrB() - 0.5) * 1.6, rrB() * 6.28, (rrB() - 0.5) * 1.6));
         rebarItems.push({
           x: mo.x + (rrB() - 0.5) * mo.sx, y: mo.y + mo.sy * 0.55, z: mo.z + (rrB() - 0.5) * mo.sz,
@@ -195,44 +203,119 @@ window.Props = (function () {
       addShadow(x, z, len * 0.5);
       return true;
     }
-    scatter(Math.floor(CFG.props.logs * 0.7), addLog, { tag: 'logs', claimR: 1.8, big: true, roadGap: 1.5, vegMin: 0.4 });
-    scatter(Math.floor(CFG.props.logs * 0.3), addLog, { tag: 'logsRoad', claimR: 1.8, big: true, roadGap: -1 });
+    scatter(Math.round(CFG.props.logs * 0.7 * areaK), addLog, { tag: 'logs', claimR: 1.8, big: true, roadGap: 1.5, vegMin: 0.4 });
+    scatter(Math.round(CFG.props.logs * 0.3 * areaK), addLog, { tag: 'logsRoad', claimR: 1.8, big: true, roadGap: -1 });
 
     // ---------- деревья ----------
-    var trunkGeo = new T.CylinderGeometry(0.13, 0.32, 1, 7);
-    var branchGeo = new T.CylinderGeometry(0.045, 0.1, 1, 5);
-    var foliGeo = seamJitter(new T.IcosahedronGeometry(1, 1), 0.4);
-    var trunkItems = [], branchItems = [], foliItems = [];
-    function leafColor(r) {
-      if (r() < 0.6) return new T.Color().setHSL(0.23 + r() * 0.05, 0.28 + r() * 0.18, 0.14 + r() * 0.08);
-      return new T.Color().setHSL(0.09 + r() * 0.03, 0.3 + r() * 0.15, 0.18 + r() * 0.08);
+    // Варианты ствола с ветвями (слитая геометрия, метрические UV коры).
+    // kind: 0 — высокое живое, 1 — раскидистое живое, 2 — сухое, 3 — сухое корявое.
+    function makeTreeGeo(kind, r) {
+      var H = [7.4, 5.8, 5.0, 4.0][kind] * (0.92 + r() * 0.16);
+      var baseR = [0.3, 0.34, 0.25, 0.23][kind] * (0.9 + r() * 0.2);
+      var parts = [], anchors = [];
+      var segs = 4;
+      var segLen = H * 0.46 / segs;
+      var px = 0, py = 0, pz = 0;
+      var leanX = (r() - 0.5) * 0.2, leanZ = (r() - 0.5) * 0.2;
+      var rad = baseR;
+      for (var i = 0; i < segs; i++) {
+        var r0 = rad, r1 = rad * 0.78;
+        var nx = px + leanX * segLen * (0.6 + r() * 0.8);
+        var nz = pz + leanZ * segLen * (0.6 + r() * 0.8);
+        var ny = py + segLen * (0.9 + r() * 0.2);
+        parts.push({ x0: px, y0: py, z0: pz, x1: nx, y1: ny, z1: nz, r0: r0, r1: r1, radial: 7 });
+        px = nx; py = ny; pz = nz; rad = r1;
+      }
+      var dry = kind >= 2;
+      var nb = kind === 3 ? 2 : (2 + ((r() * 3) | 0));
+      for (var b = 0; b < nb; b++) {
+        var ang = r() * Math.PI * 2;
+        var up = 0.35 + r() * 0.55;
+        var bl = dry ? 1.2 + r() * 1.6 : 1.6 + r() * 1.9;
+        var sx = px, sy = py - r() * H * 0.12, sz = pz;
+        var bx = sx + Math.cos(ang) * bl, bz = sz + Math.sin(ang) * bl, by = sy + up * bl;
+        parts.push({ x0: sx, y0: sy, z0: sz, x1: bx, y1: by, z1: bz, r0: rad * 0.62, r1: 0.03, radial: 5 });
+        if (r() < 0.5) {
+          var a2 = ang + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6);
+          var l2 = bl * (0.45 + r() * 0.3);
+          var ex = bx + Math.cos(a2) * l2, ez = bz + Math.sin(a2) * l2, ey = by + (0.25 + r() * 0.4) * l2;
+          parts.push({ x0: bx, y0: by, z0: bz, x1: ex, y1: ey, z1: ez, r0: rad * 0.3, r1: 0.02, radial: 4 });
+          bx = ex; by = ey; bz = ez;
+        }
+        anchors.push({ x: bx, y: by, z: bz, r: dry ? 0.45 + r() * 0.35 : 0.85 + r() * 0.55 });
+      }
+      if (!dry) {
+        anchors.push({ x: px, y: py + 0.5, z: pz, r: 1.25 + r() * 0.5 });
+        anchors.push({ x: px + (r() - 0.5) * 0.8, y: py + 0.9 + r() * 0.3, z: pz + (r() - 0.5) * 0.8, r: 1.0 + r() * 0.5 });
+        if (kind === 1) anchors.push({ x: -leanX * 3, y: py - 0.3, z: -leanZ * 3, r: 1.0 + r() * 0.4 });
+      } else {
+        anchors.push({ x: px, y: py + 0.25, z: pz, r: 0.55 + r() * 0.3 });
+      }
+      var pos = [], nor = [], uv = [];
+      var upV = new T.Vector3(0, 1, 0), dirV = new T.Vector3(), mid = new T.Vector3(), qr = new T.Quaternion(), m = new T.Matrix4(), sc = new T.Vector3(1, 1, 1);
+      for (var pi = 0; pi < parts.length; pi++) {
+        var pt = parts[pi];
+        dirV.set(pt.x1 - pt.x0, pt.y1 - pt.y0, pt.z1 - pt.z0);
+        var L = dirV.length();
+        if (L < 0.01) continue;
+        dirV.multiplyScalar(1 / L);
+        qr.setFromUnitVectors(upV, dirV);
+        mid.set((pt.x0 + pt.x1) / 2, (pt.y0 + pt.y1) / 2, (pt.z0 + pt.z1) / 2);
+        m.compose(mid, qr, sc);
+        var g = new T.CylinderGeometry(pt.r1, pt.r0, L, pt.radial, 1, true);
+        g.applyMatrix4(m);
+        var gp = g.attributes.position.array, gn = g.attributes.normal.array, gu = g.attributes.uv.array;
+        for (var a = 0; a < gp.length; a++) { pos.push(gp[a]); nor.push(gn[a]); }
+        var circ = Math.max(0.35, (pt.r0 + pt.r1) * Math.PI * 1.6);
+        for (var u = 0; u < gu.length; u += 2) { uv.push(gu[u] * circ, gu[u + 1] * L * 0.7); }
+        g.dispose();
+      }
+      var geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      return { geo: geo, anchors: anchors, height: H, baseR: baseR };
+    }
+    var treeDefs = [];
+    for (var tv = 0; tv < 4; tv++) {
+      var rt = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0x7EE5 + tv, 0x51));
+      treeDefs.push(makeTreeGeo(tv, rt));
+    }
+    var trunkItems = [], leafGreenItems = [], leafDryItems = [];
+    function leafCardColor(r, dry) {
+      if (dry) return new T.Color().setHSL(0.09 + r() * 0.05, 0.25 + r() * 0.2, 0.72 + r() * 0.18);
+      return new T.Color().setHSL(0.2 + r() * 0.1, 0.2 + r() * 0.25, 0.66 + r() * 0.22);
     }
     function plantTree(x, z, r) {
-      var h = window.RNG.range(r, 3.5, 8), rad = window.RNG.range(r, 0.8, 1.5);
+      var vIdx = r() < 0.42 ? (2 + ((r() * 2) | 0)) : ((r() * 2) | 0);
+      var def = treeDefs[vIdx];
+      var dry = vIdx >= 2;
+      var sc = window.RNG.range(r, 0.85, 1.25);
       var yB = heightAt(x, z);
-      trunkItems.push({ x: x, y: yB + h / 2 - 0.15, z: z, sx: rad, sy: h, sz: rad, ry: r() * 6.28, rz: (r() - 0.5) * 0.12 });
-      boxCollider(x, yB, z, 0.55 * rad + 0.3, h * 0.96, 0.55 * rad + 0.3);
-      addShadow(x, z, 1.7 + rad);
-      var nb = 2 + ((r() * 4) | 0);
-      for (var i = 0; i < nb; i++) {
-        var q = new T.Quaternion().setFromEuler(new T.Euler(
-          (0.5 + r() * 0.8) * (r() < 0.5 ? -1 : 1), r() * 6.28, (0.4 + r() * 0.9) * (r() < 0.5 ? -1 : 1)));
-        var att = yB + h * window.RNG.range(r, 0.45, 0.95);
-        var L = window.RNG.range(r, 1.2, 3.2);
-        var axis = new T.Vector3(0, 1, 0).applyQuaternion(q);
-        branchItems.push({ x: x + axis.x * L * 0.5, y: att + axis.y * L * 0.5, z: z + axis.z * L * 0.5, q: q, sx: 0.8, sy: L, sz: 0.8 });
-        if (r() < 0.4) {
-          var fr = 1.0 + r() * 1.2;
-          foliItems.push({ x: x + axis.x * L, y: att + axis.y * L + 0.2, z: z + axis.z * L, sx: fr, sy: fr * 0.75, sz: fr, ry: r() * 6.28, c: leafColor(r) });
+      var ry = r() * 6.28;
+      trunkItems.push({ x: x, y: yB - 0.08, z: z, sx: sc, sy: sc, sz: sc, ry: ry, v: vIdx, c: new T.Color(0.82 + r() * 0.18, 0.82 + r() * 0.18, 0.78 + r() * 0.18) });
+      boxCollider(x, yB, z, 0.5 * sc + 0.22, def.height * sc * 0.9, 0.5 * sc + 0.22);
+      addShadow(x, z, 1.5 + def.baseR * 3 * sc);
+      var cy = Math.cos(ry), sy = Math.sin(ry);
+      for (var ai = 0; ai < def.anchors.length; ai++) {
+        var an = def.anchors[ai];
+        var wx = an.x * sc, wy = an.y * sc, wz = an.z * sc;
+        var rx2 = wx * cy + wz * sy, rz2 = -wx * sy + wz * cy;
+        var nCards = dry ? (1 + (r() < 0.35 ? 1 : 0)) : 2 + (r() < 0.5 ? 1 : 0);
+        for (var ci = 0; ci < nCards; ci++) {
+          var off = an.r * sc * 0.55;
+          var lx = x + rx2 + (r() - 0.5) * 2 * off;
+          var ly = yB + wy + (r() - 0.5) * 1.4 * off;
+          var lz = z + rz2 + (r() - 0.5) * 2 * off;
+          var q = new T.Quaternion().setFromEuler(new T.Euler((r() - 0.5) * 1.6, r() * 6.28, (r() - 0.5) * 1.6));
+          var cardS = an.r * sc * (1.15 + r() * 0.55);
+          var item = { x: lx, y: ly, z: lz, q: q, sx: cardS, sy: cardS, sz: 1, c: leafCardColor(r, dry) };
+          if (dry) leafDryItems.push(item); else leafGreenItems.push(item);
         }
-      }
-      if (r() < 0.35) {
-        var fr2 = 1.4 + r() * 1.4;
-        foliItems.push({ x: x + (r() - 0.5) * 1.2, y: yB + h * 0.92, z: z + (r() - 0.5) * 1.2, sx: fr2, sy: fr2 * 0.7, sz: fr2, ry: r() * 6.28, c: leafColor(r) });
       }
       return true;
     }
-    scatter(Math.floor(CFG.props.trees * 0.65), plantTree, { tag: 'trees', claimR: 1.7, big: true, roadGap: 2.4, vegMin: 0.45 });
+    scatter(Math.round(CFG.props.trees * 0.65 * areaK), plantTree, { tag: 'trees', claimR: 1.7, big: true, roadGap: 2.4, vegMin: 0.45 });
     for (var li = 0; li < lots.length; li++) {
       if (lots[li].type !== 'park') continue;
       var rL = window.RNG.mulberry32(window.RNG.hashCombine(seed, li * 31 + 7, 0x7EE));
@@ -246,13 +329,45 @@ window.Props = (function () {
       }
     }
 
-    // ---------- кусты ----------
-    var bushItems = [];
-    scatter(CFG.props.bushes, function (x, z, r) {
-      var s = window.RNG.range(r, 0.5, 1.3);
-      bushItems.push({ x: x, y: heightAt(x, z) + s * 0.4, z: z, sx: s, sy: s * 0.65, sz: s * (0.8 + r() * 0.4), ry: r() * 6.28, c: leafColor(r) });
+    // ---------- кусты (веточка + кластер листьев-карточек) ----------
+    var branchGeo = new T.CylinderGeometry(0.045, 0.1, 1, 5);
+    var bushTwigItems = [];
+    scatter(Math.round(CFG.props.bushes * areaK), function (x, z, r) {
+      var s = window.RNG.range(r, 0.55, 1.25);
+      var y = heightAt(x, z);
+      var dry = r() < 0.5;
+      bushTwigItems.push({ x: x, y: y + 0.22 * s, z: z, sx: 1.4, sy: 0.62 * s, sz: 1.4, ry: r() * 6.28, rz: (r() - 0.5) * 0.7, c: new T.Color(0.8, 0.78, 0.74) });
+      var n = 5 + ((r() * 5) | 0);
+      for (var i = 0; i < n; i++) {
+        var a = r() * 6.28, rr2 = r() * 0.42 * s;
+        var bx = x + Math.cos(a) * rr2, bz = z + Math.sin(a) * rr2, by = y + (0.3 + r() * 0.42) * s;
+        var cs = s * (0.5 + r() * 0.5);
+        var q = new T.Quaternion().setFromEuler(new T.Euler((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9));
+        var it = { x: bx, y: by, z: bz, q: q, sx: cs, sy: cs, sz: 1, c: leafCardColor(r, dry) };
+        if (dry) leafDryItems.push(it); else leafGreenItems.push(it);
+      }
+      addShadow(x, z, s * 0.75);
       return true;
     }, { tag: 'bushes', claimR: 0.6, roadGap: 1, vegMin: 0.35 });
+
+    // ---------- песчаные наносы (низкие купола у воронок и на пустырях) ----------
+    var driftItems = [];
+    function addDrift(x, z, r) {
+      var s = window.RNG.range(r, 0.9, 2.6);
+      var y = heightAt(x, z);
+      driftItems.push({
+        x: x, y: y - 0.06, z: z, ry: r() * 6.28,
+        rx: (r() - 0.5) * 0.1, rz: (r() - 0.5) * 0.1,
+        sx: s * (1.0 + r() * 0.7), sy: s * (0.16 + r() * 0.14), sz: s * (0.6 + r() * 0.4),
+        c: new T.Color().setHSL(0.09 + r() * 0.02, 0.18 + r() * 0.12, 0.62 + r() * 0.16)
+      });
+      return true;
+    }
+    var nDrifts = Math.round(CFG.props.sandDrifts * areaK);
+    if (craters.length && nDrifts > 0) {
+      scatter(Math.floor(nDrifts * 0.4), addDrift, { tag: 'sandCraters', ring: craters, claimR: 0.3, roadGap: -1 });
+    }
+    scatter(Math.max(0, nDrifts - Math.floor(nDrifts * 0.45)), addDrift, { tag: 'sandDrifts', claimR: 0.3, roadGap: 0.8, vegMin: 0.3 });
 
     prog(0.35);
     await new Promise(function (res) { requestAnimationFrame(res); });
@@ -278,7 +393,7 @@ window.Props = (function () {
     for (var gx = -half + cellS / 2; gx < half; gx += cellS) {
       for (var gz = -half + cellS / 2; gz < half; gz += cellS) {
         var items = [];
-        var target = cellS * cellS * CFG.props.grassPerM2;
+        var target = Math.round(cellS * cellS * CFG.props.grassPerM2);
         for (var gi = 0; gi < target; gi++) {
           var x = gx + (rG() - 0.5) * cellS, z = gz + (rG() - 0.5) * cellS;
           if (veg(x, z) < 0.42) continue;
@@ -308,11 +423,11 @@ window.Props = (function () {
     var paperGeo = new T.PlaneGeometry(0.3, 0.4);
     paperGeo.rotateX(-Math.PI / 2);
     var paperItems = [];
-    scatter(CFG.props.papers, function (x, z, r) {
+    scatter(Math.round(CFG.props.papers * areaK), function (x, z, r) {
       paperItems.push({ x: x, y: heightAt(x, z) + 0.16, z: z, ry: r() * 6.28, sx: 0.8 + r() * 0.6, sz: 0.8 + r() * 0.6 });
       return true;
     }, { tag: 'papers', near: buildings, nearGap: 0.5, nearSpread: 10, claimR: 0.25 });
-    scatter(Math.floor(CFG.props.papers * 0.4), function (x, z, r) {
+    scatter(Math.round(CFG.props.papers * 0.4 * areaK), function (x, z, r) {
       paperItems.push({ x: x, y: heightAt(x, z) + 0.16, z: z, ry: r() * 6.28 });
       return true;
     }, { tag: 'papersRnd', claimR: 0.25 });
@@ -320,14 +435,14 @@ window.Props = (function () {
     var glassGeo = new T.PlaneGeometry(0.15, 0.15);
     glassGeo.rotateX(-Math.PI / 2);
     var glassItems = [];
-    scatter(CFG.props.glass, function (x, z, r) {
+    scatter(Math.round(CFG.props.glass * areaK), function (x, z, r) {
       glassItems.push({ x: x, y: heightAt(x, z) + 0.16, z: z, ry: r() * 6.28, c: new T.Color().setHSL(0.5 + r() * 0.06, 0.2, 0.6 + r() * 0.15) });
       return true;
     }, { tag: 'glass', near: buildings, nearGap: 1, nearSpread: 7, claimR: 0.25 });
 
     var bottleGeo = new T.CylinderGeometry(0.035, 0.042, 0.28, 6);
     var bottleItems = [];
-    scatter(CFG.props.bottles, function (x, z, r) {
+    scatter(Math.round(CFG.props.bottles * areaK), function (x, z, r) {
       var lying = r() < 0.75;
       bottleItems.push({ x: x, y: heightAt(x, z) + (lying ? 0.06 : 0.14), z: z, rz: lying ? Math.PI / 2 : 0, ry: r() * 6.28 });
       return true;
@@ -335,7 +450,7 @@ window.Props = (function () {
 
     var canGeo = new T.CylinderGeometry(0.033, 0.033, 0.12, 8);
     var canItems = [];
-    scatter(CFG.props.cans, function (x, z, r) {
+    scatter(Math.round(CFG.props.cans * areaK), function (x, z, r) {
       var lying = r() < 0.7;
       canItems.push({ x: x, y: heightAt(x, z) + (lying ? 0.045 : 0.06), z: z, rz: lying ? Math.PI / 2 : 0, ry: r() * 6.28, c: new T.Color().setHSL(0.1 + r() * 0.2, 0.1 + r() * 0.25, 0.4 + r() * 0.2) });
       return true;
@@ -344,7 +459,7 @@ window.Props = (function () {
     var tireGeo = new T.TorusGeometry(0.34, 0.13, 8, 16);
     tireGeo.rotateX(Math.PI / 2);
     var tireItems = [];
-    scatter(CFG.props.tires, function (x, z, r) {
+    scatter(Math.round(CFG.props.tires * areaK), function (x, z, r) {
       var flat = r() < 0.8;
       tireItems.push({ x: x, y: heightAt(x, z) + (flat ? 0.14 : 0.36), z: z, rz: flat ? 0 : Math.PI / 2, ry: r() * 6.28 });
       return true;
@@ -352,14 +467,14 @@ window.Props = (function () {
 
     var barrelGeo = new T.CylinderGeometry(0.33, 0.33, 0.92, 12);
     var barrelItems = [];
-    scatter(Math.floor(CFG.props.barrels * 0.7), function (x, z, r) {
+    scatter(Math.round(CFG.props.barrels * 0.7 * areaK), function (x, z, r) {
       var y = heightAt(x, z);
       barrelItems.push({ x: x, y: y + 0.46, z: z, ry: r() * 6.28, c: new T.Color().setHSL(0.05 + r() * 0.05, 0.3 + r() * 0.2, 0.35 + r() * 0.15) });
       boxCollider(x, y, z, 0.7, 0.92, 0.7);
       addShadow(x, z, 0.8);
       return true;
     }, { tag: 'barrelsUp', claimR: 0.8, big: true, roadGap: 0.5 });
-    scatter(Math.floor(CFG.props.barrels * 0.3), function (x, z, r) {
+    scatter(Math.round(CFG.props.barrels * 0.3 * areaK), function (x, z, r) {
       var y = heightAt(x, z);
       var yaw = r() * Math.PI;
       barrelItems.push({ x: x, y: y + 0.34, z: z, rz: Math.PI / 2, ry: yaw, c: new T.Color().setHSL(0.05 + r() * 0.05, 0.3 + r() * 0.2, 0.35 + r() * 0.15) });
@@ -400,8 +515,9 @@ window.Props = (function () {
     var carItems = [];
     var rC = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xCA12));
     var cell = CFG.map.blockSize + CFG.map.roadWidth;
-    var placedCars = 0, attC = CFG.props.cars * 6;
-    while (placedCars < CFG.props.cars && attC-- > 0) {
+    var carTarget = kc(CFG.props.cars);
+    var placedCars = 0, attC = carTarget * 6;
+    while (placedCars < carTarget && attC-- > 0) {
       var vertical = rC() < 0.5;
       var kLine = Math.round(window.RNG.range(rC, -(half / cell - 0.5), (half / cell - 0.5)));
       var line = (kLine + 0.5) * cell;
@@ -433,7 +549,8 @@ window.Props = (function () {
     var armObj = new T.Object3D(); armObj.position.y = 5.55;
     var headObj = new T.Object3D(); headObj.position.set(0, 5.5, 1.5);
     dummy.add(poleObj); dummy.add(armObj); dummy.add(headObj);
-    for (var li2 = 0; li2 < CFG.props.lamps; li2++) {
+    var lampTarget = kc(CFG.props.lamps);
+    for (var li2 = 0; li2 < lampTarget; li2++) {
       var vertical2 = rL() < 0.5;
       var kL = Math.round(window.RNG.range(rL, -(half / cell - 0.5), (half / cell - 0.5)));
       var line2 = (kL + 0.5) * cell;
@@ -481,10 +598,23 @@ window.Props = (function () {
     inst(plankGeo, M.wood, plankItems, { name: 'Planks' });
     inst(rebarGeo, M.rebar, rebarItems, { cast: false, name: 'Rebar' });
     inst(logGeo, M.bark, logItems, { cast: true, name: 'Logs' });
-    inst(trunkGeo, M.bark, trunkItems, { cast: true, name: 'TreeTrunks' });
-    inst(branchGeo, M.bark, branchItems, { cast: true, name: 'TreeBranches' });
-    inst(foliGeo, M.foliage, foliItems, { cast: true, name: 'Foliage' });
-    inst(foliGeo, M.foliage, bushItems, { cast: false, name: 'Bushes' });
+    instVaried(treeDefs.map(function (d) { return d.geo; }), M.bark, trunkItems, { cast: true, name: 'TreeTrunks' });
+    inst(branchGeo, M.bark, bushTwigItems, { cast: true, name: 'BushTwigs' });
+    // листва: карточки-кластеры с alpha-test; тени — через customDepthMaterial
+    var leafGeo = new T.PlaneGeometry(1, 1);
+    var leafDepthGreen = new T.MeshDepthMaterial({
+      depthPacking: T.RGBADepthPacking, map: M.leafMaps.green, alphaTest: 0.38
+    });
+    var leafDepthDry = new T.MeshDepthMaterial({
+      depthPacking: T.RGBADepthPacking, map: M.leafMaps.dry, alphaTest: 0.38
+    });
+    var leavesG = inst(leafGeo, M.leafGreen, leafGreenItems, { cast: true, name: 'LeavesGreen' });
+    if (leavesG) leavesG.customDepthMaterial = leafDepthGreen;
+    var leavesD = inst(leafGeo, M.leafDry, leafDryItems, { cast: true, name: 'LeavesDry' });
+    if (leavesD) leavesD.customDepthMaterial = leafDepthDry;
+    // песчаные наносы: низкие купола
+    var driftGeo = new T.SphereGeometry(1, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2);
+    inst(driftGeo, M.sand, driftItems, { cast: false, name: 'SandDrifts' });
     inst(paperGeo, M.paper, paperItems, { cast: false, name: 'Papers' });
     inst(glassGeo, M.glassShard, glassItems, { cast: false, name: 'Glass' });
     inst(bottleGeo, M.bottle, bottleItems, { cast: false, name: 'Bottles' });

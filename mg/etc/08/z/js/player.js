@@ -23,11 +23,16 @@ window.Player = (function () {
     this.keys = {};
     this.grounded = false;
     this.coyote = 0;
+    this._camY = null;         // сглаженная высота камеры (мягкий подъём по ступеням)
+    this._wasGrounded = false;
     this.bobT = 0;
     this.stepAcc = 0;
     this.locked = false;
     this._q = [];
+    this._q2 = [];
+    this._cand = [];
     this._qb = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 };
+    this._hr = { x0: 0, y0: 0, z0: 0, x1: 0, y1: 0, z1: 0 };
 
     // ---------- боевое состояние ----------
     this.maxHealth = 100;
@@ -133,6 +138,8 @@ window.Player = (function () {
     this.pos.set(this.cfg.spawn.x, w.heightAt(this.cfg.spawn.x, this.cfg.spawn.z + 2), this.cfg.spawn.z + 2);
     this.vel.set(0, 0, 0);
     this.yaw = 0; this.pitch = 0;
+    this._camY = this.pos.y;
+    this._wasGrounded = false;
     this.camera.position.set(this.pos.x, this.pos.y + c.eyeHeight, this.pos.z);
     // полное боевое восстановление
     this.health = this.maxHealth;
@@ -153,6 +160,8 @@ window.Player = (function () {
     this.yaw = 0; this.pitch = 0;
     this.health = this.maxHealth;
     this.alive = true;
+    this._camY = this.pos.y;
+    this._wasGrounded = false;
     this.resetWeapons();
     this.switchWeapon('rifle', true);
     this.camera.position.set(this.pos.x, this.pos.y + c.eyeHeight, this.pos.z);
@@ -173,6 +182,7 @@ window.Player = (function () {
     if (!d) return;
     var w = this.getWorld();
     var c = this.cfg.player;
+    var px0 = this.pos.x, pz0 = this.pos.z;
     if (axisIdx === 0) this.pos.x += d; else this.pos.z += d;
     var b = this.box();
     this._q.length = 0;
@@ -184,6 +194,10 @@ window.Player = (function () {
       // ступени/низкие препятствия игнорируем, сверху висящие — тоже
       if (bb.y1 <= feet + c.stepHeight + 0.02) continue;
       if (bb.y0 >= head - 0.02) continue;
+      // бокс уже перекрывал игрока до сдвига по этой оси — не телепортируем
+      // его на противоположную грань (например, плита над головой)
+      if (axisIdx === 0) { if (bb.x0 < px0 + c.radius && bb.x1 > px0 - c.radius) continue; }
+      else { if (bb.z0 < pz0 + c.radius && bb.z1 > pz0 - c.radius) continue; }
       if (axisIdx === 0) {
         if (d > 0) this.pos.x = bb.x0 - c.radius - 0.001;
         else this.pos.x = bb.x1 + c.radius + 0.001;
@@ -198,13 +212,34 @@ window.Player = (function () {
     }
   };
 
+  // есть ли над уровнем top свободное место под рост игрока (низкие коробки
+  // в пределах шага потолком не считаются)
+  Player.prototype.headroom = function (w, top) {
+    var c = this.cfg.player;
+    var r = c.radius - 0.01;
+    var q = this._hr;
+    q.x0 = this.pos.x - r; q.x1 = this.pos.x + r;
+    q.z0 = this.pos.z - r; q.z1 = this.pos.z + r;
+    q.y0 = top + 0.05; q.y1 = top + c.height - 0.02;
+    this._q2.length = 0;
+    var out = w.grid.query(q, this._q2);
+    for (var i = 0; i < out.length; i++) {
+      var bb = out[i].box;
+      if (!window.GridLib.overlap(q, bb)) continue;
+      if (bb.y1 <= top + c.stepHeight + 0.02) continue;
+      return false;
+    }
+    return true;
+  };
+
   Player.prototype.moveY = function (dy, dt) {
     var w = this.getWorld();
     var c = this.cfg.player;
     var prevFeet = this.pos.y;
     this.pos.y += dy;
 
-    // земля: рельеф + верхушки коробок в пределах шага
+    // земля: рельеф + верхушки коробок в пределах шага; из кандидатов берём
+    // самую высокую, над которой хватает места голове
     var ground = w.heightAt(this.pos.x, this.pos.z);
     var qb = this._qb;
     qb.x0 = this.pos.x - c.radius - 0.1; qb.x1 = this.pos.x + c.radius + 0.1;
@@ -212,10 +247,16 @@ window.Player = (function () {
     qb.y0 = this.pos.y - 1.2; qb.y1 = prevFeet + c.stepHeight + 0.05;
     this._q.length = 0;
     var out = w.grid.query(qb, this._q);
+    var cand = this._cand;
+    cand.length = 0;
     for (var i = 0; i < out.length; i++) {
       var bb = out[i].box;
       if (!window.GridLib.overlapXZ(qb, bb)) continue;
-      if (bb.y1 <= prevFeet + c.stepHeight + 0.02 && bb.y1 > ground) ground = bb.y1;
+      if (bb.y1 <= prevFeet + c.stepHeight + 0.02 && bb.y1 > ground) cand.push(bb.y1);
+    }
+    if (cand.length > 1) cand.sort(function (a, b) { return b - a; });
+    for (var ci = 0; ci < cand.length; ci++) {
+      if (this.headroom(w, cand[ci])) { ground = cand[ci]; break; }
     }
 
     if (this.pos.y <= ground + 0.001) {
@@ -421,6 +462,15 @@ window.Player = (function () {
     this.moveAxis(2, this.vel.z * dt);
     this.moveY(this.vel.y * dt, dt);
 
+    // сглаживание камеры по вертикали: автошаг/ступени лестниц не дёргают вид
+    if (this._camY === null) this._camY = this.pos.y;
+    if (this.grounded && this._wasGrounded && Math.abs(this.pos.y - this._camY) < 0.7) {
+      this._camY += (this.pos.y - this._camY) * Math.min(1, dt * 14);
+    } else {
+      this._camY = this.pos.y;
+    }
+    this._wasGrounded = this.grounded;
+
     // ---------- head-bob + шаги ----------
     var hs = Math.hypot(this.vel.x, this.vel.z);
     var bob = 0;
@@ -434,7 +484,7 @@ window.Player = (function () {
       bob = Math.sin(this.bobT * 2.2) * 0.004;
     }
 
-    this.camera.position.set(this.pos.x, this.pos.y + c.eyeHeight + bob, this.pos.z);
+    this.camera.position.set(this.pos.x, this._camY + c.eyeHeight + bob, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
 
     // ---------- боевой блок ----------

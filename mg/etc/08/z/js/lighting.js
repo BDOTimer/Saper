@@ -127,7 +127,11 @@ window.Lighting = (function () {
     var shaftList = [];
     var rS = window.RNG.mulberry32(window.RNG.hashCombine(ctx.seed, 0x5AF7));
     var cell = CFG.map.blockSize + CFG.map.roadWidth;
-    for (var si = 0; si < L.godRays; si++) {
+    var sizeK = ctx.sizeK || 1;
+    var half = CFG.map.size / 2;
+    var rayCount = Math.max(3, Math.round(L.godRays * sizeK));
+    var kMaxLine = half / cell - 0.5;
+    for (var si = 0; si < rayCount; si++) {
       var w = window.RNG.range(rS, 3.5, 8), h = window.RNG.range(rS, 10, 20);
       var g = new T.PlaneGeometry(w, h);
       var m = new T.MeshBasicMaterial({
@@ -136,8 +140,8 @@ window.Lighting = (function () {
       });
       var mesh = new T.Mesh(g, m);
       var onX = rS() < 0.5;
-      var line = (Math.floor(window.RNG.range(rS, -2.4, 2.4)) + 0.5) * cell;
-      var along = window.RNG.range(rS, -95, 95);
+      var line = (Math.floor(window.RNG.range(rS, -kMaxLine, kMaxLine)) + 0.5) * cell;
+      var along = window.RNG.range(rS, -half + 30, half - 30);
       mesh.position.set(onX ? line : along, h * 0.55, onX ? along : line);
       mesh.rotation.y = az + Math.PI / 2;
       mesh.renderOrder = 6;
