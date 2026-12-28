@@ -221,8 +221,10 @@ window.City = (function () {
     // не дошёл до отверстия — при большем отступе голова бьётся о плиту
     var STAIR_W = 1.15, HEAD_LEAD = 0.25;
     var HK = 2.05, ROOF_SLOPE = 0.62;               // стенка чердака и уклон ската
-    var OVER = 0.16;                                 // свес крыши
-    var SLAB_PRO = 0.05;                             // выступ плит за фасад
+    var EAVE_OVER = 0.28;                            // свес крыши за внешнюю грань стены
+    var GABLE_DROP = 0.07;                           // фронтон чуть ниже ската (крыша лежит на нём, без совпадающих плоскостей)
+    var SLAB_PRO = t / 2 + 0.05;                     // плита выступает на 5 см за внешнюю грань стены
+    var WALL_TRIM = 0.03;                            // верх стен утоплен в плиту (нет z-fighting с полом)
 
     var SINK = new Sink(T, tiles, Math.max(128, CFG.map.size / 8));
     var graffitiPlanes = [];
@@ -291,12 +293,13 @@ window.City = (function () {
       var wallMat = pickWallMat(rr);
 
       // стены: 0: -Z, 1: +Z (ax 'x'), 2: -X, 3: +X (ax 'z')
+      // по всей внешней ширине (включая углы t×t), чтобы на углах не было щелей
       var profs = [wallProfile(rr, dmg), wallProfile(rr, dmg), wallProfile(rr, dmg), wallProfile(rr, dmg)];
       var walls = [
-        { ax: 'x', line: pz - hd, out: -1, a0: px - hw, L: w, prof: profs[0] },
-        { ax: 'x', line: pz + hd, out: 1, a0: px - hw, L: w, prof: profs[1] },
-        { ax: 'z', line: px - hw, out: -1, a0: pz - hd, L: d, prof: profs[2] },
-        { ax: 'z', line: px + hw, out: 1, a0: pz - hd, L: d, prof: profs[3] }
+        { ax: 'x', line: pz - hd, out: -1, a0: px - hw - t / 2, L: w + t, prof: profs[0] },
+        { ax: 'x', line: pz + hd, out: 1, a0: px - hw - t / 2, L: w + t, prof: profs[1] },
+        { ax: 'z', line: px - hw, out: -1, a0: pz - hd - t / 2, L: d + t, prof: profs[2] },
+        { ax: 'z', line: px + hw, out: 1, a0: pz - hd - t / 2, L: d + t, prof: profs[3] }
       ];
 
       // бокс вдоль стены wl на линии line (по умолчанию совпадает с осью стены)
@@ -319,8 +322,9 @@ window.City = (function () {
         else moundAt(wl.line + off, a, across, alongLen, sy, heightAt(wl.line + off, a));
       }
 
-      // ----- стены с проёмами -----
+      // ----- разметка стен: простенки и пролёты с проёмами (геометрия — по этажам ниже) -----
       var doorWall = (rr() * 4) | 0;
+      var layout = [];
       for (var wi = 0; wi < 4; wi++) {
         var wl = walls[wi];
         var L = wl.L, a0 = wl.a0;
@@ -329,26 +333,21 @@ window.City = (function () {
         var winW = module * 0.52;
         var pierW = module - winW;
         var doorBay = doorWall === wi ? Math.min(n - 1, (rr() * n) | 0) : -1;
+        var piers = [], bays = [];
 
         // простенки (n+1): крайние — половинной ширины
-        var pierCut = [];
         for (var p = 0; p <= n; p++) {
           var isEdge = (p === 0 || p === n);
           var pw = isEdge ? pierW / 2 : pierW;
           var pa = isEdge ? (p === 0 ? a0 + pw / 2 : a0 + L - pw / 2) : a0 + p * module;
           var pc = Y0 + Math.min(1, wl.prof((pa - a0) / L) * (0.97 + rr() * 0.06)) * Htot;
-          pierCut.push(pc);
-          if (pc < Y0 + 0.45) {
+          var skipPier = pc < Y0 + 0.45;
+          if (skipPier) {
             if (rr() < 0.7) {
               wallMound(wl, pa, pw + module * 0.45, RNG.range(rr, 1.2, 2.0), RNG.range(rr, 0.5, 1.15));
             }
-            continue;
           }
-          for (var pf = 0; pf < nStoreys; pf++) {
-            var pyLo = Y0 + pf * fh;
-            if (pc <= pyLo + 0.02) break;
-            wallSolid(wl, wallMat, pa - pw / 2, pa + pw / 2, pyLo, Math.min(pyLo + fh, pc), t, null);
-          }
+          piers.push({ a0: pa - pw / 2, a1: pa + pw / 2, pc: pc, skip: skipPier });
         }
 
         // ячейки (пролёты) между простенками
@@ -356,9 +355,10 @@ window.City = (function () {
           var bayA0 = a0 + b * module, bayMid = bayA0 + module / 2;
           var oL = bayMid - winW / 2, oR = bayMid + winW / 2;
           var bayCut = Y0 + wl.prof((bayMid - a0) / L) * Htot;
+          var floors = [];
           for (var f = 0; f < nStoreys; f++) {
             var yF = Y0 + f * fh;
-            if (bayCut <= yF + 0.02) break;
+            if (bayCut <= yF + 0.02) { floors.push(null); continue; }
             var kind;
             if (f === 0) {
               if (doorBay === b) kind = 'door';
@@ -370,11 +370,9 @@ window.City = (function () {
               kind = rr() < 0.14 ? 'blind' : 'window';
             }
             if (kind === 'blind') {
-              wallSolid(wl, wallMat, oL, oR, yF, Math.min(yF + fh, bayCut), t, null);
-              if (f === 0 && bayCut >= yF + 2.5 && rr() < 0.8) {
-                var gw = Math.min(GRAF_W, module * 0.9), gh = gw * GRAF_H / GRAF_W;
-                addGraffiti(wl, bayMid, yF + 1.3, gw, gh, wl.line, t);
-              }
+              var graf = f === 0 && bayCut >= yF + 2.5 && rr() < 0.8;
+              var gw = Math.min(GRAF_W, module * 0.9), gh = gw * GRAF_H / GRAF_W;
+              floors.push({ kind: 'blind', oL: oL, oR: oR, cut: bayCut, bayMid: bayMid, yF: yF, graf: graf, gw: gw, gh: gh });
               continue;
             }
             var sill, openH;
@@ -383,25 +381,16 @@ window.City = (function () {
             else { sill = 0; openH = 2.28; }
             if (sill + openH > fh - 0.14) openH = fh - 0.14 - sill;
             var o0 = yF + sill, o1 = o0 + openH;
-            if (bayCut < o1) {
-              // срез стены прошёл по проёму — сплошной кусок до среза
-              wallSolid(wl, wallMat, oL, oR, yF, bayCut, t, null);
-              continue;
-            }
-            // подоконная часть (до низа проёма)
-            if (sill > 0.02) wallSolid(wl, wallMat, oL, oR, yF, o0, t, null);
-            // над проёмом (до потолка этажа / среза)
-            var yTopPiece = Math.min(yF + fh, bayCut);
-            if (yTopPiece > o1 + 0.02) wallSolid(wl, wallMat, oL, oR, o1, yTopPiece, t, null);
-            // бетонные подоконник и перемычка (выступают на 4–5 см, без коллайдеров)
-            if (sill > 0.02) wallSolid(wl, 'concrete', oL - 0.07, oR + 0.07, o0 - 0.07, o0, t + 0.09, false);
-            if (bayCut >= o1 + 0.18) wallSolid(wl, 'concrete', oL - 0.07, oR + 0.07, o1, o1 + 0.15, t + 0.08, false);
+            floors.push({ kind: kind, oL: oL, oR: oR, cut: bayCut, bayMid: bayMid, yF: yF, sill: sill, o0: o0, o1: o1 });
           }
+          bays.push({ oL: oL, oR: oR, bayCut: bayCut, floors: floors });
         }
+        layout.push({ piers: piers, bays: bays });
       }
 
       // ----- цоколь и пол 1 этажа -----
-      var padX0 = px - hw + t, padX1 = px + hw - t, padZ0 = pz - hd + t, padZ1 = pz + hd - t;
+      // пол — до внутренних граней стен (без щели вдоль стен)
+      var padX0 = px - hw + t / 2, padX1 = px + hw - t / 2, padZ0 = pz - hd + t / 2, padZ1 = pz + hd - t / 2;
       SINK.box('concrete', padX0, Y0 - 0.25, padZ0, padX1, Y0, padZ1);
       addCollider({ x0: padX0, y0: Y0 - 0.25, z0: padZ0, x1: padX1, y1: Y0, z1: padZ1 }, LAYERS.BUILDING, { noCover: true });
       for (var si = 0; si < 4; si++) {
@@ -436,53 +425,220 @@ window.City = (function () {
         holes[fl + 1] = { x0: hx0, x1: hx1, z0: zLo, z1: zHi };
       }
 
-      // ----- плиты перекрытий -----
+      // ----- плиты и опоры -----
+      // Плита уровня sf стоит на стенах этажа ниже: куски без двух опор/соседей
+      // отваливаются. Стены этажа f ≥ 1 строятся только там, где под ними есть
+      // плита. Верх стен утоплен в плиту (WALL_TRIM) — нет совпадающих плоскостей.
       var topF = nStoreys;
       var SX0 = px - hw - SLAB_PRO, SX1 = px + hw + SLAB_PRO;
       var SZ0 = pz - hd - SLAB_PRO, SZ1 = pz + hd + SLAB_PRO;
-      function emitSlab(x0, z0, x1, z1, Ys) {
-        if (x1 - x0 < 0.04 || z1 - z0 < 0.04) return;
-        SINK.box('concrete', x0, Ys - ts, z0, x1, Ys, z1);
-        addCollider({ x0: x0, y0: Ys - ts, z0: z0, x1: x1, y1: Ys, z1: z1 }, LAYERS.BUILDING, { noCover: true });
-      }
-      function slabWithHole(x0, z0, x1, z1, Ys, h) {
-        if (!h || x1 <= h.x0 || x0 >= h.x1 || z1 <= h.z0 || z0 >= h.z1) { emitSlab(x0, z0, x1, z1, Ys); return; }
-        if (x0 < h.x0) emitSlab(x0, z0, h.x0, z1, Ys);
-        if (x1 > h.x1) emitSlab(h.x1, z0, x1, z1, Ys);
-        var cx0 = Math.max(x0, h.x0), cx1 = Math.min(x1, h.x1);
-        if (z0 < h.z0) emitSlab(cx0, z0, cx1, h.z0, Ys);
-        if (z1 > h.z1) emitSlab(cx0, h.z1, cx1, z1, Ys);
-      }
       var mx = px, mz = pz;
-      for (var sf = 1; sf <= topF; sf++) {
-        var Ys = Y0 + sf * fh;
+      var wallTop = [];      // wallTop[wi][f] — отрезки стен {a0,a1,top} этажа f
+      var alivePier = [], aliveBay = [];
+      for (var w0 = 0; w0 < 4; w0++) {
+        wallTop.push([]);
+        alivePier.push(layout[w0].piers.map(function () { return true; }));
+        aliveBay.push(layout[w0].bays.map(function () { return true; }));
+        for (var f0 = 0; f0 < nStoreys; f0++) wallTop[w0].push([]);
+      }
+      var slabRects = [];    // slabRects[sf] — уцелевшие куски плиты уровня sf
+
+      // доля отрезка [a0,a1] стены wi этажа f, доходящая до низа плиты Ys
+      function wallFrac(wi2, f2, aMin, aMax, Ys2) {
+        var len = aMax - aMin;
+        if (len <= 0.001) return 0;
+        var segs = wallTop[wi2][f2], s = 0, minTop = Ys2 - ts - 0.005;
+        for (var i = 0; i < segs.length; i++) {
+          var g = segs[i];
+          if (g.top < minTop) continue;
+          var lo = Math.max(aMin, g.a0), hi = Math.min(aMax, g.a1);
+          if (hi > lo) s += hi - lo;
+        }
+        return Math.min(1, s / len);
+      }
+      // доля отрезка стены, под которым есть плита (выборка по линии стены)
+      function lineSlabFrac(rects, wl2, aMin, aMax) {
+        if (!rects || !rects.length) return 0;
+        var M = 5, hit = 0, eps = 0.03;
+        for (var i = 0; i < M; i++) {
+          var a = aMin + (aMax - aMin) * (i + 0.5) / M;
+          var x = wl2.ax === 'x' ? a : wl2.line, z = wl2.ax === 'x' ? wl2.line : a;
+          for (var r = 0; r < rects.length; r++) {
+            var rc = rects[r];
+            if (x >= rc.x0 - eps && x <= rc.x1 + eps && z >= rc.z0 - eps && z <= rc.z1 + eps) { hit++; break; }
+          }
+        }
+        return hit / M;
+      }
+      function emitSlab(x0, z0, x1, z1, Ys2) {
+        if (x1 - x0 < 0.04 || z1 - z0 < 0.04) return;
+        SINK.box('concrete', x0, Ys2 - ts, z0, x1, Ys2, z1);
+        addCollider({ x0: x0, y0: Ys2 - ts, z0: z0, x1: x1, y1: Ys2, z1: z1 }, LAYERS.BUILDING, { noCover: true });
+      }
+      // прямоугольные куски плиты с отверстием под лестницу
+      function addSlabCands(list, x0, z0, x1, z1, h) {
+        function add(ax0, az0, ax1, az1) {
+          if (ax1 - ax0 < 0.04 || az1 - az0 < 0.04) return;
+          list.push({ x0: ax0, z0: az0, x1: ax1, z1: az1 });
+        }
+        if (!h || x1 <= h.x0 || x0 >= h.x1 || z1 <= h.z0 || z0 >= h.z1) { add(x0, z0, x1, z1); return; }
+        if (x0 < h.x0) add(x0, z0, h.x0, z1);
+        if (x1 > h.x1) add(h.x1, z0, x1, z1);
+        var cx0 = Math.max(x0, h.x0), cx1 = Math.min(x1, h.x1);
+        if (z0 < h.z0) add(cx0, z0, cx1, h.z0);
+        if (z1 > h.z1) add(cx0, h.z1, cx1, z1);
+      }
+      // соседство двух кусков плиты по общей грани (не менее половины меньшей стороны)
+      function slabAdjacent(a, b) {
+        var ex = 0.005, ov;
+        if (Math.abs(a.x1 - b.x0) < ex || Math.abs(b.x1 - a.x0) < ex) {
+          ov = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+          if (ov > 0.2 && ov >= 0.5 * Math.min(a.z1 - a.z0, b.z1 - b.z0)) return true;
+        }
+        if (Math.abs(a.z1 - b.z0) < ex || Math.abs(b.z1 - a.z0) < ex) {
+          ov = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+          if (ov > 0.2 && ov >= 0.5 * Math.min(a.x1 - a.x0, b.x1 - b.x0)) return true;
+        }
+        return false;
+      }
+      // что из кусков плиты уцелело: нужно ≥2 опорных стен по периметру здания,
+      // кусок держится при 2 опорных сторонах, узком свесе ≤1.6 м или
+      // опоре + соседях (score + 0.6·соседей ≥ 1)
+      function resolveSlab(cands, f2, Ys2) {
+        var n = cands.length, i, j, c;
+        if (!n) return [];
+        var wFrac = [0, 0, 0, 0], nSup = 0;
+        for (i = 0; i < 4; i++) {
+          var wa = walls[i];
+          wFrac[i] = wallFrac(i, f2, wa.a0, wa.a0 + wa.L, Ys2);
+          if (wFrac[i] >= 0.22) nSup++;
+        }
+        if (nSup < 2) return [];
+        for (i = 0; i < n; i++) {
+          c = cands[i];
+          var s0 = 0, s1 = 0, s2 = 0, s3 = 0;
+          if (Math.abs(c.z0 - (pz - hd)) < 0.35) s0 = wallFrac(0, f2, c.x0, c.x1, Ys2);
+          if (Math.abs(c.z1 - (pz + hd)) < 0.35) s1 = wallFrac(1, f2, c.x0, c.x1, Ys2);
+          if (Math.abs(c.x0 - (px - hw)) < 0.35) s2 = wallFrac(2, f2, c.z0, c.z1, Ys2);
+          if (Math.abs(c.x1 - (px + hw)) < 0.35) s3 = wallFrac(3, f2, c.z0, c.z1, Ys2);
+          c.score = s0 + s1 + s2 + s3;
+          var nFull = 0, minCant = 1e9, dx = c.x1 - c.x0, dz = c.z1 - c.z0;
+          if (s0 >= 0.5) { nFull++; minCant = Math.min(minCant, dz); }
+          if (s1 >= 0.5) { nFull++; minCant = Math.min(minCant, dz); }
+          if (s2 >= 0.5) { nFull++; minCant = Math.min(minCant, dx); }
+          if (s3 >= 0.5) { nFull++; minCant = Math.min(minCant, dx); }
+          var onSupWall = (s0 >= 0.5 && wFrac[0] >= 0.22) || (s1 >= 0.5 && wFrac[1] >= 0.22) ||
+                          (s2 >= 0.5 && wFrac[2] >= 0.22) || (s3 >= 0.5 && wFrac[3] >= 0.22);
+          c.alive = (nFull >= 2) || (c.score >= 0.8 && minCant <= 1.6) || onSupWall;
+        }
+        var changed = true, guard = 0;
+        while (changed && guard++ < 8) {
+          changed = false;
+          for (i = 0; i < n; i++) {
+            c = cands[i];
+            if (c.alive) continue;
+            var nb = 0;
+            for (j = 0; j < n; j++) if (j !== i && cands[j].alive && slabAdjacent(c, cands[j])) nb++;
+            if (c.score + 0.6 * nb >= 1.0) { c.alive = true; changed = true; }
+          }
+        }
+        var out = [];
+        for (i = 0; i < n; i++) {
+          if (cands[i].alive) out.push({ x0: cands[i].x0, z0: cands[i].z0, x1: cands[i].x1, z1: cands[i].z1 });
+        }
+        return out;
+      }
+
+      // ----- этажи: стены (опираются на плиту снизу) и плиты (опираются на стены снизу) -----
+      for (var flr = 0; flr < nStoreys; flr++) {
+        var yFl = Y0 + flr * fh;
+        var yCeil = yFl + fh - WALL_TRIM;
+        for (var wj = 0; wj < 4; wj++) {
+          var wlj = walls[wj], lay = layout[wj];
+          var segsJ = wallTop[wj][flr];
+          for (var pi2 = 0; pi2 < lay.piers.length; pi2++) {
+            var pr = lay.piers[pi2];
+            if (!alivePier[wj][pi2]) continue;
+            if (pr.skip || pr.pc <= yFl + 0.02) { alivePier[wj][pi2] = false; continue; }
+            if (flr > 0 && lineSlabFrac(slabRects[flr], wlj, pr.a0, pr.a1) < 0.5) { alivePier[wj][pi2] = false; continue; }
+            var topP = Math.min(yCeil, pr.pc);
+            wallSolid(wlj, wallMat, pr.a0, pr.a1, yFl, topP, t, null);
+            segsJ.push({ a0: pr.a0, a1: pr.a1, top: topP });
+          }
+          for (var bi = 0; bi < lay.bays.length; bi++) {
+            var bay = lay.bays[bi];
+            if (!aliveBay[wj][bi]) continue;
+            var bfl = bay.floors[flr];
+            if (!bfl || bfl.cut <= yFl + 0.02) { aliveBay[wj][bi] = false; continue; }
+            if (flr > 0 && lineSlabFrac(slabRects[flr], wlj, bfl.oL, bfl.oR) < 0.5) { aliveBay[wj][bi] = false; continue; }
+            var topB = Math.min(yCeil, bfl.cut);
+            if (bfl.kind === 'blind') {
+              wallSolid(wlj, wallMat, bfl.oL, bfl.oR, yFl, topB, t, null);
+              if (bfl.graf) addGraffiti(wlj, bfl.bayMid, yFl + 1.3, bfl.gw, bfl.gh, wlj.line, t);
+              segsJ.push({ a0: bfl.oL, a1: bfl.oR, top: topB });
+              continue;
+            }
+            if (bfl.cut < bfl.o1) {
+              // срез стены прошёл по проёму — сплошной кусок до среза
+              wallSolid(wlj, wallMat, bfl.oL, bfl.oR, yFl, bfl.cut, t, null);
+              segsJ.push({ a0: bfl.oL, a1: bfl.oR, top: bfl.cut });
+              continue;
+            }
+            // подоконная часть (до низа проёма)
+            if (bfl.sill > 0.02) {
+              wallSolid(wlj, wallMat, bfl.oL, bfl.oR, yFl, bfl.o0, t, null);
+              // бетонный подоконник: верх на 2 см выше низа проёма — не совпадает с торцом стены
+              wallSolid(wlj, 'concrete', bfl.oL - 0.07, bfl.oR + 0.07, bfl.o0 - 0.07, bfl.o0 + 0.02, t + 0.09, false);
+            }
+            // над проёмом (до потолка этажа / среза); перемычка начинается на 2 см ниже верха проёма
+            if (topB > bfl.o1 + 0.02) {
+              wallSolid(wlj, wallMat, bfl.oL, bfl.oR, bfl.o1, topB, t, null);
+              if (bfl.cut >= bfl.o1 + 0.18) wallSolid(wlj, 'concrete', bfl.oL - 0.07, bfl.oR + 0.07, bfl.o1 - 0.02, bfl.o1 + 0.15, t + 0.08, false);
+            }
+            segsJ.push({ a0: bfl.oL, a1: bfl.oR, top: topB });
+          }
+        }
+        // плита перекрытия на уровне sf = flr + 1
+        var sf = flr + 1;
+        var Ys = yFl + fh;
         var hole = holes[sf] || null;
+        var cands = [];
         if (sf === topF && !hasAttic) {
           // верхняя плита без чердака: 2×2 куска, часть может быть обрушена
           var keepP = Math.min(0.55, dmg * 0.5);
           var xs = [SX0, mx, SX1], zs = [SZ0, mz, SZ1];
           for (var ix = 0; ix < 2; ix++) for (var iz = 0; iz < 2; iz++) {
             if (rr() < keepP) continue;
-            slabWithHole(xs[ix], zs[iz], xs[ix + 1], zs[iz + 1], Ys, hole);
+            addSlabCands(cands, xs[ix], zs[iz], xs[ix + 1], zs[iz + 1], hole);
           }
         } else {
-          slabWithHole(SX0, SZ0, SX1, SZ1, Ys, hole);
+          addSlabCands(cands, SX0, SZ0, SX1, SZ1, hole);
         }
+        var kept = resolveSlab(cands, flr, Ys);
+        slabRects[sf] = kept;
+        for (var ki = 0; ki < kept.length; ki++) emitSlab(kept[ki].x0, kept[ki].z0, kept[ki].x1, kept[ki].z1, Ys);
       }
 
-      // ----- чердак: фронтоны, стены под скатами, двускатная крыша -----
+      // ----- чердак: опирается на верхнюю плиту; крыша лежит на стенах и фронтонах -----
       var Ytop = Y0 + nStoreys * fh;
-      var ridgeAlongX = w >= d;
-      var shortSpan = ridgeAlongX ? d : w;
-      var longSpan = ridgeAlongX ? w : d;
-      var ridgeRise = (shortSpan / 2) * ROOF_SLOPE;
       var roofTopY = Ytop;
       if (hasAttic) {
+        var topRects = slabRects[topF] || [];
         var dmgA = Math.min(1, dmg * 1.05 + 0.05);
+        var ridgeAlongX = w >= d;
+        var shortSpan = ridgeAlongX ? d : w;
+        var longSpan = ridgeAlongX ? w : d;
+        var halfSpan = shortSpan / 2 + t / 2;       // от конька до внешней грани стены
+        var ridgeRise = ROOF_SLOPE * halfSpan;
         var Yridge = Ytop + HK + ridgeRise;
         roofTopY = Yridge;
-        // длинные стены (параллельны коньку) — глухие, высотой HK
+        var halfSp = halfSpan + EAVE_OVER;           // полуширина ската со свесом
+        var Yeave = Yridge - ROOF_SLOPE * halfSp;
+
+        // длинные стены (параллельны коньку) — глухие, высотой HK, по внешнему контуру;
+        // модуль стены ставится только там, где под ним есть плита чердачного пола
         var profE0 = wallProfile(rr, dmgA), profE1 = wallProfile(rr, dmgA);
+        var atticWallH = [[], []];
         for (var ew = 0; ew < 2; ew++) {
           var wlE = ridgeAlongX ? walls[ew] : walls[2 + ew];
           var profE = ew === 0 ? profE0 : profE1;
@@ -493,12 +649,18 @@ window.City = (function () {
             var ea0 = wlE.a0 + e * modE, ea1 = ea0 + modE;
             var eFrac = profE(((ea0 + ea1) / 2 - wlE.a0) / wlE.L);
             var eH = HK * Math.min(1, eFrac * (0.97 + rr() * 0.06));
-            if (eH < 0.25) continue;
-            wBox(wlE, wallMat, ea0, ea1, Ytop, Ytop + eH, tA, lineE, null);
+            var hVal = 0;
+            if (eH >= 0.25 && lineSlabFrac(topRects, wlE, ea0, ea1) >= 0.5) {
+              wBox(wlE, wallMat, ea0, ea1, Ytop, Ytop + eH, tA, lineE, null);
+              hVal = eH;
+            }
+            atticWallH[ew].push({ a0: ea0, a1: ea1, h: hVal });
           }
         }
-        // торцевые стены-фронтоны (перпендикулярны коньку): треугольник с вырезом по срезу
+        // торцевые стены-фронтоны (перпендикулярны коньку): треугольник с вырезом по срезу;
+        // верхние углы чуть ниже ската — крыша лежит на фронтоне без совпадающих плоскостей
         var profG0 = wallProfile(rr, dmgA), profG1 = wallProfile(rr, dmgA);
+        var gableCut = [-1e9, -1e9];
         for (var gw = 0; gw < 2; gw++) {
           var wlG = ridgeAlongX ? walls[2 + gw] : walls[gw];
           var profG = gw === 0 ? profG0 : profG1;
@@ -506,10 +668,12 @@ window.City = (function () {
           var cutG = Ytop + (HK + ridgeRise) * gfrac;
           var lineG = wlG.line + wlG.out * (t - tA) / 2;
           var ga0 = wlG.a0, ga1 = wlG.a0 + wlG.L, gam = (ga0 + ga1) / 2;
-          var poly = [[ga0, Ytop], [ga1, Ytop], [ga1, Ytop + HK], [gam, Ytop + HK + ridgeRise], [ga0, Ytop + HK]];
+          if (cutG < Ytop + 0.3 || lineSlabFrac(topRects, wlG, ga0, ga1) < 0.4) continue;
+          var poly = [[ga0, Ytop], [ga1, Ytop], [ga1, Ytop + HK - GABLE_DROP], [gam, Yridge], [ga0, Ytop + HK - GABLE_DROP]];
           poly = clipTop(poly, cutG);
           if (poly.length >= 3) {
             SINK.prism(wallMat, wlG.ax, lineG, tA, poly);
+            gableCut[gw] = cutG;
             // коллайдер — по высоте карниза (выше всё равно не пройти)
             var cbh = Math.min(HK, cutG - Ytop);
             if (cbh > 0.1) {
@@ -523,20 +687,38 @@ window.City = (function () {
             }
           }
         }
-        // скаты крыши (ржавый гофролист), вдоль конька — сегменты с обрушением
-        var Yeave = Ytop + HK - 0.06;
-        var halfSp = shortSpan / 2 + OVER;
-        var dYr = Yridge - Yeave;
-        var sLen = Math.hypot(halfSp, dYr);
-        var nSeg = Math.max(2, Math.round((longSpan + 2 * OVER) / 3.2));
-        var segL = (longSpan + 2 * OVER) / nSeg;
-        var along0 = (ridgeAlongX ? px : pz) - longSpan / 2 - OVER;
+        // скаты крыши (ржавый гофролист): плоскость ската проходит через конёк и
+        // верх внешней грани длинной стены; сегмент остаётся, только если под ним
+        // целы обе длинные стены (или фронтон на свесе) — крыша не висит в воздухе
+        var longHalf = longSpan / 2 + t / 2;
+        var alongA = longHalf + EAVE_OVER;
+        var alongLen = 2 * alongA;
+        var nSeg = Math.max(2, Math.round(alongLen / 3.2));
+        var segL = alongLen / nSeg;
+        var centerAlong = ridgeAlongX ? px : pz;
+        var along0 = centerAlong - alongA;
         var perpC = ridgeAlongX ? pz : px;
+        var sLen = Math.hypot(halfSp, Yridge - Yeave);
+        var wallSpanA = centerAlong - longHalf, wallSpanB = centerAlong + longHalf;
+        var atticHAt = function (ew2, al) {
+          if (al < wallSpanA || al > wallSpanB) return -1;
+          var arr = atticWallH[ew2];
+          for (var i = 0; i < arr.length; i++) if (al >= arr[i].a0 && al <= arr[i].a1) return arr[i].h;
+          return 0;
+        };
+        var roofSupported = function (al) {
+          if (al < wallSpanA) return gableCut[0] >= Ytop + HK - 0.12;
+          if (al > wallSpanB) return gableCut[1] >= Ytop + HK - 0.12;
+          if (atticHAt(0, al) < HK - 0.22 || atticHAt(1, al) < HK - 0.22) return false;
+          return true;
+        };
         for (var rs = 0; rs < 2; rs++) {
           var sgn = rs === 0 ? -1 : 1;
+          var wlC = ridgeAlongX ? walls[rs] : walls[2 + rs];
           for (var sg = 0; sg < nSeg; sg++) {
-            if (rr() < dmgA * 0.85) continue;
             var al0 = along0 + sg * segL, al1 = al0 + segL;
+            if (!roofSupported(al0 + 0.12) || !roofSupported((al0 + al1) / 2) || !roofSupported(al1 - 0.12)) continue;
+            if (rr() < dmgA * 0.4) continue;
             var A, B, C, D;
             if (ridgeAlongX) {
               if (sgn > 0) { A = [al0, Yeave, perpC + halfSp]; B = [al1, Yeave, perpC + halfSp]; }
@@ -548,16 +730,13 @@ window.City = (function () {
               C = [perpC, Yridge, B[2]]; D = [perpC, Yridge, A[2]];
             }
             SINK.quad('roof', [A, B, C, D], [[sg * segL, 0], [(sg + 1) * segL, 0], [(sg + 1) * segL, sLen], [sg * segL, sLen]]);
+            // невидимый «карниз» вдоль свеса этого сегмента: нельзя запрыгнуть/провалиться сквозь скат
+            var lineC = wlC.line + wlC.out * 0.1;
+            var cth = t + 0.3;
+            var cy0 = Ytop + HK - 0.05, cy1 = Ytop + HK + 0.45;
+            if (wlC.ax === 'x') addCollider({ x0: al0, y0: cy0, z0: lineC - cth / 2, x1: al1, y1: cy1, z1: lineC + cth / 2 }, LAYERS.BUILDING, { noCover: true });
+            else addCollider({ x0: lineC - cth / 2, y0: cy0, z0: al0, x1: lineC + cth / 2, y1: cy1, z1: al1 }, LAYERS.BUILDING, { noCover: true });
           }
-        }
-        // невидимые «карнизы» вдоль длинных стен: нельзя запрыгнуть/провалиться сквозь скат
-        for (var sc = 0; sc < 2; sc++) {
-          var wlC = ridgeAlongX ? walls[sc] : walls[2 + sc];
-          var lineC = wlC.line + wlC.out * 0.1;
-          var cth = t + 0.3;
-          var cy0 = Ytop + HK - 0.05, cy1 = Ytop + HK + 0.45;
-          if (wlC.ax === 'x') addCollider({ x0: wlC.a0 - OVER, y0: cy0, z0: lineC - cth / 2, x1: wlC.a0 + wlC.L + OVER, y1: cy1, z1: lineC + cth / 2 }, LAYERS.BUILDING, { noCover: true });
-          else addCollider({ x0: lineC - cth / 2, y0: cy0, z0: wlC.a0 - OVER, x1: lineC + cth / 2, y1: cy1, z1: wlC.a0 + wlC.L + OVER }, LAYERS.BUILDING, { noCover: true });
         }
       }
 
