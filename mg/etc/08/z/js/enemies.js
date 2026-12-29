@@ -1,9 +1,11 @@
 // ============================================================
 //  ВРАГИ — три типа, всё процедурно, всё в классах.
 //
-//    Enemy        — процедурное тело из примитивов (у каждого
-//                   врага свой рост, оттенки формы, снаряжение),
-//                   хитзоны (голова/тело/ноги), ИИ-автомат:
+//    Enemy        — тело из модуля EnemyModels (качественные
+//                   сборные фигуры: штурмовик, автоматчик,
+//                   пистолетчик; у каждого врага свой рост и
+//                   оттенок снаряжения), хитзоны (голова/тело/ноги),
+//                   ИИ-автомат:
 //                   Укрытие → Выглянул → Прицел → Огонь →
 //                   Отход / Перебежка. Физика: AABB-выталкивание
 //                   + heightfield, автошаг на низкие препятствия.
@@ -19,12 +21,6 @@
 // ============================================================
 
 window.Enemy = class Enemy {
-
-  static PALETTES = {
-    shotgun: { jacket: 0x6e3f2e, pants: 0x3d3a35, helm: 0x4a453e },  // кожаная куртка
-    rifle:   { jacket: 0x57603e, pants: 0x3c4034, helm: 0x47513a },  // олива
-    pistol:  { jacket: 0x49536a, pants: 0x33363c, helm: 0x3f4450 }   // серо-синий
-  };
 
   constructor(mgr, type, x, z, rng, cover) {
     this.mgr = mgr;
@@ -57,6 +53,7 @@ window.Enemy = class Enemy {
     this._flashT = 0;
     this._flashOn = false;
     this.mats = [];
+    this.flashMats = null;
 
     // отдача оружия и анимация помпы/затвора
     this.recRot = 0; this.recRotVel = 0;
@@ -85,76 +82,19 @@ window.Enemy = class Enemy {
     this._qa = [];
   }
 
-  // ---------------- процедурное тело ----------------
-
-  _tint(hex, rng) {
-    const c = new THREE.Color(hex);
-    c.offsetHSL((rng() - 0.5) * 0.02, (rng() - 0.5) * 0.12, (rng() - 0.5) * 0.09);
-    return new THREE.MeshStandardMaterial({ color: c, roughness: 0.92, metalness: 0.05, flatShading: true });
-  }
-
-  _box(w, h, d, mat, x, y, z, parent) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(x, y, z);
-    m.castShadow = true;
-    parent.add(m);
-    return m;
-  }
+  // ---------------- тело (модуль EnemyModels) ----------------
 
   _buildBody(rng) {
-    const pal = Enemy.PALETTES[this.type];
-    const mJacket = this._tint(pal.jacket, rng);
-    const mPants = this._tint(pal.pants, rng);
-    const mHelm = this._tint(pal.helm, rng);
-    const mMask = new THREE.MeshStandardMaterial({ color: 0x24211c, roughness: 0.95 });
-    this.mats = [mJacket, mPants, mHelm, mMask];
-
-    const root = this.root;
-    this._box(0.36, 0.2, 0.26, mPants, 0, 0.96, 0, root);            // таз
-    const torso = this._box(0.46, 0.56, 0.3, mJacket, 0, 1.3, 0, root);
-    this._box(0.48, 0.16, 0.32, mHelm, 0, 1.17, 0, root);            // бронежилет
-    this._box(0.24, 0.26, 0.24, mMask, 0, 1.66, 0, root);            // голова (балаклава)
-    this._box(0.27, 0.1, 0.27, mHelm, 0, 1.78, 0, root);             // каска
-    if (rng() < 0.6) this._box(0.36, 0.42, 0.18, mHelm, 0, 1.34, -0.24, root);  // рюкзак
-    if (rng() < 0.5) {                                                // наплечники
-      this._box(0.17, 0.09, 0.22, mHelm, -0.29, 1.54, 0, root);
-      this._box(0.17, 0.09, 0.22, mHelm, 0.29, 1.54, 0, root);
-    }
-
-    // ноги (пивот у бедра — для шага)
-    const legGeo = new THREE.BoxGeometry(0.16, 0.94, 0.18);
-    legGeo.translate(0, -0.47, 0);
-    this.parts = {};
-    this.parts.legL = new THREE.Group();
-    this.parts.legL.position.set(-0.12, 0.94, 0);
-    const lm = new THREE.Mesh(legGeo, mPants);
-    lm.castShadow = true;
-    this.parts.legL.add(lm);
-    root.add(this.parts.legL);
-    const legGeo2 = legGeo.clone();
-    this.parts.legR = new THREE.Group();
-    this.parts.legR.position.set(0.12, 0.94, 0);
-    this.parts.legR.add(new THREE.Mesh(legGeo2, mPants));
-    root.add(this.parts.legR);
-
-    // руки (держат оружие впереди)
-    const armGeo = new THREE.BoxGeometry(0.12, 0.5, 0.13);
-    armGeo.translate(0, -0.22, 0);
-    this.parts.armR = new THREE.Group();
-    this.parts.armR.position.set(0.29, 1.47, 0.02);
-    this.parts.armR.rotation.x = -0.35;
-    this.parts.armR.add(new THREE.Mesh(armGeo.clone(), mJacket));
-    root.add(this.parts.armR);
-    this.parts.armL = new THREE.Group();
-    this.parts.armL.position.set(-0.29, 1.47, 0.02);
-    this.parts.armL.rotation.x = -0.3;
-    this.parts.armL.add(new THREE.Mesh(armGeo.clone(), mJacket));
-    root.add(this.parts.armL);
+    const m = window.EnemyModels.create(this.type, rng);
+    this.root.add(m.root);
+    this.parts = m.parts;
+    this.mats = m.mats;
+    this.flashMats = m.flashMats;
 
     // оружие конкретного типа
     this.parts.gun = new THREE.Group();
     this.parts.gun.position.copy(this.gunBase);
-    root.add(this.parts.gun);
+    this.root.add(this.parts.gun);
     this._buildGun();
   }
 
@@ -426,17 +366,38 @@ window.Enemy = class Enemy {
 
   _animate(dt) {
     const moving = this._moving01;
+    const phase = this.walkPhase;
     this.walkPhase += dt * (3.5 + 7 * moving);
-    const sw = Math.sin(this.walkPhase) * 0.5 * moving;
+    const sw = Math.sin(phase) * 0.5 * moving;
     this.parts.legL.rotation.x = sw;
     this.parts.legR.rotation.x = -sw;
 
+    // колени подгибаются на переносе ноги вперёд
+    if (this.parts.kneeL && this.parts.kneeR) {
+      this.parts.kneeL.rotation.x = 0.06 + Math.max(0, -Math.sin(phase)) * 0.55 * moving;
+      this.parts.kneeR.rotation.x = 0.06 + Math.max(0, Math.sin(phase)) * 0.55 * moving;
+    }
+
     const combatPose = this.state === 'aim' || this.state === 'fire';
     const k2 = 1 - Math.exp(-9 * dt);
-    const tR = combatPose ? -1.3 : -0.32;
-    const tL = combatPose ? -1.05 : -0.28;
+    const tR = combatPose ? -1.22 : -0.40;
+    const tL = combatPose ? -1.02 : -0.36;
     this.parts.armR.rotation.x += (tR - this.parts.armR.rotation.x) * k2;
     this.parts.armL.rotation.x += (tL - this.parts.armL.rotation.x) * k2;
+    // локти: в изготовке согнуты, в прицеле рука выпрямляется к оружию
+    if (this.parts.elbowR && this.parts.elbowL) {
+      const eR = combatPose ? -0.28 : -0.98;
+      const eL = combatPose ? -0.42 : -0.92;
+      this.parts.elbowR.rotation.x += (eR - this.parts.elbowR.rotation.x) * k2;
+      this.parts.elbowL.rotation.x += (eL - this.parts.elbowL.rotation.x) * k2;
+    }
+    // корпус: лёгкий наклон в прицеле и покачивание на ходу
+    if (this.parts.torso) {
+      const tr = this.parts.torso;
+      const lean = combatPose ? -0.05 : 0.0;
+      tr.rotation.x += (lean - tr.rotation.x) * k2;
+      tr.position.y = 1.0 + Math.sin(phase * 0.5) * 0.008 * moving;
+    }
 
     // наклон ствола на игрока
     let pitch = 0.14;
@@ -488,20 +449,22 @@ window.Enemy = class Enemy {
   }
 
   _flashUpdate(dt) {
+    // линзы не подсвечиваем — у них своё свечение
+    const fm = (this.flashMats && this.flashMats.length) ? this.flashMats : this.mats;
     if (this._flashT <= 0) {
       if (this._flashOn) {
         this._flashOn = false;
-        for (let i = 0; i < this.mats.length; i++) this.mats[i].emissive.setHex(0x000000);
+        for (let i = 0; i < fm.length; i++) fm[i].emissive.setHex(0x000000);
       }
       return;
     }
     this._flashT -= dt;
     if (this._flashT <= 0 && this._flashOn) {
       this._flashOn = false;
-      for (let i = 0; i < this.mats.length; i++) this.mats[i].emissive.setHex(0x000000);
+      for (let i = 0; i < fm.length; i++) fm[i].emissive.setHex(0x000000);
     } else if (!this._flashOn) {
       this._flashOn = true;
-      for (let i = 0; i < this.mats.length; i++) this.mats[i].emissive.setHex(0x8a1a10);
+      for (let i = 0; i < fm.length; i++) fm[i].emissive.setHex(0x8a1a10);
     }
   }
 
@@ -547,10 +510,11 @@ window.Enemy = class Enemy {
 
   dispose() {
     this.root.traverse((o) => {
-      if (o.geometry && !o.userData.sharedWeapon) o.geometry.dispose();
+      if (o.geometry && !o.userData.sharedWeapon && !o.userData.sharedGeo) o.geometry.dispose();
     });
     for (let i = 0; i < this.mats.length; i++) this.mats[i].dispose();
     this.mats.length = 0;
+    this.flashMats = null;
   }
 };
 
