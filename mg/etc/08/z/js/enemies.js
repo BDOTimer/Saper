@@ -483,6 +483,7 @@ window.Enemy = class Enemy {
     this.state = 'dead';
     this.deadT = 0;
     this.fallSign = dir ? (dir.x >= 0 ? 1 : -1) : 1;
+    this._fallY = this.pos.y;                 // пол под ногами (в т.ч. плита в руине)
     for (let i = 0; i < this.mats.length; i++) this.mats[i].transparent = true;
     window.AudioSys.enemyDown();
     this.mgr.onEnemyKilled(this);
@@ -490,8 +491,8 @@ window.Enemy = class Enemy {
     // трофеи
     const P = window.CFG.combat.pickups;
     const r = Math.random();
-    if (r < P.ammoChance) this.mgr.spawnPickup('ammo', this.pos.x, this.pos.z);
-    else if (r < P.ammoChance + P.medkitChance) this.mgr.spawnPickup('medkit', this.pos.x, this.pos.z);
+    if (r < P.ammoChance) this.mgr.spawnPickup('ammo', this.pos.x, this.pos.z, this._fallY);
+    else if (r < P.ammoChance + P.medkitChance) this.mgr.spawnPickup('medkit', this.pos.x, this.pos.z, this._fallY);
   }
 
   _deathUpdate(dt) {
@@ -499,7 +500,8 @@ window.Enemy = class Enemy {
     const t = Math.min(1, this.deadT / 0.55);
     const ease = 1 - (1 - t) * (1 - t);
     this.root.rotation.z = this.fallSign * 1.5 * ease;
-    this.root.position.y = this.mgr.world.heightAt(this.pos.x, this.pos.z) - 0.06 * ease;
+    const fy = this._fallY === undefined ? this.mgr.world.heightAt(this.pos.x, this.pos.z) : this._fallY;
+    this.root.position.y = fy - 0.06 * ease;
     if (this.deadT > 3.2) {
       if (this.parts.gun.visible) this.parts.gun.visible = false;
       const o = Math.max(0, 1 - (this.deadT - 3.2) / 1.0);
@@ -647,8 +649,108 @@ window.EnemyManager = class EnemyManager {
         await new Promise((r2) => requestAnimationFrame(r2));
       }
     }
+    this._spawnRuinGarrisons();
     window.HUD.setStats(this.kills, this.aliveCount());
     return this.list.length;
+  }
+
+  // Гарнизоны разрушенных домов (dmg ≥ ruinDmg, крыша не уцелела): на каждый
+  // дом один бросок ruinGarrison — 0/1/2/3 врага. Позиции внутри дома на
+  // полу 1 этажа, запасной вариант — у стен снаружи. ГПСЧ привязан к дому,
+  // поэтому расклад детерминирован и не сдвигает остальные спавны.
+  _spawnRuinGarrisons() {
+    const W = this.world;
+    const Ec = window.CFG.combat.enemies;
+    const probs = Ec.ruinGarrison;
+    const minDmg = Ec.ruinDmg === undefined ? 0.7 : Ec.ruinDmg;
+    const S = window.CFG.spawn;
+    const types = ['shotgun', 'rifle', 'pistol'];
+    const weights = [Ec.types.shotgun.weight, Ec.types.rifle.weight, Ec.types.pistol.weight];
+    const wSum = weights[0] + weights[1] + weights[2];
+    const t = window.CFG.city.wallThickness;
+    const blds = W.buildings || [];
+    let added = 0;
+    for (let i = 0; i < blds.length; i++) {
+      const b = blds[i];
+      if (b.dmg < minDmg) continue;
+      if (b.roofSegs > 0) continue;      // крыша уцелела — дом не разрушен
+      const rng = window.RNG.rngAt(W.seed, b.x, b.z, 'ruinGarrison');
+      const roll = rng();
+      let acc = 0, count = 0;
+      for (let k = 0; k < probs.length; k++) {
+        acc += probs[k];
+        if (roll < acc) { count = k; break; }
+      }
+      if (count <= 0) continue;
+      // «лицом к улице» — от центра дома к точке появления игрока
+      let dx = S.x - b.x, dz = S.z - b.z;
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl; dz /= dl;
+      const placed = [];
+      for (let u = 0; u < count; u++) {
+        const spot = this._ruinSpot(b, rng, placed, t);
+        if (!spot) break;
+        const tr = rng() * wSum;
+        let type = types[2], ta = 0;
+        for (let ti = 0; ti < types.length; ti++) {
+          ta += weights[ti];
+          if (tr < ta) { type = types[ti]; break; }
+        }
+        const e = new Enemy(this, type, spot.x, spot.z, rng, { x: spot.x, z: spot.z, dx: dx, dz: dz });
+        e.pos.y = spot.y;
+        e.garrison = true;
+        this.list.push(e);
+        placed.push(spot);
+        added++;
+      }
+    }
+    return added;
+  }
+
+  // Свободное место у/в разрушенном доме: не ближе spawnMinDist к спавну
+  // игрока, не в коллайдерах (стены, лестницы, обломки) и не вплотную к
+  // уже поставленным врагам гарнизона.
+  _ruinSpot(b, rng, placed, t) {
+    const W = this.world;
+    const S = window.CFG.spawn;
+    const minD = window.CFG.combat.enemies.spawnMinDist;
+    const margin = t / 2 + 0.55;
+    const hw = b.w / 2 - margin, hd = b.d / 2 - margin;
+    for (let a = 0; a < 40; a++) {
+      let x, z, y, interior = false;
+      if (a < 28 && hw > 0.3 && hd > 0.3) {
+        x = b.x + (rng() * 2 - 1) * hw;
+        z = b.z + (rng() * 2 - 1) * hd;
+        y = b.y0;
+        interior = true;
+      } else {
+        const side = (rng() * 4) | 0;
+        const off = 1.15 + rng() * 1.0;
+        if (side === 0) { x = b.x + (rng() * 2 - 1) * b.w * 0.42; z = b.z - b.d / 2 - off; }
+        else if (side === 1) { x = b.x + (rng() * 2 - 1) * b.w * 0.42; z = b.z + b.d / 2 + off; }
+        else if (side === 2) { x = b.x - b.w / 2 - off; z = b.z + (rng() * 2 - 1) * b.d * 0.42; }
+        else { x = b.x + b.w / 2 + off; z = b.z + (rng() * 2 - 1) * b.d * 0.42; }
+        y = W.heightAt(x, z);
+      }
+      if (Math.hypot(x - S.x, z - S.z) < minD) continue;
+      let close = false;
+      for (let k = 0; k < placed.length; k++) {
+        if (Math.hypot(x - placed[k].x, z - placed[k].z) < 1.1) { close = true; break; }
+      }
+      if (close) continue;
+      const tb = interior
+        ? { x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45, y0: b.y0 + 0.03, y1: b.y0 + 1.75 }
+        : { x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45, y0: y, y1: y + 1.7 };
+      const arr = W.grid.query(tb, this._qa);
+      let blocked = false;
+      for (let j = 0; j < arr.length; j++) {
+        if (window.GridLib.overlap(tb, arr[j].box)) { blocked = true; break; }
+      }
+      this._qa.length = 0;
+      if (blocked) continue;
+      return { x: x, z: z, y: y };
+    }
+    return null;
   }
 
   aliveCount() {
@@ -686,8 +788,8 @@ window.EnemyManager = class EnemyManager {
     window.HUD.killFeed(e.spec.label + ' уничтожен');
   }
 
-  spawnPickup(kind, x, z) {
-    const p = new Pickup(kind, x, z, this.world);
+  spawnPickup(kind, x, z, y) {
+    const p = new Pickup(kind, x, z, this.world, y);
     this.group.add(p.mesh);
     this.pickups.push(p);
   }
@@ -713,9 +815,10 @@ window.EnemyManager = class EnemyManager {
 //  Pickup — трофей: ящик патронов или аптечка
 // ------------------------------------------------------------
 window.Pickup = class Pickup {
-  constructor(kind, x, z, world) {
+  constructor(kind, x, z, world, y) {
     this.kind = kind;
-    this.baseY = world.heightAt(x, z) + 0.12;
+    // y — уровень пола под врагом (плита руины); без него — рельеф
+    this.baseY = (y === undefined ? world.heightAt(x, z) : y) + 0.12;
     this.mesh = new THREE.Group();
     this.mesh.name = 'Pickup_' + kind;
     this.mesh.position.set(x, this.baseY, z);

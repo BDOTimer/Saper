@@ -293,6 +293,7 @@ window.City = (function () {
       var nLevels = nStoreys + (hasAttic ? 1 : 0);
       var Htot = nStoreys * fh;
       var wallMat = pickWallMat(rr);
+      var roofQuads = 0;             // уложенные сегменты скатов (0 — крыши нет)
 
       // стены: 0: -Z, 1: +Z (ax 'x'), 2: -X, 3: +X (ax 'z')
       // по всей внешней ширине (включая углы t×t), чтобы на углах не было щелей
@@ -731,6 +732,7 @@ window.City = (function () {
                 C = [perpC, Yridge, B[2]]; D = [perpC, Yridge, A[2]];
               }
               SINK.quad('roof', [A, B, C, D], [[sg * segL, 0], [(sg + 1) * segL, 0], [(sg + 1) * segL, sLen], [sg * segL, sLen]]);
+              roofQuads++;
               var ca0 = Math.max(al0, wallSpanA), ca1 = Math.min(al1, wallSpanB);
               if (ca1 > ca0 + 0.02) roofCover[rs].push({ a0: ca0, a1: ca1 });
               // невидимый «карниз» вдоль свеса этого сегмента: нельзя запрыгнуть/провалиться сквозь скат
@@ -785,7 +787,7 @@ window.City = (function () {
       claims.insert(px, pz, Math.hypot(w, d) / 2 + 1.4, true, 'building');
       buildings.push({
         x: px, z: pz, w: w, d: d, dmg: dmg, y: yBase, y0: Y0,
-        floors: nStoreys, storeys: nStoreys, attic: hasAttic,
+        floors: nStoreys, storeys: nStoreys, attic: hasAttic, roofSegs: roofQuads,
         top: roofTopY, levels: nLevels,
         stairX0: px - dir0 * RUN / 2, stairDir: dir0, stairSide: side0
       });
