@@ -98,6 +98,9 @@ window.Firearm = class Firearm extends Weapon {
           enemy.takeDamage(s.damage * hit.mul, hit.point, dir);
           anyHit = true;
           if (enemy.dead && !wasDead) killed = true;
+        } else if (hit.kind === 'child') {
+          // попадание в ребёнка — провал миссии (ChildMission.onShot)
+          if (hit.child) hit.child.onShot(hit);
         } else {
           ctx.combat.impact(hit);
         }
@@ -166,6 +169,11 @@ window.Knife = class Knife extends Weapon {
         window.AudioSys.knifeHit();
         if (best.e.dead) window.AudioSys.kill();
       }
+    }
+    // ребёнок из миссии: удар ножом в конусе — провал миссии
+    const child = ctx.combat.childRef;
+    if (child && child.canBeHit()) {
+      child.knifeHit(origin, dir, this.spec.range, arcCos, ctx.combat);
     }
     return true;
   }

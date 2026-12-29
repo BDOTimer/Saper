@@ -1,0 +1,2047 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0a150e">
+<title>ЛЕСОГЕН · прогулка по процедурному лесу</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Rubik:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0a150e; --surface:rgba(13,26,17,.88); --surface2:rgba(24,44,29,.72);
+  --line:rgba(168,227,77,.14); --line2:rgba(168,227,77,.32);
+  --cream:#f2ead6; --sage:#9fb8a4; --dim:#6d8572;
+  --lime:#a8e34d; --amber:#ffb347; --amber2:#ff8a3d; --berry:#ff5a5f;
+  --sky:#5ec8f2; --moss:#3f8f4f; --teal:#38b2a3;
+  --success:#7ddb6a; --warning:#ffb347; --danger:#ff6b5e; --info:#5ec8f2;
+  --fd:'Unbounded',system-ui,sans-serif; --fb:'Rubik',system-ui,sans-serif; --fm:'JetBrains Mono',monospace;
+  --top:58px;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;overflow:hidden;background:var(--bg)}
+body{font-family:var(--fb);color:var(--cream);-webkit-font-smoothing:antialiased}
+#scene{position:fixed;inset:0;width:100vw;height:100vh;display:block;z-index:0;cursor:grab;touch-action:none}
+#scene.grabbing{cursor:grabbing}
+#grain{position:fixed;inset:0;z-index:2;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E")}
+::selection{background:rgba(168,227,77,.3)}
+
+/* ---------- скроллбары в палитре леса ---------- */
+#panel,#helpCard{scrollbar-width:thin;scrollbar-color:#4a8f4f #0c1a12}
+#panel::-webkit-scrollbar,#helpCard::-webkit-scrollbar{width:10px}
+#panel::-webkit-scrollbar-track,#helpCard::-webkit-scrollbar-track{background:#0c1a12;border-radius:8px}
+#panel::-webkit-scrollbar-thumb,#helpCard::-webkit-scrollbar-thumb{
+  background:linear-gradient(180deg,var(--moss),#c9973f);border-radius:8px;border:2px solid #0c1a12}
+#panel::-webkit-scrollbar-thumb:hover,#helpCard::-webkit-scrollbar-thumb:hover{
+  background:linear-gradient(180deg,var(--lime),var(--amber))}
+
+/* ---------- верхняя панель ---------- */
+#topbar{position:fixed;top:0;left:0;right:0;height:var(--top);z-index:20;display:flex;align-items:center;
+  gap:14px;padding:0 16px;background:linear-gradient(180deg,rgba(10,21,14,.94),rgba(10,21,14,.8));
+  backdrop-filter:blur(14px) saturate(1.3);-webkit-backdrop-filter:blur(14px) saturate(1.3);
+  border-bottom:1px solid var(--line);user-select:none}
+#topbar::after{content:'';position:absolute;left:0;right:0;bottom:-2px;height:2px;
+  background:linear-gradient(90deg,var(--lime),var(--amber) 34%,var(--berry) 62%,transparent 92%);opacity:.7}
+.logo{display:flex;align-items:center;gap:11px;min-width:0}
+.logo svg{flex:none;filter:drop-shadow(0 0 8px rgba(168,227,77,.45))}
+.wordmark{font-family:var(--fd);font-weight:900;font-size:15px;letter-spacing:.14em;
+  background:linear-gradient(92deg,var(--cream) 10%,var(--lime) 55%,var(--amber));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;white-space:nowrap}
+.subtitle{font-family:var(--fm);font-size:10.5px;color:var(--sage);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.subtitle b{color:var(--amber);font-weight:600}
+#topbar .spacer{flex:1}
+.tbtn{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;border-radius:11px;
+  border:1px solid var(--line);background:var(--surface2);color:var(--cream);cursor:pointer;
+  font-family:var(--fb);font-size:12.5px;font-weight:500;transition:.18s;touch-action:manipulation}
+.tbtn svg{flex:none}
+.tbtn:hover{border-color:var(--line2);box-shadow:0 0 14px rgba(168,227,77,.22);transform:translateY(-1px)}
+.tbtn:active{transform:scale(.95)}
+.tbtn.icon{width:38px;padding:0;justify-content:center}
+.tbtn[aria-pressed="false"]{color:var(--dim)}
+.tbtn:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+#panelBtn{display:none}
+
+/* ---------- пульт ---------- */
+#panel{position:fixed;top:var(--top);right:0;bottom:0;width:306px;z-index:18;overflow-y:auto;
+  padding:16px 16px 26px;background:var(--surface);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  border-left:1px solid var(--line);transition:transform .45s cubic-bezier(.22,1,.3,1);user-select:none}
+body:not(.panel-open) #panel{transform:translateX(105%)}
+#panelScrim{position:fixed;inset:var(--top) 0 0;z-index:15;background:rgba(4,10,6,.5);
+  opacity:0;pointer-events:none;transition:.3s}
+.panel-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+.panel-title{font-family:var(--fd);font-size:11px;font-weight:700;letter-spacing:.2em;color:var(--cream)}
+#panelBusy{display:none;align-items:center;gap:6px;font-family:var(--fm);font-size:10px;color:var(--lime)}
+#panelBusy.on{display:flex}
+#panelBusy svg{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.sec{margin-bottom:20px;padding:14px 13px 12px;border:1px solid var(--line);border-radius:14px;
+  background:linear-gradient(160deg,rgba(24,44,29,.5),rgba(13,26,17,.2))}
+.sec-h{display:flex;align-items:center;gap:8px;font-family:var(--fd);font-size:9.5px;font-weight:700;
+  letter-spacing:.24em;color:var(--sage);margin-bottom:12px}
+.sec-dot{width:8px;height:8px;border-radius:3px;background:linear-gradient(135deg,var(--lime),var(--teal));
+  box-shadow:0 0 8px rgba(168,227,77,.5)}
+.sec:nth-of-type(2) .sec-dot{background:linear-gradient(135deg,var(--amber),var(--berry))}
+.sec:nth-of-type(3) .sec-dot{background:linear-gradient(135deg,var(--sky),var(--teal))}
+.ctl{margin-bottom:12px}
+.ctl:last-child{margin-bottom:2px}
+.ctl-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px}
+.ctl-top label{font-size:12.5px;color:var(--cream);font-weight:500}
+.val{font-family:var(--fm);font-size:11.5px;color:var(--amber);font-weight:600}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:6px;border-radius:4px;
+  background:rgba(159,184,164,.18);cursor:pointer;display:block}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:17px;height:17px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ffd9a0,var(--amber) 60%,var(--amber2));
+  border:2px solid #241505;box-shadow:0 0 10px rgba(255,179,71,.55);cursor:grab;transition:transform .15s}
+input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.18)}
+input[type=range]::-moz-range-thumb{width:15px;height:15px;border-radius:50%;
+  background:var(--amber);border:2px solid #241505;box-shadow:0 0 10px rgba(255,179,71,.55);cursor:grab}
+input[type=range]::-moz-range-progress{background:linear-gradient(90deg,var(--lime),var(--amber));height:6px;border-radius:4px}
+select,input[type=number]{width:100%;height:36px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--cream);font-family:var(--fb);font-size:12.5px;padding:0 10px;cursor:pointer}
+select{appearance:none;-webkit-appearance:none;padding-right:30px;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23a8e34d' stroke-width='2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 11px center}
+select:hover,input[type=number]:hover{border-color:var(--line2)}
+select option{background:#12241a;color:var(--cream)}
+input[type=number]{font-family:var(--fm);font-weight:600;color:var(--amber)}
+.seed-row{display:flex;gap:8px}
+.seed-row input{flex:1}
+.dice{flex:none;width:38px;height:36px;border-radius:10px;border:1px solid var(--line2);cursor:pointer;
+  background:linear-gradient(135deg,rgba(168,227,77,.2),rgba(56,178,163,.15));color:var(--lime);
+  display:flex;align-items:center;justify-content:center;transition:.18s}
+.dice:hover{box-shadow:0 0 12px rgba(168,227,77,.4);transform:translateY(-1px)}
+.dice.spin svg{animation:diceSpin .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes diceSpin{to{transform:rotate(360deg)}}
+.ctl-row{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.ctl-row:last-child{margin-bottom:2px}
+.ctl-row>label:first-child{font-size:12.5px;font-weight:500}
+.switch{position:relative;display:inline-block;width:42px;height:23px;flex:none;cursor:pointer}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.switch .track{position:absolute;inset:0;border-radius:20px;background:rgba(159,184,164,.2);
+  border:1px solid var(--line);transition:.22s}
+.switch .track::after{content:'';position:absolute;top:2px;left:2px;width:17px;height:17px;border-radius:50%;
+  background:var(--sage);transition:.22s cubic-bezier(.3,1.4,.5,1)}
+.switch input:checked+.track{background:linear-gradient(90deg,var(--moss),var(--teal));
+  border-color:var(--line2);box-shadow:0 0 10px rgba(168,227,77,.3)}
+.switch input:checked+.track::after{left:21px;background:var(--cream);box-shadow:0 0 6px rgba(242,234,214,.7)}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:40px;border-radius:12px;
+  border:1px solid var(--line);background:var(--surface2);color:var(--cream);font-family:var(--fb);
+  font-size:13px;font-weight:600;cursor:pointer;transition:.18s;touch-action:manipulation}
+.btn:hover{transform:translateY(-1px);border-color:var(--line2);box-shadow:0 4px 16px rgba(0,0,0,.35)}
+.btn:active{transform:scale(.96)}
+.btn.primary{background:linear-gradient(135deg,var(--amber),var(--amber2));color:#241505;border:none;
+  box-shadow:0 4px 18px rgba(255,150,60,.35);margin-bottom:9px}
+.btn.primary:hover{box-shadow:0 6px 24px rgba(255,150,60,.55)}
+.btn-row{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.panel-foot{margin-top:16px;font-family:var(--fm);font-size:9.5px;line-height:1.8;color:var(--dim);text-align:center}
+.panel-foot b{color:var(--sage);font-weight:600}
+
+/* ---------- HUD ---------- */
+#statsChip{position:fixed;left:16px;bottom:224px;z-index:10;display:flex;gap:13px;align-items:center;
+  padding:8px 14px;border-radius:12px;border:1px solid var(--line);background:var(--surface);
+  backdrop-filter:blur(10px);font-family:var(--fm);font-size:11px;color:var(--sage);pointer-events:none;user-select:none}
+#statsChip b{color:var(--amber);font-weight:600}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px;vertical-align:1px}
+.dot.lime{background:var(--lime);box-shadow:0 0 6px var(--lime)}
+.dot.moss{background:var(--moss);box-shadow:0 0 6px var(--moss)}
+.dot.sky{background:var(--sky);box-shadow:0 0 6px var(--sky)}
+.dot.amber{background:var(--amber);box-shadow:0 0 6px var(--amber)}
+#minimapCard{position:fixed;left:16px;bottom:16px;z-index:10;padding:9px;border-radius:15px;
+  border:1px solid var(--line);background:var(--surface);backdrop-filter:blur(10px);pointer-events:none;user-select:none}
+.map-h{display:flex;justify-content:space-between;font-family:var(--fd);font-size:8px;font-weight:700;
+  letter-spacing:.22em;color:var(--sage);margin:0 2px 7px}
+.map-h span{color:var(--amber)}
+#mapCanvas{display:block;border-radius:9px}
+#hint,#touchHint{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:10;
+  padding:9px 16px;border-radius:24px;border:1px solid var(--line);background:var(--surface);
+  backdrop-filter:blur(10px);font-size:11.5px;color:var(--sage);pointer-events:none;white-space:nowrap;
+  user-select:none;transition:opacity 1s}
+#hint.faded{opacity:0}
+kbd{font-family:var(--fm);font-size:10px;color:var(--lime);background:var(--surface2);
+  border:1px solid var(--line2);border-radius:5px;padding:2px 6px;margin:0 1px}
+#touchHint{display:none;font-size:11px}
+#toast{position:fixed;top:calc(var(--top) + 12px);left:50%;transform:translate(-50%,-16px);z-index:30;
+  padding:10px 20px;border-radius:24px;border:1px solid var(--line2);background:var(--surface);
+  backdrop-filter:blur(12px);font-size:13px;font-weight:500;color:var(--cream);opacity:0;
+  pointer-events:none;transition:.35s cubic-bezier(.3,1.3,.5,1);box-shadow:0 6px 24px rgba(0,0,0,.4),0 0 18px rgba(168,227,77,.15);
+  white-space:nowrap;max-width:92vw;overflow:hidden;text-overflow:ellipsis}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#flash{position:fixed;inset:0;z-index:40;background:#fff8ea;opacity:0;pointer-events:none}
+#flash.on{animation:flashA .22s ease-out}
+@keyframes flashA{0%{opacity:.55}100%{opacity:0}}
+
+/* ---------- сенсорное управление ---------- */
+#stick{position:fixed;left:20px;bottom:22px;z-index:12;width:126px;height:126px;border-radius:50%;
+  border:1.5px solid var(--line2);background:radial-gradient(circle,rgba(24,44,29,.55),rgba(13,26,17,.75));
+  backdrop-filter:blur(8px);display:none;touch-action:none}
+#stickThumb{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ffd9a0,var(--amber) 60%,var(--amber2));
+  border:2px solid #241505;box-shadow:0 4px 16px rgba(0,0,0,.5),0 0 16px rgba(255,179,71,.4);pointer-events:none}
+#stick.run #stickThumb{background:radial-gradient(circle at 35% 30%,#ffb0a8,var(--berry) 60%,#d93a40);
+  box-shadow:0 4px 16px rgba(0,0,0,.5),0 0 18px rgba(255,90,95,.6)}
+#jumpBtn{position:fixed;right:20px;bottom:28px;z-index:12;width:66px;height:66px;border-radius:50%;
+  border:1.5px solid var(--line2);background:var(--surface);backdrop-filter:blur(8px);color:var(--amber);
+  display:none;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;
+  font-family:var(--fd);font-size:7.5px;font-weight:700;letter-spacing:.14em;touch-action:none}
+#jumpBtn:active{transform:scale(.9);background:var(--surface2)}
+
+/* ---------- справка ---------- */
+#helpOverlay{position:fixed;inset:0;z-index:50;display:none;align-items:center;justify-content:center;
+  background:rgba(4,10,6,.72);backdrop-filter:blur(6px);padding:18px}
+#helpOverlay.open{display:flex}
+#helpCard{width:min(600px,100%);max-height:84vh;overflow-y:auto;border-radius:20px;padding:26px 28px;
+  border:1px solid var(--line2);background:linear-gradient(165deg,#15291b,#0c1a12);
+  box-shadow:0 24px 80px rgba(0,0,0,.6),0 0 40px rgba(168,227,77,.08);animation:cardIn .3s cubic-bezier(.3,1.3,.5,1)}
+@keyframes cardIn{from{opacity:0;transform:scale(.94) translateY(10px)}to{opacity:1;transform:none}}
+#helpCard h2{font-family:var(--fd);font-size:17px;font-weight:700;margin-bottom:16px;
+  background:linear-gradient(90deg,var(--lime),var(--amber));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+#helpCard h3{font-family:var(--fd);font-size:10px;font-weight:700;letter-spacing:.22em;color:var(--sage);margin:20px 0 10px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px;color:var(--sage);align-items:center}
+.keys div:nth-child(odd){text-align:right}
+#helpCard p{font-size:13px;line-height:1.7;color:var(--sage)}
+#helpCard p b{color:var(--cream)}
+.code{margin-top:10px;padding:14px 16px;border-radius:12px;background:#0a140d;border:1px solid var(--line);
+  font-family:var(--fm);font-size:11.5px;line-height:1.75;color:#c9d8b8;overflow-x:auto;user-select:text}
+.code .k{color:var(--sky)}.code .s{color:var(--amber)}.code .f{color:var(--lime)}.code .c{color:var(--dim)}
+.help-chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+.chip{font-family:var(--fm);font-size:10px;color:var(--lime);border:1px solid var(--line2);
+  border-radius:20px;padding:4px 11px;background:rgba(168,227,77,.07)}
+#helpClose{position:sticky;top:0;float:right;width:34px;height:34px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface2);color:var(--sage);font-size:16px;cursor:pointer;transition:.15s}
+#helpClose:hover{color:var(--berry);border-color:var(--berry)}
+
+/* ---------- загрузка / ошибка ---------- */
+#loader{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:18px;background:radial-gradient(1100px 700px at 50% 38%,#16331f,#0a150e 72%);transition:opacity .7s;user-select:none}
+#loader.done{opacity:0;pointer-events:none}
+#loader .tree{filter:drop-shadow(0 0 18px rgba(168,227,77,.5))}
+#loader .tree path{stroke-dasharray:100;stroke-dashoffset:100;animation:grow 2.4s ease-in-out infinite alternate}
+@keyframes grow{0%{stroke-dashoffset:100}55%{stroke-dashoffset:0}100%{stroke-dashoffset:0}}
+#loader h1{font-family:var(--fd);font-weight:900;font-size:23px;letter-spacing:.18em;
+  background:linear-gradient(92deg,var(--cream),var(--lime) 55%,var(--amber));
+  -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+#loadStage{font-family:var(--fm);font-size:12px;color:var(--sage);min-height:18px}
+.load-track{width:264px;height:6px;border-radius:4px;background:rgba(159,184,164,.15);overflow:hidden}
+#loadBar{height:100%;width:0%;border-radius:4px;background:linear-gradient(90deg,var(--lime),var(--amber),var(--berry));
+  transition:width .3s;box-shadow:0 0 12px rgba(255,179,71,.6)}
+#loadPct{font-family:var(--fm);font-size:11px;color:var(--amber)}
+.load-flies{display:flex;gap:14px}
+.load-flies i{width:5px;height:5px;border-radius:50%;background:var(--amber);box-shadow:0 0 10px var(--amber);
+  animation:fly 1.6s ease-in-out infinite}
+.load-flies i:nth-child(2){animation-delay:.3s;background:var(--lime);box-shadow:0 0 10px var(--lime)}
+.load-flies i:nth-child(3){animation-delay:.6s}
+@keyframes fly{0%,100%{opacity:.2;transform:translateY(0)}50%{opacity:1;transform:translateY(-7px)}}
+#errOverlay{position:fixed;inset:0;z-index:70;display:none;align-items:center;justify-content:center;background:var(--bg);padding:20px}
+#errOverlay.on{display:flex}
+.err-card{max-width:460px;padding:28px;border-radius:18px;border:1px solid rgba(255,107,94,.4);background:#1a1210;text-align:center}
+.err-card h2{font-family:var(--fd);font-size:16px;color:var(--danger);margin-bottom:12px}
+.err-card p{font-size:13px;line-height:1.7;color:var(--sage)}
+
+/* ---------- появление ---------- */
+#topbar,#panel,#statsChip,#minimapCard,#hint{opacity:0}
+body.ready #topbar{animation:slideDown .55s cubic-bezier(.22,1,.3,1) forwards}
+body.ready #panel{animation:fadeUp .6s .15s cubic-bezier(.22,1,.3,1) forwards}
+body.ready #statsChip{animation:fadeUp .6s .3s forwards}
+body.ready #minimapCard{animation:fadeUp .6s .38s forwards}
+body.ready #hint{animation:fadeUp .6s .5s forwards}
+body.ready #touchHint{animation:fadeUp .6s .5s forwards}
+@keyframes slideDown{from{opacity:0;transform:translateY(-16px)}to{opacity:1;transform:none}}
+@keyframes fadeUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+body.ready #panel{animation-name:panelIn}
+@keyframes panelIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){
+  *{animation-duration:.01s!important}
+}
+
+/* ---------- адаптив ---------- */
+@media (max-width:899px){
+  #panelBtn{display:flex}
+  #panel{width:min(320px,86vw)}
+  body.panel-open #panelScrim{opacity:1;pointer-events:auto}
+}
+@media (pointer:coarse),(max-width:700px){
+  #stick{display:block}
+  #jumpBtn{display:flex}
+  #hint{display:none}
+  #touchHint{display:block}
+  #minimapCard{display:none}
+  #statsChip{left:12px;top:calc(var(--top) + 10px);bottom:auto;font-size:10px;padding:6px 11px;gap:9px}
+}
+@media (max-width:560px){
+  .subtitle{display:none}
+  .wordmark{font-size:13px}
+  #soundBtn span{display:none}
+  #soundBtn{width:38px;padding:0;justify-content:center}
+  #topbar{gap:8px;padding:0 10px}
+  #touchHint{font-size:10px;padding:7px 12px;max-width:94vw;white-space:normal;text-align:center}
+}
+</style>
+</head>
+<body>
+
+<canvas id="scene"></canvas>
+<div id="grain"></div>
+
+<header id="topbar">
+  <div class="logo">
+    <svg width="30" height="30" viewBox="0 0 24 24" fill="none">
+      <defs><linearGradient id="lg" x1="4" y1="2" x2="20" y2="22">
+        <stop offset="0" stop-color="#a8e34d"/><stop offset="1" stop-color="#ffb347"/>
+      </linearGradient></defs>
+      <path d="M12 2 L17.5 9.5 H15 L20 16.5 H13.4 V21.5 H10.6 V16.5 H4 L9 9.5 H6.5 Z"
+        fill="url(#lg)" stroke="#0a150e" stroke-width=".6"/>
+    </svg>
+    <div>
+      <div class="wordmark">ЛЕСОГЕН</div>
+      <div class="subtitle" id="forestName">«…» · семя <b>—</b></div>
+    </div>
+  </div>
+  <div class="spacer"></div>
+  <button class="tbtn" id="soundBtn" aria-pressed="true" title="Звук (M)">
+    <svg id="soundIconOn" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/>
+      <path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/>
+    </svg>
+    <svg id="soundIconOff" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" style="display:none">
+      <path d="M11 5 6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/>
+      <path d="M16 9l6 6M22 9l-6 6"/>
+    </svg>
+    <span>Звук</span>
+  </button>
+  <button class="tbtn icon" id="shotBtn" title="Скриншот PNG">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+      <circle cx="12" cy="13" r="4"/>
+    </svg>
+  </button>
+  <button class="tbtn icon" id="helpBtn" title="Справка (H)">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="10"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><circle cx="12" cy="17.5" r=".5" fill="currentColor"/>
+    </svg>
+  </button>
+  <button class="tbtn icon" id="panelBtn" title="Параметры леса">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <line x1="3" y1="6" x2="21" y2="6"/><circle cx="9" cy="6" r="2.4" fill="#0a150e"/>
+      <line x1="3" y1="12" x2="21" y2="12"/><circle cx="15" cy="12" r="2.4" fill="#0a150e"/>
+      <line x1="3" y1="18" x2="21" y2="18"/><circle cx="7" cy="18" r="2.4" fill="#0a150e"/>
+    </svg>
+  </button>
+</header>
+
+<div id="panelScrim"></div>
+
+<aside id="panel">
+  <div class="panel-head">
+    <div class="panel-title">ПУЛЬТ ЛЕСОВОГО</div>
+    <div id="panelBusy">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#a8e34d" stroke-width="3" stroke-linecap="round">
+        <path d="M12 2a10 10 0 0 1 10 10"/>
+      </svg>растим…
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><span class="sec-dot"></span>ГЕНЕРАЦИЯ</div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="seedInput">Семя леса</label></div>
+      <div class="seed-row">
+        <input type="number" id="seedInput" min="1" max="99999" step="1" value="4271">
+        <button class="dice" id="diceBtn" title="Случайное семя">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="3" y="3" width="18" height="18" rx="4"/>
+            <circle cx="8.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="15.5" cy="8.5" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="8.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>
+            <circle cx="15.5" cy="15.5" r="1.4" fill="currentColor" stroke="none"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="speciesSelect">Порода деревьев</label></div>
+      <select id="speciesSelect">
+        <option value="mixed">Смешанный лес</option>
+        <option value="birch">Берёзовая роща</option>
+        <option value="pine">Хвойный бор</option>
+        <option value="oak">Старая дубрава</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="seasonSelect">Сезон</label></div>
+      <select id="seasonSelect">
+        <option value="summer">Лето</option>
+        <option value="autumn">Осень</option>
+        <option value="spring">Цветущая весна</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="treesRange">Деревья</label><span class="val" id="treesVal">120</span></div>
+      <input type="range" id="treesRange" min="20" max="240" step="5" value="120">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="bushesRange">Кусты</label><span class="val" id="bushesVal">150</span></div>
+      <input type="range" id="bushesRange" min="0" max="300" step="10" value="150">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="grassRange">Трава</label><span class="val" id="grassVal">70%</span></div>
+      <input type="range" id="grassRange" min="0" max="1" step="0.05" value="0.7">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="heightRange">Высота деревьев</label><span class="val" id="heightVal">×1.00</span></div>
+      <input type="range" id="heightRange" min="0.6" max="1.6" step="0.05" value="1">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="densityRange">Густота крон</label><span class="val" id="densityVal">×1.00</span></div>
+      <input type="range" id="densityRange" min="0.5" max="1.6" step="0.05" value="1">
+    </div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><span class="sec-dot"></span>АТМОСФЕРА</div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="timeRange">Время суток</label><span class="val" id="timeVal">17:30</span></div>
+      <input type="range" id="timeRange" min="5" max="23" step="0.25" value="17.5">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="windRange">Ветер</label><span class="val" id="windVal">0.70</span></div>
+      <input type="range" id="windRange" min="0" max="2" step="0.05" value="0.7">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="fogRange">Туман</label><span class="val" id="fogVal">35%</span></div>
+      <input type="range" id="fogRange" min="0" max="1" step="0.05" value="0.35">
+    </div>
+    <div class="ctl-row"><label for="firefliesToggle">Светлячки</label>
+      <label class="switch"><input type="checkbox" id="firefliesToggle" checked><span class="track"></span></label></div>
+    <div class="ctl-row"><label for="shaftsToggle">Лучи солнца</label>
+      <label class="switch"><input type="checkbox" id="shaftsToggle" checked><span class="track"></span></label></div>
+    <div class="ctl-row"><label for="particlesToggle">Пыльца и листопад</label>
+      <label class="switch"><input type="checkbox" id="particlesToggle" checked><span class="track"></span></label></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-h"><span class="sec-dot"></span>КАМЕРА И КАЧЕСТВО</div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="camDistRange">Дальность камеры</label><span class="val" id="camDistVal">6.5 м</span></div>
+      <input type="range" id="camDistRange" min="2.5" max="15" step="0.1" value="6.5">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="fovRange">Обзор (FOV)</label><span class="val" id="fovVal">60°</span></div>
+      <input type="range" id="fovRange" min="40" max="85" step="1" value="60">
+    </div>
+    <div class="ctl">
+      <div class="ctl-top"><label for="qualitySelect">Качество</label></div>
+      <select id="qualitySelect">
+        <option value="low">Низкое</option>
+        <option value="medium" selected>Среднее</option>
+        <option value="high">Высокое</option>
+      </select>
+    </div>
+    <div class="ctl-row"><label for="shadowsToggle">Тени</label>
+      <label class="switch"><input type="checkbox" id="shadowsToggle" checked><span class="track"></span></label></div>
+  </div>
+
+  <button class="btn primary" id="randomBtn">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+      <rect x="3" y="3" width="18" height="18" rx="4"/>
+      <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/>
+    </svg>Случайный лес <kbd style="border-color:rgba(36,21,5,.4);color:#241505;background:rgba(255,255,255,.25)">R</kbd>
+  </button>
+  <div class="btn-row">
+    <button class="btn" id="resetBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M1 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/>
+      </svg>Сброс
+    </button>
+    <button class="btn" id="jsonBtn">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5"/><path d="M12 15V3"/>
+      </svg>JSON
+    </button>
+  </div>
+  <div class="panel-foot"><b>gen-tree.js v1.0</b> · three.js r147<br>все текстуры синтезируются в canvas<br>одно семя — один и тот же лес</div>
+</aside>
+
+<div id="statsChip">
+  <span><i class="dot lime"></i><b id="statTrees">0</b> дер.</span>
+  <span><i class="dot moss"></i><b id="statBushes">0</b> куст.</span>
+  <span><i class="dot sky"></i><b id="statFps">—</b> fps</span>
+  <span><i class="dot amber"></i><b id="statDist">0</b> м</span>
+</div>
+
+<div id="minimapCard">
+  <div class="map-h">КАРТА ЛЕСА <span>N ↑</span></div>
+  <canvas id="mapCanvas" width="150" height="150"></canvas>
+</div>
+
+<div id="hint"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ходьба · <kbd>Shift</kbd> бег · <kbd>Space</kbd> прыжок · мышь — камера · колесо — зум · <kbd>H</kbd> справка</div>
+<div id="touchHint">стик слева — идти (дальше — бежать) · свайп по лесу — камера · кнопка справа — прыжок</div>
+
+<div id="stick"><div id="stickThumb"></div></div>
+<button id="jumpBtn">
+  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>
+  </svg>ПРЫГ
+</button>
+
+<div id="toast"></div>
+<div id="flash"></div>
+
+<div id="helpOverlay">
+  <div id="helpCard">
+    <button id="helpClose" title="Закрыть (Esc)">✕</button>
+    <h2>Как гулять по лесу</h2>
+    <div class="keys">
+      <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / стрелки</div><div>ходьба (работает и на русской раскладке)</div>
+      <div><kbd>Shift</kbd></div><div>бег</div>
+      <div><kbd>Space</kbd></div><div>прыжок</div>
+      <div><kbd>мышь</kbd> / свайп</div><div>вращать камеру вокруг человечка</div>
+      <div><kbd>колесо</kbd> / щипок</div><div>приблизить и отдалить</div>
+      <div><kbd>R</kbd></div><div>вырастить случайный лес</div>
+      <div><kbd>M</kbd></div><div>звук вкл / выкл</div>
+      <div><kbd>H</kbd> / <kbd>Esc</kbd></div><div>справка</div>
+    </div>
+    <h3>О ГЕНЕРАТОРЕ</h3>
+    <p>Каждый лес вырастает из одного числа-семени: <b>gen-tree.js</b> рекурсивно строит скелеты
+    ветвей дубов, берёз и сосен, синтезирует кору, траву, листву и почву прямо в canvas
+    и рассаживает инстансы по холмам. Тропинка, светлячки, птицы и фонарик Тимоши — тоже
+    часть процедуры. Тот же seed — тот же лес, до последней ветки.</p>
+    <div class="code"><span class="c">// переиспользование генератора в своём проекте</span><br>
+<span class="k">const</span> rng = GenTree.<span class="f">mulberry32</span>(<span class="s">1337</span>);<br>
+<span class="k">const</span> oak = GenTree.<span class="f">generateTree</span>({ species:<span class="s">'oak'</span>, rng });<br>
+<span class="k">const</span> bark = GenTree.textures.<span class="f">bark</span>(<span class="s">'oak'</span>, rng);<br>
+<span class="c">// oak.trunk / oak.foliage — готовые BufferGeometry</span></div>
+    <div class="help-chips">
+      <span class="chip">three.js r147</span><span class="chip">0 внешних ассетов</span>
+      <span class="chip">100% procedural</span><span class="chip">WebAudio-эмбиент</span>
+    </div>
+  </div>
+</div>
+
+<div id="loader">
+  <svg class="tree" width="110" height="110" viewBox="0 0 24 24" fill="none">
+    <defs><linearGradient id="lg2" x1="4" y1="2" x2="20" y2="22">
+      <stop offset="0" stop-color="#a8e34d"/><stop offset="1" stop-color="#ffb347"/>
+    </linearGradient></defs>
+    <path pathLength="100" d="M12 2 L17.5 9.5 H15 L20 16.5 H13.4 V21.5 H10.6 V16.5 H4 L9 9.5 H6.5 Z"
+      stroke="url(#lg2)" stroke-width="1.1" stroke-linejoin="round"/>
+  </svg>
+  <h1>ЛЕСОГЕН</h1>
+  <div class="load-flies"><i></i><i></i><i></i></div>
+  <div class="load-track"><div id="loadBar"></div></div>
+  <div id="loadStage">Готовим почву…</div>
+  <div id="loadPct">0%</div>
+</div>
+
+<div id="errOverlay"><div class="err-card">
+  <h2>Лес не вырос</h2><p id="errText"></p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script src="gen-tree.js"></script>
+<script>
+(function () {
+'use strict';
+
+/* ================= утилиты и состояние ================= */
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const raf = () => new Promise(r => requestAnimationFrame(r));
+const isCoarse = matchMedia('(pointer:coarse)').matches;
+const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)').matches;
+
+const DEFAULTS = {
+  seed: 4271, species: 'mixed', season: 'summer',
+  trees: 120, bushes: 150, grass: 0.7, height: 1, density: 1,
+  time: 17.5, wind: 0.7, fog: 0.35,
+  quality: isCoarse ? 'low' : 'medium',
+  shadows: true, fireflies: true, shafts: true, particles: true,
+  camDist: 6.5, fov: 60
+};
+const params = Object.assign({}, DEFAULTS);
+const QUALITY = {
+  low:    { dpr: 1,   shadow: 1024, grassMul: 0.5 },
+  medium: { dpr: 1.5, shadow: 2048, grassMul: 0.8 },
+  high:   { dpr: 2,   shadow: 2048, grassMul: 1 }
+};
+const SEASONS = {
+  summer: {
+    foliage: ['#3f7d2f','#4f8f35','#61a03f','#71b04a'],
+    birchF: ['#6fae4a','#82bf58','#95cf68'], pine: ['#2f5d3a'],
+    bush: ['#3a7a33','#4c8f3d','#5da047'], juniper: ['#2f5d46'],
+    grass: { base:'#2f6b25', tip:'#8fce4f' },
+    leaf: { a:'#4f8f35', b:'#71b04a', shape:'leaf' },
+    ground: { soilA:'#31502a', soilB:'#47682f', moss:'#5a8a3c', litter:'#6d6d33',
+              pathA:'#8a6f4d', pathB:'#a08657', litterCount:420 },
+    fall: false, flowers: 140, litter: 140
+  },
+  autumn: {
+    foliage: ['#c9722a','#d9922f','#b5541f','#cc9c33','#8f8a2f'],
+    birchF: ['#e0b13f','#e8c85a','#d99a2f'], pine: ['#2f5d3a'],
+    bush: ['#a06b2a','#b5822f','#8f7a2f'], juniper: ['#33584a'],
+    grass: { base:'#6b6b2a', tip:'#c9b04a' },
+    leaf: { a:'#b5541f', b:'#d9922f', shape:'leaf' },
+    ground: { soilA:'#4a4423', soilB:'#6b582c', moss:'#7a7a30', litter:'#9c6b2f',
+              pathA:'#8a6f4d', pathB:'#a08657', litterCount:1300 },
+    fall: true, flowers: 26, litter: 600
+  },
+  spring: {
+    foliage: ['#7fbf4f','#93cf60','#a8d96a'],
+    birchF: ['#f2c4d4','#f7d6e0','#e8a8c0'], pine: ['#35684a'],
+    bush: ['#6fae4a','#82bf58','#95cf68'], juniper: ['#2f5d46'],
+    grass: { base:'#3f8f2f', tip:'#a8e36a' },
+    leaf: { a:'#f2b8cf', b:'#f7d6e0', shape:'petal' },
+    ground: { soilA:'#3c662c', soilB:'#578a38', moss:'#79b04a', litter:'#8fa04a',
+              pathA:'#8a7355', pathB:'#a58c62', litterCount:650 },
+    fall: true, flowers: 240, litter: 300
+  }
+};
+const ADJ = ['Мшистая','Тихая','Янтарная','Туманная','Светлая','Древняя','Шепчущая','Медовая','Изумрудная','Сонная','Хвойная','Росистая'];
+const NOUN = ['ложбина','роща','дубрава','чаща','поляна','долина','бор','тропа','глушь','опушка','пуща','релка'];
+const WORLD_R = 108, WORLD_SIZE = 240, MAX_TREES = 240, MAX_BUSHES = 300, MAX_GRASS = 4200;
+
+let renderer, scene, camera, sun, hemi, rim, amb, skyU, fog;
+let world = null, building = false, pendingRegen = false, regenTimer = 0;
+let shadowDirty = true, loopStarted = false, mapBase = null;
+let time = 0, lastNow = performance.now(), lastInteract = 0, frames = 0, fpsT = 0, fps = 60, statT = 0;
+const uTime = { value: 0 }, uWind = { value: params.wind };
+const texCache = {};
+const keys = new Set();
+const stick = { x: 0, y: 0, mag: 0, id: null };
+const cam = { yaw: 0, pitch: 0.34, dist: 13, yawT: 0, pitchT: 0.34, distT: params.camDist, pos: null };
+const chr = { pos: null, vel: null, yaw: 0.44, airH: 0, vy: 0, grounded: true,
+              phase: 0, stepIdx: 0, squash: 1, dist: 0, blinkT: 2.5, blink: 0 };
+let charRig = null, blobShadow = null, lanternLight = null, lanternCore = null;
+let fireflies = null, pollen = null, fallLeaves = null, fallData = [], birds = [], shafts = [];
+let shaftBaseOpacity = 0, lanternBase = 0, birdsDay = true, cricketNight = false;
+let nextBird = 3, nextCricket = 5;
+
+const pathX = z => 18 * Math.sin(z * 0.028) + 8 * Math.sin(z * 0.011 + 2);
+let seedOff = 0;
+function terrainH(x, z) {
+  let h = (GenTree.fbm2(x * 0.018 + seedOff, z * 0.018 - seedOff, 3) - 0.5) * 4.2
+        + (GenTree.fbm2(x * 0.07 + seedOff, z * 0.07, 2) - 0.5) * 0.9;
+  const pd = Math.abs(x - pathX(z));
+  return h * (0.35 + 0.65 * clamp((pd - 1.5) / 2.5, 0, 1));
+}
+function forestName(seed) {
+  const r = GenTree.mulberry32(seed * 7 + 1);
+  return ADJ[(r() * ADJ.length) | 0] + ' ' + NOUN[(r() * NOUN.length) | 0];
+}
+function fmtTime(t) {
+  let h = Math.floor(t), m = Math.round((t - h) * 60);
+  if (m === 60) { h++; m = 0; }
+  return h + ':' + String(m).padStart(2, '0');
+}
+
+/* ================= звук (весь синтезируется) ================= */
+const AudioSys = {
+  ctx: null, master: null, windGain: null, started: false, muted: false, noiseBuf: null,
+  start() {
+    if (this.started) return;
+    try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
+    this.started = true;
+    const c = this.ctx;
+    this.master = c.createGain(); this.master.gain.value = this.muted ? 0 : 0.9;
+    const comp = c.createDynamicsCompressor();
+    this.master.connect(comp); comp.connect(c.destination);
+    const len = 2 * c.sampleRate, buf = c.createBuffer(1, len, c.sampleRate), d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; }
+    const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = 0.6;
+    this.windGain = c.createGain(); this.windGain.gain.value = 0;
+    src.connect(f); f.connect(this.windGain); this.windGain.connect(this.master); src.start();
+    const lfo = c.createOscillator(); lfo.frequency.value = 0.09;
+    const lg = c.createGain(); lg.gain.value = 130;
+    lfo.connect(lg); lg.connect(f.frequency); lfo.start();
+    const nl = (0.15 * c.sampleRate) | 0;
+    this.noiseBuf = c.createBuffer(1, nl, c.sampleRate);
+    const nd = this.noiseBuf.getChannelData(0);
+    for (let i = 0; i < nl; i++) nd[i] = Math.random() * 2 - 1;
+    this.setWind(params.wind);
+  },
+  setWind(v) {
+    if (!this.started) return;
+    this.windGain.gain.setTargetAtTime(0.02 + v * 0.05, this.ctx.currentTime, 0.4);
+  },
+  setMuted(m) {
+    this.muted = m;
+    if (this.started) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
+  },
+  env(vol, dur, at) {
+    const c = this.ctx, g = c.createGain(), t = at || c.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    g.connect(this.master);
+    return g;
+  },
+  blip(freq, dur, vol, type) {
+    if (!this.started || this.muted) return;
+    const c = this.ctx, o = c.createOscillator();
+    o.type = type || 'sine'; o.frequency.value = freq;
+    o.connect(this.env(vol || 0.05, dur || 0.07));
+    o.start(); o.stop(c.currentTime + (dur || 0.07) + 0.05);
+  },
+  noise(dur, vol, freq, rate) {
+    if (!this.started || this.muted) return;
+    const c = this.ctx, s = c.createBufferSource();
+    s.buffer = this.noiseBuf; s.playbackRate.value = rate || 1;
+    const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+    s.connect(f); f.connect(this.env(vol, dur));
+    s.start(); s.stop(c.currentTime + dur + 0.05);
+  },
+  step(run) { this.noise(0.09, run ? 0.2 : 0.13, 420 + Math.random() * 260, 0.8 + Math.random() * 0.4); },
+  jump() { this.noise(0.16, 0.06, 1600, 1.6); },
+  land() { this.noise(0.1, 0.16, 300, 0.7); this.blip(85, 0.12, 0.12); },
+  shutter() { this.blip(1400, 0.03, 0.06, 'square'); this.blip(900, 0.05, 0.05, 'square'); },
+  grow() {
+    if (!this.started || this.muted) return;
+    const c = this.ctx, o = c.createOscillator();
+    o.type = 'triangle';
+    o.frequency.setValueAtTime(220, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(660, c.currentTime + 0.45);
+    o.connect(this.env(0.05, 0.5)); o.start(); o.stop(c.currentTime + 0.55);
+    this.blip(1320, 0.2, 0.03);
+  },
+  chirp() {
+    if (!this.started || this.muted) return;
+    const c = this.ctx, n = 2 + (Math.random() * 3) | 0;
+    for (let k = 0; k < n; k++) {
+      const t = c.currentTime + k * (0.09 + Math.random() * 0.07);
+      const o = c.createOscillator(), f0 = 2300 + Math.random() * 900;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(f0 * (1.15 + Math.random() * 0.25), t + 0.05);
+      o.frequency.exponentialRampToValueAtTime(f0 * 0.9, t + 0.09);
+      o.connect(this.env(0.032, 0.1, t)); o.start(t); o.stop(t + 0.14);
+    }
+  },
+  cricket() {
+    if (!this.started || this.muted) return;
+    const c = this.ctx;
+    for (let k = 0; k < 6; k++) {
+      const t = c.currentTime + k * 0.07, o = c.createOscillator();
+      o.frequency.value = 4300 + Math.random() * 120;
+      o.connect(this.env(0.018, 0.035, t)); o.start(t); o.stop(t + 0.05);
+    }
+  }
+};
+window.addEventListener('pointerdown', () => AudioSys.start(), { once: true });
+window.addEventListener('keydown', () => AudioSys.start(), { once: true });
+document.addEventListener('visibilitychange', () => {
+  if (!AudioSys.started) return;
+  if (document.hidden) AudioSys.ctx.suspend(); else AudioSys.ctx.resume();
+});
+
+/* ================= ветер в вершинном шейдере ================= */
+function windify(mat, h, amp) {
+  mat.defines = { SWAY_H: h.toFixed(2), SWAY_A: amp.toFixed(3) };
+  mat.customProgramCacheKey = () => 'wind' + h.toFixed(2) + '_' + amp.toFixed(3);
+  mat.onBeforeCompile = sh => {
+    sh.uniforms.uTime = uTime; sh.uniforms.uWind = uWind;
+    sh.vertexShader = 'uniform float uTime;\nuniform float uWind;\n' +
+      sh.vertexShader.replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        '{',
+        'vec4 gw =',
+        '#ifdef USE_INSTANCING',
+        'instanceMatrix * vec4(position,1.0);',
+        '#else',
+        'vec4(position,1.0);',
+        '#endif',
+        'float hf = clamp(position.y / SWAY_H, 0.0, 1.0);',
+        'float ph = gw.x*0.35 + gw.z*0.41;',
+        'float sw = sin(uTime*1.5+ph)*0.55 + sin(uTime*2.6+ph*1.7)*0.30 + sin(uTime*0.6+ph*0.53)*0.15;',
+        'float am = uWind * hf*hf * SWAY_A;',
+        'transformed.x += sw*am;',
+        'transformed.z += cos(uTime*1.2+ph*1.1)*am*0.6;',
+        '}'
+      ].join('\n'));
+  };
+}
+
+/* ================= частицы (шейдерные Points) ================= */
+const PART_VERT = `
+attribute float aPhase;
+uniform float uTime, uPixelRatio, uSize;
+uniform vec3 uDrift;
+varying float vTw;
+void main(){
+  vec3 p = position;
+  p.x += sin(uTime*0.55 + aPhase*6.283)*uDrift.x;
+  p.y += sin(uTime*0.8  + aPhase*12.56)*uDrift.y;
+  p.z += cos(uTime*0.47 + aPhase*9.42)*uDrift.z;
+  float tw = 0.55 + 0.45*sin(uTime*2.3 + aPhase*25.0);
+  vTw = tw;
+  vec4 mv = modelViewMatrix * vec4(p,1.0);
+  float dist = max(1.0, -mv.z);
+  gl_PointSize = clamp(uSize*uPixelRatio*tw*(10.0/dist), 1.0, 24.0*uPixelRatio);
+  gl_Position = projectionMatrix * mv;
+}`;
+const PART_FRAG = `
+uniform vec3 uColor;
+uniform float uOpacity;
+varying float vTw;
+void main(){
+  vec2 q = gl_PointCoord - 0.5;
+  float d = length(q);
+  float a = smoothstep(0.5, 0.08, d);
+  float core = smoothstep(0.16, 0.0, d);
+  float alpha = a * uOpacity * vTw;
+  if (alpha < 0.012) discard;
+  vec3 col = mix(uColor, vec3(1.0,0.98,0.9), core*0.7);
+  gl_FragColor = vec4(col, alpha);
+}`;
+function makeParticles(count, rMax, yMin, yMax, color, size, drift) {
+  const rng = GenTree.mulberry32(count * 13 + 5);
+  const pos = new Float32Array(count * 3), ph = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const a = rng() * 6.283, r = Math.sqrt(rng()) * rMax;
+    pos[i * 3] = Math.cos(a) * r;
+    pos[i * 3 + 1] = yMin + rng() * (yMax - yMin);
+    pos[i * 3 + 2] = Math.sin(a) * r;
+    ph[i] = rng();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
+  const uniforms = {
+    uTime: uTime, uPixelRatio: { value: 1 }, uSize: { value: size },
+    uDrift: { value: new THREE.Vector3(drift[0], drift[1], drift[2]) },
+    uColor: { value: new THREE.Color(color) }, uOpacity: { value: 0 }
+  };
+  const m = new THREE.ShaderMaterial({
+    vertexShader: PART_VERT, fragmentShader: PART_FRAG, uniforms,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  return { points: pts, uniforms };
+}
+
+/* ================= человечек ================= */
+function buildCharacter() {
+  const M = (c, o) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.8, metalness: 0 }, o || {}));
+  const skin = M('#f6cfa4'), jacket = M('#2e8f83'), pants = M('#3a4a5c'), boots = M('#6b4a33');
+  const hat = M('#c94f3f'), band = M('#a03a2e'), pack = M('#d98f3a'), flap = M('#b5722a');
+  const cream = M('#f2e6cf'), dark = M('#26221e'), cheek = M('#f2a08a');
+  const root = new THREE.Group(), visual = new THREE.Group();
+  root.add(visual);
+  const mesh = (g, m, x, y, z, parent) => {
+    const o = new THREE.Mesh(g, m); o.position.set(x, y, z); (parent || visual).add(o); return o;
+  };
+  const legL = new THREE.Group(), legR = new THREE.Group();
+  legL.position.set(0.075, 0.34, 0); legR.position.set(-0.075, 0.34, 0);
+  visual.add(legL, legR);
+  for (const leg of [legL, legR]) {
+    mesh(new THREE.CapsuleGeometry(0.048, 0.17, 4, 8), pants, 0, -0.11, 0, leg);
+    const b = mesh(new THREE.SphereGeometry(0.06, 8, 6), boots, 0, -0.235, 0.02, leg);
+    b.scale.set(1, 0.7, 1.25);
+  }
+  mesh(new THREE.CapsuleGeometry(0.115, 0.19, 4, 10), jacket, 0, 0.52, 0);
+  const belt = mesh(new THREE.TorusGeometry(0.115, 0.02, 6, 12), boots, 0, 0.42, 0);
+  belt.rotation.x = Math.PI / 2;
+  mesh(new THREE.BoxGeometry(0.17, 0.2, 0.1), pack, 0, 0.54, -0.15);
+  mesh(new THREE.BoxGeometry(0.17, 0.09, 0.105), flap, 0, 0.6, -0.152);
+  mesh(new THREE.BoxGeometry(0.03, 0.16, 0.02), flap, 0.06, 0.55, 0.115);
+  mesh(new THREE.BoxGeometry(0.03, 0.16, 0.02), flap, -0.06, 0.55, 0.115);
+  const scarf = mesh(new THREE.TorusGeometry(0.1, 0.028, 6, 12), M('#ffb347'), 0, 0.68, 0);
+  scarf.rotation.x = Math.PI / 2;
+  const armL = new THREE.Group(), armR = new THREE.Group();
+  armL.position.set(0.155, 0.6, 0); armR.position.set(-0.155, 0.6, 0);
+  visual.add(armL, armR);
+  for (const arm of [armL, armR]) {
+    mesh(new THREE.CapsuleGeometry(0.038, 0.13, 4, 8), jacket, 0, -0.09, 0, arm);
+    mesh(new THREE.SphereGeometry(0.045, 8, 6), skin, 0, -0.185, 0, arm);
+  }
+  const lantern = new THREE.Group();
+  lantern.position.set(0, -0.26, 0.02); armR.add(lantern);
+  mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.09, 6), M('#6b5a3a'), 0, 0, 0, lantern);
+  lanternCore = mesh(new THREE.SphereGeometry(0.028, 8, 6),
+    M('#ffb36b', { emissive: '#ffb36b', emissiveIntensity: 0.5 }), 0, 0, 0, lantern);
+  const ring = mesh(new THREE.TorusGeometry(0.02, 0.006, 5, 8), M('#6b5a3a'), 0, 0.06, 0, lantern);
+  ring.rotation.x = 0;
+  lanternLight = new THREE.PointLight('#ffb36b', 0, 7, 2);
+  lantern.add(lanternLight);
+  const head = new THREE.Group(); head.position.set(0, 0.82, 0); visual.add(head);
+  mesh(new THREE.SphereGeometry(0.175, 20, 16), skin, 0, 0, 0, head);
+  const eyeL = new THREE.Group(), eyeR = new THREE.Group();
+  eyeL.position.set(0.065, 0.015, 0); eyeR.position.set(-0.065, 0.015, 0);
+  head.add(eyeL, eyeR);
+  for (const eye of [eyeL, eyeR]) {
+    mesh(new THREE.SphereGeometry(0.034, 10, 8), cream, 0, 0, 0.152, eye);
+    mesh(new THREE.SphereGeometry(0.017, 8, 6), dark, 0, 0, 0.181, eye);
+    mesh(new THREE.SphereGeometry(0.006, 6, 4), cream, 0.008, 0.013, 0.194, eye);
+  }
+  for (const s of [1, -1]) {
+    const ch = mesh(new THREE.SphereGeometry(0.022, 8, 6), cheek, s * 0.105, -0.045, 0.135, head);
+    ch.scale.set(1, 0.6, 0.5);
+  }
+  const smile = mesh(new THREE.TorusGeometry(0.045, 0.009, 6, 12, Math.PI * 0.75), dark, 0, -0.055, 0.158, head);
+  smile.rotation.z = Math.PI * 1.125; smile.rotation.x = -0.15;
+  const cap = mesh(new THREE.SphereGeometry(0.18, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hat, 0, 0.045, 0, head);
+  cap.scale.set(1, 0.85, 1);
+  const hb = mesh(new THREE.TorusGeometry(0.168, 0.022, 6, 16), band, 0, 0.055, 0, head);
+  hb.rotation.x = Math.PI / 2;
+  mesh(new THREE.SphereGeometry(0.05, 10, 8), cream, 0, 0.21, 0, head);
+  root.traverse(o => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return { root, visual, legL, legR, armL, armR, head, eyeL, eyeR };
+}
+
+/* ================= птицы ================= */
+function buildBirds() {
+  const mat = new THREE.MeshBasicMaterial({ color: '#16241c', side: THREE.DoubleSide });
+  for (let i = 0; i < 3; i++) {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.32, 4), mat);
+    body.rotation.x = Math.PI / 2; g.add(body);
+    const wL = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.2), mat);
+    wL.geometry.translate(0.28, 0, 0); wL.rotation.x = -Math.PI / 2;
+    const wR = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.2), mat);
+    wR.geometry.translate(-0.28, 0, 0); wR.rotation.x = -Math.PI / 2;
+    g.add(wL, wR);
+    scene.add(g);
+    birds.push({ g, wL, wR, r: 26 + i * 7, y: 13 + i * 2.2, sp: 0.05 + i * 0.012, off: i * 2.1, dir: i % 2 ? 1 : -1 });
+  }
+}
+
+/* ================= инициализация сцены ================= */
+function init() {
+  const canvas = $('scene');
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;
+  scene = new THREE.Scene();
+  fog = new THREE.FogExp2('#cfe3ee', 0.0112);
+  scene.fog = fog;
+  camera = new THREE.PerspectiveCamera(params.fov, innerWidth / innerHeight, 0.1, 600);
+
+  sun = new THREE.DirectionalLight('#fff1d6', 2.5);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = -115; sc.right = 115; sc.top = 115; sc.bottom = -115; sc.near = 20; sc.far = 360;
+  sc.updateProjectionMatrix();
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.8;
+  scene.add(sun, sun.target);
+  hemi = new THREE.HemisphereLight('#bcd8ee', '#3a4a2f', 0.5); scene.add(hemi);
+  rim = new THREE.DirectionalLight('#9fd0ff', 0.45); rim.position.set(-60, 35, -80); scene.add(rim);
+  amb = new THREE.AmbientLight('#223322', 0.12); scene.add(amb);
+
+  /* небо */
+  skyU = {
+    uZen: { value: new THREE.Color('#2b5fb8') }, uMid: { value: new THREE.Color('#6fa8dc') },
+    uHor: { value: new THREE.Color('#cfe3ee') }, uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+    uMoonDir: { value: new THREE.Vector3(0, -1, 0) }, uSunCol: { value: new THREE.Color('#fff2d8') },
+    uNight: { value: 0 }, uDay: { value: 1 }, uTime: uTime, uCloud: { value: 0.7 }
+  };
+  const skyMat = new THREE.ShaderMaterial({
+    uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: `
+      varying vec3 vWorld;
+      void main(){
+        vec4 wp = modelMatrix * vec4(position,1.0);
+        vWorld = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform vec3 uZen,uMid,uHor,uSunDir,uMoonDir,uSunCol;
+      uniform float uNight,uDay,uTime,uCloud;
+      varying vec3 vWorld;
+      float hash21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+      float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
+        float a=hash21(i),b=hash21(i+vec2(1,0)),c=hash21(i+vec2(0,1)),d=hash21(i+vec2(1,1));
+        return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
+      float fbm(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<4;i++){ v+=a*vnoise(p); p*=2.03; a*=0.5; } return v; }
+      void main(){
+        vec3 dir = normalize(vWorld);
+        float h = dir.y;
+        vec3 col = mix(uHor, uMid, smoothstep(-0.02, 0.22, h));
+        col = mix(col, uZen, smoothstep(0.20, 0.65, h));
+        float sd = max(dot(dir, uSunDir), 0.0);
+        col += uSunCol * (pow(sd,900.0)*2.4 + pow(sd,18.0)*0.30 + pow(sd,3.0)*0.10) * (1.0-uNight);
+        float md = max(dot(dir, uMoonDir), 0.0);
+        col += vec3(0.75,0.85,1.0) * (pow(md,1600.0)*1.8 + pow(md,24.0)*0.12) * uNight;
+        vec3 cell = floor(dir*230.0);
+        float sh = hash21(cell.xy + cell.z*vec2(17.1,31.7));
+        float star = smoothstep(0.9965,1.0,sh) * uNight * smoothstep(0.02,0.25,h);
+        col += star * (0.55+0.45*sin(uTime*2.0+sh*60.0)) * vec3(0.85,0.92,1.0);
+        if(h>0.015){
+          vec2 cuv = dir.xz/(h+0.18)*0.55 + vec2(uTime*0.006, uTime*0.0023);
+          float cn = fbm(cuv*1.4);
+          float cl = smoothstep(0.52,0.78,cn) * uCloud * smoothstep(0.015,0.12,h);
+          vec3 cc = mix(uHor, vec3(1.0,0.98,0.94), 0.55) * (1.0-uNight*0.82);
+          col = mix(col, cc, cl*0.55);
+        }
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <encodings_fragment>
+      }`
+  });
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(430, 32, 16), skyMat);
+  sky.frustumCulled = false; sky.renderOrder = -10;
+  scene.add(sky);
+
+  /* частицы, птицы, лучи */
+  fireflies = makeParticles(90, 100, 0.5, 2.6, '#ffd97a', 15, [0.6, 0.35, 0.6]);
+  pollen = makeParticles(140, 60, 0.4, 5, '#ffeec9', 7, [0.9, 0.5, 0.9]);
+  scene.add(fireflies.points, pollen.points);
+  buildBirds();
+  const shaftTex = GenTree.textures.shaft();
+  const shaftRng = GenTree.mulberry32(99);
+  for (let i = 0; i < 9; i++) {
+    const m = new THREE.MeshBasicMaterial({
+      map: shaftTex, transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, side: THREE.DoubleSide, color: '#ffd9a0', fog: false
+    });
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 13), m);
+    const z = shaftRng() * 76 - 38;
+    p.position.set(pathX(z) + (shaftRng() - 0.5) * 16, 5.6, z);
+    p.rotation.y = shaftRng() * Math.PI;
+    p.rotation.z = 0.28 + shaftRng() * 0.2;
+    p.scale.x = 0.8 + shaftRng() * 0.9;
+    p.renderOrder = 5; p.frustumCulled = false;
+    scene.add(p);
+    shafts.push({ mesh: p, ph: shaftRng() * 6.28 });
+  }
+
+  /* листопад */
+  const flg = new THREE.PlaneGeometry(0.17, 0.17);
+  const flm = new THREE.MeshStandardMaterial({ alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.95 });
+  fallLeaves = new THREE.InstancedMesh(flg, flm, 60);
+  fallLeaves.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  fallLeaves.frustumCulled = false; fallLeaves.count = 0;
+  scene.add(fallLeaves);
+  const fr = GenTree.mulberry32(31);
+  for (let i = 0; i < 60; i++)
+    fallData.push({ x: 0, y: -10, z: 0, ph: fr() * 6.28, sp: 0.55 + fr() * 0.6, init: false });
+
+  /* человечек и его тень */
+  charRig = buildCharacter();
+  scene.add(charRig.root);
+  blobShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.3, 20),
+    new THREE.MeshBasicMaterial({ map: GenTree.textures.radialShadow(), transparent: true, depthWrite: false })
+  );
+  blobShadow.rotation.x = -Math.PI / 2; blobShadow.renderOrder = 1;
+  scene.add(blobShadow);
+
+  chr.pos = new THREE.Vector3(pathX(0), 0, 0);
+  chr.vel = new THREE.Vector3();
+  cam.pos = new THREE.Vector3();
+  cam.yaw = cam.yawT = chr.yaw + Math.PI;
+  const t0 = new THREE.Vector3(chr.pos.x, terrainH(chr.pos.x, 0) + 0.95, 0);
+  cam.pos.set(t0.x + Math.sin(cam.yaw) * 13, t0.y + 5, t0.z + Math.cos(cam.yaw) * 13);
+
+  applyQuality();
+  applyTime();
+  onResize();
+  window.addEventListener('resize', onResize);
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Контекст WebGL потерян — восстанавливаем…'); });
+  canvas.addEventListener('webglcontextrestored', () => { shadowDirty = true; toast('Контекст восстановлен'); });
+  bindInput(canvas);
+}
+
+function onResize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  const pr = renderer.getPixelRatio();
+  fireflies.uniforms.uPixelRatio.value = pr;
+  pollen.uniforms.uPixelRatio.value = pr;
+}
+
+/* ================= время суток ================= */
+function mix3(hD, hU, hN, w) {
+  return new THREE.Color(hD).multiplyScalar(w.day)
+    .add(new THREE.Color(hU).multiplyScalar(w.dusk))
+    .add(new THREE.Color(hN).multiplyScalar(w.night));
+}
+function applyTime() {
+  const t = params.time;
+  const ang = (t - 6) / 12 * Math.PI;
+  const elev = Math.sin(ang), az = Math.cos(ang);
+  const day = THREE.MathUtils.smoothstep(elev, 0.02, 0.38);
+  const night = 1 - THREE.MathUtils.smoothstep(elev, -0.14, 0.06);
+  const dusk = (1 - day) * (1 - night);
+  const w = { day, dusk, night };
+  const sunDir = new THREE.Vector3(az, Math.max(elev, -0.4), 0.38).normalize();
+  const moonDir = new THREE.Vector3(-az, Math.max(0.25, -elev), -0.3).normalize();
+  const active = night > 0.6 ? moonDir : sunDir;
+  sun.position.copy(active).multiplyScalar(175);
+  sun.target.position.set(0, 0, 0);
+  sun.color.copy(mix3('#fff1d6', '#ff9a4a', '#93a7d8', w));
+  sun.intensity = 2.8 * day + 1.9 * dusk + 0.32 * night;
+  hemi.color.copy(mix3('#bcd8ee', '#d9885f', '#26355e', w));
+  hemi.groundColor.copy(mix3('#3a4a2f', '#4a3a28', '#0e1410', w));
+  hemi.intensity = 0.5 * day + 0.34 * dusk + 0.2 * night;
+  rim.color.copy(mix3('#9fd0ff', '#ffb37a', '#4a5f9e', w));
+  rim.intensity = 0.45 * day + 0.3 * dusk + 0.18 * night;
+  rim.position.set(-sunDir.x * 80, 40, -sunDir.z * 80 - 60);
+  amb.intensity = 0.1 + 0.08 * night;
+  skyU.uZen.value.copy(mix3('#2b5fb8', '#2c3a6e', '#05070f', w));
+  skyU.uMid.value.copy(mix3('#6fa8dc', '#c96a45', '#0b1226', w));
+  skyU.uHor.value.copy(mix3('#cfe3ee', '#ffae5e', '#16233d', w));
+  skyU.uSunDir.value.copy(sunDir);
+  skyU.uMoonDir.value.copy(moonDir);
+  skyU.uSunCol.value.copy(mix3('#fff2d8', '#ff9a4a', '#000000', w));
+  skyU.uNight.value = night; skyU.uDay.value = day;
+  skyU.uCloud.value = 0.5 + 0.3 * day;
+  fog.color.copy(mix3('#cfe3ee', '#e8956a', '#101a30', w));
+  fog.density = 0.0035 + params.fog * 0.022;
+  shaftBaseOpacity = params.shafts ? (0.16 * dusk + 0.05 * day) : 0;
+  fireflies.uniforms.uOpacity.value = params.fireflies ? Math.min(1, night + dusk * 0.35) : 0;
+  pollen.uniforms.uOpacity.value = params.particles ? (0.5 * day + 0.25 * dusk) : 0;
+  lanternBase = night * 1.3 + dusk * 0.5;
+  birdsDay = day > 0.25;
+  cricketNight = night > 0.5;
+  $('timeVal').textContent = fmtTime(t);
+  shadowDirty = true;
+}
+
+/* ================= качество ================= */
+function applyQuality() {
+  const q = QUALITY[params.quality];
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q.dpr));
+  sun.shadow.mapSize.set(q.shadow, q.shadow);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  shadowDirty = true;
+  onResize();
+  applyCounts();
+}
+
+/* ================= построение леса ================= */
+function setLoad(p, txt) {
+  $('loadBar').style.width = (p * 100).toFixed(0) + '%';
+  $('loadPct').textContent = (p * 100).toFixed(0) + '%';
+  if (txt) $('loadStage').textContent = txt;
+}
+function cachedTex(key, maker) {
+  if (!texCache[key]) texCache[key] = maker();
+  return texCache[key];
+}
+function makeInstanced(geom, mat, items, opt) {
+  opt = opt || {};
+  const im = new THREE.InstancedMesh(geom, mat, Math.max(1, items.length));
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const p = new THREE.Vector3(), s = new THREE.Vector3(), c = new THREE.Color();
+  items.forEach((it, i) => {
+    e.set(it.tx || 0, it.ry || 0, it.tz || 0);
+    q.setFromEuler(e);
+    p.set(it.x, it.y, it.z);
+    const sc = it.s || 1;
+    s.set(sc, sc, sc);
+    m.compose(p, q, s);
+    im.setMatrixAt(i, m);
+    if (opt.tint) { opt.tint(c, it, i); im.setColorAt(i, c); }
+  });
+  im.instanceMatrix.needsUpdate = true;
+  if (im.instanceColor) im.instanceColor.needsUpdate = true;
+  im.castShadow = !!opt.shadow; im.receiveShadow = !!opt.receive;
+  im.frustumCulled = false;
+  if (items.length === 0) im.count = 0;
+  return im;
+}
+function scatterDisc(rng, n, rMax, reject) {
+  const out = []; let tries = 0;
+  while (out.length < n && tries < n * 30) {
+    tries++;
+    const a = rng() * 6.283, r = Math.sqrt(rng()) * rMax;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (reject && reject(x, z, out)) continue;
+    out.push({ x, z });
+  }
+  return out;
+}
+
+async function buildForest(initial) {
+  const P = Object.assign({}, params);
+  const S = SEASONS[P.season];
+  const rng = GenTree.mulberry32(P.seed);
+  seedOff = (P.seed % 1000) * 0.37;
+  const disp = [];
+  const stage = async (p, txt) => { if (initial) { setLoad(p, txt); await raf(); await raf(); } };
+
+  await stage(0.06, 'Готовим почву…');
+  const barkOak = cachedTex('bark_oak', () => GenTree.textures.bark('oak', GenTree.mulberry32(7)));
+  const barkBirch = cachedTex('bark_birch', () => GenTree.textures.bark('birch', GenTree.mulberry32(8)));
+  const barkPine = cachedTex('bark_pine', () => GenTree.textures.bark('pine', GenTree.mulberry32(9)));
+  const grassTex = cachedTex('grass_' + P.season, () => GenTree.textures.grass(GenTree.mulberry32(12), S.grass));
+  const leafTex = cachedTex('leaf_' + P.season, () => GenTree.textures.leaf(GenTree.mulberry32(13), S.leaf));
+  const flowerTex = cachedTex('flower', () => GenTree.textures.flower(GenTree.mulberry32(14)));
+
+  await stage(0.16, 'Красим землю…');
+  const groundTex = GenTree.textures.ground({ seed: P.seed, world: WORLD_SIZE, pathX, palette: S.ground });
+  disp.push(groundTex);
+
+  /* архетипы */
+  const speciesList = P.species === 'mixed' ? ['oak','birch','pine','oak','birch','pine']
+    : [P.species, P.species, P.species, P.species];
+  const treeArch = [];
+  for (let i = 0; i < speciesList.length; i++) {
+    await stage(0.2 + 0.32 * (i / speciesList.length), 'Растим стволы и кроны…');
+    const sp = speciesList[i];
+    const colors = sp === 'birch' ? S.birchF : sp === 'pine' ? S.pine : S.foliage;
+    const a = GenTree.generateTree({ species: sp, rng, density: P.density, colors });
+    const barkMap = sp === 'birch' ? barkBirch : sp === 'pine' ? barkPine : barkOak;
+    const trunkMat = new THREE.MeshStandardMaterial({ map: barkMap, vertexColors: true, roughness: 0.95 });
+    const folMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 });
+    windify(folMat, a.height, 0.12);
+    disp.push(a.trunk, a.foliage, trunkMat, folMat);
+    treeArch.push({ arch: a, trunkMat, folMat, items: [], ranks: [], meshes: null, kind: sp });
+  }
+  const bushArch = [];
+  for (const kind of ['hazel', 'berry', 'juniper']) {
+    const b = GenTree.generateBush({ kind, rng, colors: kind === 'juniper' ? S.juniper : S.bush });
+    const folMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.92 });
+    windify(folMat, b.height, 0.07);
+    const trunkMat = new THREE.MeshStandardMaterial({ map: barkOak, vertexColors: true, roughness: 0.95 });
+    disp.push(b.trunk, b.foliage, folMat, trunkMat);
+    let berryMat = null;
+    if (b.berries) {
+      berryMat = new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.45, emissive: new THREE.Color('#ff2f45'), emissiveIntensity: 0.25
+      });
+      windify(berryMat, b.height, 0.07);
+      disp.push(b.berries, berryMat);
+    }
+    bushArch.push({ bush: b, folMat, trunkMat, berryMat, items: [], ranks: [], meshes: null });
+  }
+
+  await stage(0.56, 'Строим холмы…');
+  const terrGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 110, 110);
+  terrGeo.rotateX(-Math.PI / 2);
+  const tp = terrGeo.attributes.position;
+  for (let i = 0; i < tp.count; i++) tp.setY(i, terrainH(tp.getX(i), tp.getZ(i)));
+  terrGeo.computeVertexNormals();
+  const terrMat = new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 });
+  disp.push(terrGeo, terrMat);
+  const terrain = new THREE.Mesh(terrGeo, terrMat);
+  terrain.receiveShadow = true;
+
+  await stage(0.66, 'Рассаживаем деревья…');
+  const spawnX = pathX(0);
+  const treePts = scatterDisc(rng, MAX_TREES, WORLD_R, (x, z, out) => {
+    if (Math.abs(x - pathX(z)) < 3.6) return true;
+    if ((x - spawnX) * (x - spawnX) + z * z < 56) return true;
+    for (const o of out) { const dx = o.x - x, dz = o.z - z; if (dx * dx + dz * dz < 10.9) return true; }
+    return false;
+  });
+  treePts.forEach((pt, rank) => {
+    const ai = (rng() * treeArch.length) | 0;
+    const it = { x: pt.x, z: pt.z, y: terrainH(pt.x, pt.z) - 0.06, ry: rng() * 6.283, s: 0.75 + rng() * 0.55, rank };
+    treeArch[ai].items.push(it);
+    treeArch[ai].ranks.push(rank);
+  });
+  const bushPts = scatterDisc(rng, MAX_BUSHES, WORLD_R, (x, z, out) => {
+    if (Math.abs(x - pathX(z)) < 2.3) return true;
+    if ((x - spawnX) * (x - spawnX) + z * z < 16) return true;
+    for (const o of out) { const dx = o.x - x, dz = o.z - z; if (dx * dx + dz * dz < 2.4) return true; }
+    return false;
+  });
+  bushPts.forEach((pt, rank) => {
+    const ai = (rng() * bushArch.length) | 0;
+    bushArch[ai].items.push({ x: pt.x, z: pt.z, y: terrainH(pt.x, pt.z) - 0.03, ry: rng() * 6.283, s: 0.7 + rng() * 0.6, rank });
+    bushArch[ai].ranks.push(rank);
+  });
+
+  await stage(0.78, 'Сеем траву и цветы…');
+  const group = new THREE.Group();
+  group.add(terrain);
+  const treeTint = (c) => c.setScalar(0.92 + rng() * 0.16);
+  for (const ta of treeArch) {
+    const trunkIM = makeInstanced(ta.arch.trunk, ta.trunkMat, ta.items, { shadow: true, receive: true, tint: treeTint });
+    const folIM = makeInstanced(ta.arch.foliage, ta.folMat, ta.items, { shadow: true, receive: true, tint: treeTint });
+    ta.meshes = [trunkIM, folIM];
+    group.add(trunkIM, folIM);
+  }
+  for (const ba of bushArch) {
+    const trunkIM = makeInstanced(ba.bush.trunk, ba.trunkMat, ba.items, { shadow: true, tint: treeTint });
+    const folIM = makeInstanced(ba.bush.foliage, ba.folMat, ba.items, { shadow: true, receive: true, tint: treeTint });
+    ba.meshes = [trunkIM, folIM];
+    group.add(trunkIM, folIM);
+    if (ba.bush.berries) {
+      const bIM = makeInstanced(ba.bush.berries, ba.berryMat, ba.items, {});
+      ba.meshes.push(bIM); group.add(bIM);
+    }
+  }
+
+  /* трава */
+  const gBuckets = { pos: [], nor: [], uv: [], col: [] };
+  for (let k = 0; k < 3; k++) {
+    const q = new THREE.PlaneGeometry(0.55, 0.6);
+    q.translate(0, 0.3, 0); q.rotateY(k * Math.PI / 3);
+    const ni = q.toNonIndexed();
+    const pp = ni.attributes.position, nn = ni.attributes.normal, uu = ni.attributes.uv;
+    for (let i = 0; i < pp.count; i++) {
+      gBuckets.pos.push(pp.getX(i), pp.getY(i), pp.getZ(i));
+      gBuckets.nor.push(nn.getX(i), nn.getY(i), nn.getZ(i));
+      gBuckets.uv.push(uu.getX(i), uu.getY(i));
+      gBuckets.col.push(1, 1, 1);
+    }
+  }
+  const grassGeo = new THREE.BufferGeometry();
+  grassGeo.setAttribute('position', new THREE.Float32BufferAttribute(gBuckets.pos, 3));
+  grassGeo.setAttribute('normal', new THREE.Float32BufferAttribute(gBuckets.nor, 3));
+  grassGeo.setAttribute('uv', new THREE.Float32BufferAttribute(gBuckets.uv, 2));
+  const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.9 });
+  windify(grassMat, 0.6, 0.16);
+  disp.push(grassGeo, grassMat);
+  const grassPts = scatterDisc(rng, MAX_GRASS, WORLD_R + 2, (x, z) => Math.abs(x - pathX(z)) < 1.4);
+  const grassItems = grassPts.map(pt => ({
+    x: pt.x, z: pt.z, y: terrainH(pt.x, pt.z), ry: rng() * 6.283, s: 0.6 + rng() * 0.75
+  }));
+  const grassIM = makeInstanced(grassGeo, grassMat, grassItems, {
+    receive: true, tint: c => c.setRGB(0.85 + rng() * 0.3, 0.85 + rng() * 0.3, 0.8 + rng() * 0.25)
+  });
+  group.add(grassIM);
+
+  /* цветы */
+  const flowerGeo = new THREE.PlaneGeometry(0.26, 0.34);
+  flowerGeo.translate(0, 0.17, 0);
+  const flowerGeo2 = flowerGeo.clone(); flowerGeo2.rotateY(Math.PI / 2);
+  const fB = { pos: [], nor: [], uv: [], col: [] };
+  for (const g of [flowerGeo, flowerGeo2]) {
+    const ni = g.toNonIndexed();
+    for (let i = 0; i < ni.attributes.position.count; i++) {
+      fB.pos.push(ni.attributes.position.getX(i), ni.attributes.position.getY(i), ni.attributes.position.getZ(i));
+      fB.nor.push(ni.attributes.normal.getX(i), ni.attributes.normal.getY(i), ni.attributes.normal.getZ(i));
+      fB.uv.push(ni.attributes.uv.getX(i), ni.attributes.uv.getY(i));
+      fB.col.push(1, 1, 1);
+    }
+  }
+  const flGeo = new THREE.BufferGeometry();
+  flGeo.setAttribute('position', new THREE.Float32BufferAttribute(fB.pos, 3));
+  flGeo.setAttribute('normal', new THREE.Float32BufferAttribute(fB.nor, 3));
+  flGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fB.uv, 2));
+  const flMat = new THREE.MeshStandardMaterial({ map: flowerTex, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.85 });
+  windify(flMat, 0.34, 0.1);
+  disp.push(flGeo, flMat);
+  const centers = scatterDisc(rng, 30, 100, (x, z) => Math.abs(x - pathX(z)) < 2.5);
+  const flowerItems = [];
+  for (const c of centers) for (let k = 0; k < 8; k++) {
+    const x = c.x + (rng() - 0.5) * 3.6, z = c.z + (rng() - 0.5) * 3.6;
+    flowerItems.push({ x, z, y: terrainH(x, z), ry: rng() * 6.283, s: 0.7 + rng() * 0.5 });
+  }
+  const flowerIM = makeInstanced(flGeo, flMat, flowerItems, {
+    tint: c => {
+      const r = rng();
+      if (r < 0.6) c.setRGB(1, 1, 1);
+      else if (r < 0.8) c.setRGB(1, 0.75, 0.85);
+      else c.setRGB(0.7, 0.8, 1);
+    }
+  });
+  flowerIM.count = Math.min(S.flowers, flowerItems.length);
+  group.add(flowerIM);
+
+  await stage(0.88, 'Разбрасываем листву и камни…');
+  /* палая листва */
+  const litGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  litGeo.rotateX(-Math.PI / 2);
+  const litMat = new THREE.MeshStandardMaterial({ map: leafTex, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.95 });
+  disp.push(litGeo, litMat);
+  const litPts = scatterDisc(rng, 600, WORLD_R);
+  const litItems = litPts.map(pt => ({
+    x: pt.x, z: pt.z, y: terrainH(pt.x, pt.z) + 0.02 + rng() * 0.04,
+    ry: rng() * 6.283, tx: (rng() - 0.5) * 0.3, tz: (rng() - 0.5) * 0.3, s: 0.7 + rng() * 0.8
+  }));
+  const litIM = makeInstanced(litGeo, litMat, litItems, { receive: true, tint: c => c.setScalar(0.8 + rng() * 0.35) });
+  litIM.count = Math.min(S.litter, litItems.length);
+  group.add(litIM);
+
+  /* камни */
+  const rockGeo = new THREE.DodecahedronGeometry(0.42, 0);
+  {
+    const p = rockGeo.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i);
+      const j = 1 + (GenTree.noise2(v.x * 6.1, v.y * 6.1 + v.z * 4.7) - 0.5) * 0.5;
+      v.multiplyScalar(j); p.setXYZ(i, v.x, v.y, v.z);
+    }
+    const cols = new Float32Array(p.count * 3), cc = new THREE.Color();
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i);
+      cc.set('#8a8d86').offsetHSL(0, 0, (GenTree.noise2(p.getX(i) * 9, p.getZ(i) * 9) - 0.5) * 0.14);
+      if (y > 0.15) cc.lerp(new THREE.Color('#5a8a3c'), 0.35);
+      cols[i * 3] = cc.r; cols[i * 3 + 1] = cc.g; cols[i * 3 + 2] = cc.b;
+    }
+    rockGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+  }
+  const rockMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.95 });
+  disp.push(rockGeo, rockMat);
+  const rockPts = scatterDisc(rng, 70, WORLD_R, (x, z, out) => {
+    if (Math.abs(x - pathX(z)) < 2.6) return true;
+    for (const o of out) { const dx = o.x - x, dz = o.z - z; if (dx * dx + dz * dz < 4) return true; }
+    return false;
+  });
+  const rockItems = rockPts.map(pt => {
+    const s = 0.3 + rng() * 1.1;
+    return { x: pt.x, z: pt.z, y: terrainH(pt.x, pt.z) - 0.12 * s, ry: rng() * 6.283, s };
+  });
+  group.add(makeInstanced(rockGeo, rockMat, rockItems, { shadow: true, receive: true }));
+
+  /* грибы */
+  const mushMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.7 });
+  disp.push(mushMat);
+  const mushArchs = [];
+  for (const kind of ['fly', 'boletus']) {
+    const b = { pos: [], nor: [], uv: [], col: [] };
+    const ID = new THREE.Matrix4();
+    const stem = new THREE.CylinderGeometry(0.035, 0.05, 0.13, 6);
+    stem.translate(0, 0.065, 0);
+    const stemC = new THREE.Color('#e8dcc8');
+    (function push(g, cf) {
+      const ni = g.index ? g.toNonIndexed() : g;
+      for (let i = 0; i < ni.attributes.position.count; i++) {
+        b.pos.push(ni.attributes.position.getX(i), ni.attributes.position.getY(i), ni.attributes.position.getZ(i));
+        b.nor.push(ni.attributes.normal.getX(i), ni.attributes.normal.getY(i), ni.attributes.normal.getZ(i));
+        b.uv.push(ni.attributes.uv.getX(i), ni.attributes.uv.getY(i));
+        const c = cf(); b.col.push(c.r, c.g, c.b);
+      }
+    })(stem, () => stemC);
+    const cap = new THREE.SphereGeometry(0.1, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.55);
+    cap.scale(1, 0.72, 1); cap.translate(0, 0.11, 0);
+    const capC = new THREE.Color(kind === 'fly' ? '#d9403a' : '#a06b3a');
+    (function push(g, cf) {
+      const ni = g.index ? g.toNonIndexed() : g;
+      for (let i = 0; i < ni.attributes.position.count; i++) {
+        b.pos.push(ni.attributes.position.getX(i), ni.attributes.position.getY(i), ni.attributes.position.getZ(i));
+        b.nor.push(ni.attributes.normal.getX(i), ni.attributes.normal.getY(i), ni.attributes.normal.getZ(i));
+        b.uv.push(ni.attributes.uv.getX(i), ni.attributes.uv.getY(i));
+        const c = cf(); b.col.push(c.r, c.g, c.b);
+      }
+    })(cap, () => capC);
+    if (kind === 'fly') {
+      const dotC = new THREE.Color('#f2e8d8');
+      for (let k = 0; k < 6; k++) {
+        const th = rng() * 6.283, ph = rng() * 0.9;
+        const dot = new THREE.SphereGeometry(0.014, 5, 4);
+        dot.translate(Math.sin(ph) * Math.cos(th) * 0.098, 0.11 + Math.cos(ph) * 0.072, Math.sin(ph) * Math.sin(th) * 0.098);
+        const ni = dot.toNonIndexed();
+        for (let i = 0; i < ni.attributes.position.count; i++) {
+          b.pos.push(ni.attributes.position.getX(i), ni.attributes.position.getY(i), ni.attributes.position.getZ(i));
+          b.nor.push(ni.attributes.normal.getX(i), ni.attributes.normal.getY(i), ni.attributes.normal.getZ(i));
+          b.uv.push(ni.attributes.uv.getX(i), ni.attributes.uv.getY(i));
+          b.col.push(dotC.r, dotC.g, dotC.b);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
+    disp.push(g);
+    const n = kind === 'fly' ? 22 : 18;
+    const items = [];
+    for (let k = 0; k < n && treePts.length; k++) {
+      const t = treePts[(rng() * treePts.length) | 0];
+      const a = rng() * 6.283, r = 0.9 + rng() * 0.8;
+      const x = t.x + Math.cos(a) * r, z = t.z + Math.sin(a) * r;
+      items.push({ x, z, y: terrainH(x, z), ry: rng() * 6.283, s: 0.7 + rng() * 0.7 });
+    }
+    const im = makeInstanced(g, mushMat, items, { receive: true });
+    group.add(im); mushArchs.push(im);
+  }
+
+  /* брёвна */
+  const logGeo = new THREE.CylinderGeometry(0.2, 0.26, 2.4, 8);
+  logGeo.rotateZ(Math.PI / 2);
+  const logMat = new THREE.MeshStandardMaterial({ map: barkOak, roughness: 0.95 });
+  disp.push(logGeo, logMat);
+  const logItems = [];
+  for (let k = 0; k < 7; k++) {
+    const z = rng() * 160 - 80;
+    const x = pathX(z) + (rng() < 0.5 ? -1 : 1) * (3.5 + rng() * 3);
+    logItems.push({ x, z, y: terrainH(x, z) + 0.16, ry: rng() * 6.283, tz: (rng() - 0.5) * 0.12, s: 0.8 + rng() * 0.5 });
+  }
+  group.add(makeInstanced(logGeo, logMat, logItems, { shadow: true, receive: true }));
+
+  await stage(0.96, 'Зажигаем светлячков…');
+
+  /* подмена мира */
+  if (world) {
+    scene.remove(world.group);
+    world.group.traverse(o => { if (o.isInstancedMesh && o.dispose) o.dispose(); });
+    for (const d of world.disp) if (d && d.dispose) d.dispose();
+  }
+  scene.add(group);
+  world = { group, disp, treeArch, bushArch, grassIM, grassCount: grassItems.length,
+            flowerIM, litIM, treePts, bushPts, rockItems, seed: P.seed, season: P.season };
+  fallLeaves.material.map = leafTex;
+  fallLeaves.material.needsUpdate = true;
+  fallLeaves.count = (S.fall && params.particles) ? 60 : 0;
+  for (const f of fallData) f.init = false;
+
+  applyCounts();
+  applyHeight();
+  applyTime();
+  drawMapBase();
+  const name = forestName(P.seed);
+  $('forestName').innerHTML = '«' + name + '» · семя <b>' + P.seed + '</b>';
+  chr.pos.x = pathX(clamp(chr.pos.z, -100, 100));
+  chr.airH = 0; chr.vy = 0; chr.grounded = true;
+  shadowDirty = true;
+  if (initial) setLoad(1, 'Готово!');
+  return name;
+}
+
+/* ================= живые счётчики и высота ================= */
+function applyCounts() {
+  if (!world) return;
+  let t = 0, b = 0;
+  for (const ta of world.treeArch) {
+    const n = ta.ranks.filter(r => r < params.trees).length;
+    for (const m of ta.meshes) m.count = n;
+    t += n;
+  }
+  for (const ba of world.bushArch) {
+    const n = ba.ranks.filter(r => r < params.bushes).length;
+    for (const m of ba.meshes) m.count = n;
+    b += n;
+  }
+  const q = QUALITY[params.quality];
+  world.grassIM.count = Math.floor(world.grassCount * params.grass * q.grassMul);
+  $('statTrees').textContent = t;
+  $('statBushes').textContent = b;
+  shadowDirty = true;
+  drawMapBase();
+}
+function applyHeight() {
+  if (!world) return;
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  const p = new THREE.Vector3(), s = new THREE.Vector3();
+  for (const ta of world.treeArch) {
+    ta.items.forEach((it, i) => {
+      e.set(0, it.ry, 0); q.setFromEuler(e);
+      p.set(it.x, it.y, it.z);
+      s.setScalar(it.s * params.height);
+      m.compose(p, q, s);
+      for (const mesh of ta.meshes) mesh.setMatrixAt(i, m);
+    });
+    for (const mesh of ta.meshes) mesh.instanceMatrix.needsUpdate = true;
+  }
+  shadowDirty = true;
+}
+
+/* ================= карта ================= */
+const mapCtx = $('mapCanvas').getContext('2d');
+function drawMapBase() {
+  if (!world) return;
+  if (!mapBase) { mapBase = document.createElement('canvas'); mapBase.width = 150; mapBase.height = 150; }
+  const x = mapBase.getContext('2d');
+  x.fillStyle = '#0d1c12'; x.fillRect(0, 0, 150, 150);
+  const W = WORLD_SIZE;
+  const px = wx => (wx / W + 0.5) * 150, pz = wz => (wz / W + 0.5) * 150;
+  x.strokeStyle = 'rgba(160,134,87,0.9)'; x.lineWidth = 2.5; x.lineCap = 'round';
+  x.beginPath();
+  for (let z = -112; z <= 112; z += 4) {
+    const X = px(pathX(z)), Z = pz(z);
+    z === -112 ? x.moveTo(X, Z) : x.lineTo(X, Z);
+  }
+  x.stroke();
+  const dot = (wx, wz, r, col) => { x.fillStyle = col; x.beginPath(); x.arc(px(wx), pz(wz), r, 0, 6.283); x.fill(); };
+  for (const ri of world.rockItems) dot(ri.x, ri.z, 1, '#7a7d76');
+  for (const ba of world.bushArch)
+    for (const it of ba.items) if (it.rank < params.bushes) dot(it.x, it.z, 1.2, 'rgba(63,125,79,0.85)');
+  const kindCol = { oak: '#5d9c3f', birch: '#a8d96a', pine: '#2f6b52' };
+  for (const ta of world.treeArch)
+    for (const it of ta.items) if (it.rank < params.trees) dot(it.x, it.z, 2, kindCol[ta.kind]);
+}
+function drawMap() {
+  if (!mapBase) return;
+  mapCtx.drawImage(mapBase, 0, 0);
+  const cx = (chr.pos.x / WORLD_SIZE + 0.5) * 150, cz = (chr.pos.z / WORLD_SIZE + 0.5) * 150;
+  mapCtx.save();
+  mapCtx.translate(cx, cz);
+  mapCtx.rotate(-cam.yaw);
+  mapCtx.fillStyle = 'rgba(255,179,71,0.12)';
+  mapCtx.beginPath(); mapCtx.moveTo(0, 0);
+  mapCtx.arc(0, 0, 22, -Math.PI / 2 - 0.42, -Math.PI / 2 + 0.42);
+  mapCtx.closePath(); mapCtx.fill();
+  mapCtx.rotate(Math.PI - chr.yaw + cam.yaw);
+  mapCtx.fillStyle = '#ffb347'; mapCtx.strokeStyle = '#241505'; mapCtx.lineWidth = 1;
+  mapCtx.beginPath(); mapCtx.moveTo(0, -5.5); mapCtx.lineTo(4, 4); mapCtx.lineTo(-4, 4);
+  mapCtx.closePath(); mapCtx.fill(); mapCtx.stroke();
+  mapCtx.restore();
+}
+
+/* ================= ввод ================= */
+function bindInput(canvas) {
+  const pointers = new Map();
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.classList.add('grabbing');
+    lastInteract = time;
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    if (pointers.size === 1) {
+      cam.yawT -= (e.clientX - p.x) * 0.0052;
+      cam.pitchT = clamp(cam.pitchT + (e.clientY - p.y) * 0.0042, 0.08, 1.25);
+    } else if (pointers.size === 2) {
+      const arr = [...pointers.values()];
+      const other = arr[0] === p ? arr[1] : arr[0];
+      const dPrev = Math.hypot(p.x - other.x, p.y - other.y);
+      const dNew = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      if (dPrev > 0 && dNew > 0) {
+        cam.distT = clamp(cam.distT * dPrev / dNew, 2.4, 15);
+        syncCamSlider();
+      }
+    }
+    p.x = e.clientX; p.y = e.clientY;
+    lastInteract = time;
+  });
+  const up = e => {
+    pointers.delete(e.pointerId);
+    if (!pointers.size) canvas.classList.remove('grabbing');
+  };
+  canvas.addEventListener('pointerup', up);
+  canvas.addEventListener('pointercancel', up);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    cam.distT = clamp(cam.distT * Math.exp(e.deltaY * 0.0011), 2.4, 15);
+    syncCamSlider();
+    lastInteract = time;
+  }, { passive: false });
+
+  window.addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+      if (e.code === 'Escape') e.target.blur();
+      return;
+    }
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    keys.add(e.code);
+    lastInteract = time;
+    if (e.code === 'Space') doJump();
+    if (e.code === 'KeyH') toggleHelp();
+    if (e.code === 'KeyM') toggleSound();
+    if (e.code === 'KeyR') randomizeForest();
+    if (e.code === 'Escape') $('helpOverlay').classList.remove('open');
+  });
+  window.addEventListener('keyup', e => keys.delete(e.code));
+  window.addEventListener('blur', () => keys.clear());
+
+  /* джойстик */
+  const stickEl = $('stick'), thumb = $('stickThumb');
+  const stickMove = e => {
+    const r = stickEl.getBoundingClientRect();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const len = Math.hypot(dx, dy), max = 44;
+    if (len > max) { dx = dx / len * max; dy = dy / len * max; }
+    thumb.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    stick.x = dx / max; stick.y = -dy / max;
+    stick.mag = Math.min(1, len / max);
+    stickEl.classList.toggle('run', stick.mag > 0.92);
+    lastInteract = time;
+  };
+  stickEl.addEventListener('pointerdown', e => {
+    stick.id = e.pointerId;
+    stickEl.setPointerCapture(e.pointerId);
+    stickMove(e);
+  });
+  stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickMove(e); });
+  const stickUp = e => {
+    if (e.pointerId !== stick.id) return;
+    stick.id = null; stick.x = 0; stick.y = 0; stick.mag = 0;
+    thumb.style.transform = '';
+    stickEl.classList.remove('run');
+  };
+  stickEl.addEventListener('pointerup', stickUp);
+  stickEl.addEventListener('pointercancel', stickUp);
+  $('jumpBtn').addEventListener('pointerdown', e => { e.preventDefault(); doJump(); });
+}
+function doJump() {
+  if (!chr.grounded) return;
+  chr.grounded = false; chr.vy = 4.7; chr.airH = 0.001;
+  AudioSys.jump();
+}
+function syncCamSlider() {
+  params.camDist = Math.round(cam.distT * 10) / 10;
+  $('camDistRange').value = params.camDist;
+  $('camDistVal').textContent = params.camDist.toFixed(1) + ' м';
+  fillRange($('camDistRange'));
+}
+
+/* ================= UI ================= */
+function fillRange(el) {
+  const p = (el.value - el.min) / (el.max - el.min) * 100;
+  el.style.background = 'linear-gradient(90deg, var(--lime) 0%, var(--amber) ' + p + '%, rgba(159,184,164,.18) ' + p + '%)';
+}
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+function toggleHelp() { $('helpOverlay').classList.toggle('open'); }
+function toggleSound() {
+  AudioSys.start();
+  AudioSys.setMuted(!AudioSys.muted);
+  const on = !AudioSys.muted;
+  $('soundBtn').setAttribute('aria-pressed', on);
+  $('soundIconOn').style.display = on ? '' : 'none';
+  $('soundIconOff').style.display = on ? 'none' : '';
+  toast(on ? 'Звук включён' : 'Звук выключен');
+}
+function scheduleRegen() {
+  clearTimeout(regenTimer);
+  regenTimer = setTimeout(regen, 160);
+}
+async function regen() {
+  if (building) { pendingRegen = true; return; }
+  building = true;
+  $('panelBusy').classList.add('on');
+  try {
+    const name = await buildForest(false);
+    toast('🌲 «' + name + '» · семя ' + params.seed);
+  } catch (err) { console.error(err); toast('Ошибка генерации — см. консоль'); }
+  $('panelBusy').classList.remove('on');
+  building = false;
+  if (pendingRegen) { pendingRegen = false; scheduleRegen(); }
+}
+function randomizeForest() {
+  params.seed = 1 + (Math.random() * 99998 | 0);
+  params.species = ['mixed','birch','pine','oak'][Math.random() * 4 | 0];
+  params.season = ['summer','autumn','spring'][Math.random() * 3 | 0];
+  params.height = Math.round((0.85 + Math.random() * 0.4) * 20) / 20;
+  params.density = Math.round((0.8 + Math.random() * 0.5) * 20) / 20;
+  params.trees = 90 + (Math.random() * 18 | 0) * 5;
+  params.bushes = 100 + (Math.random() * 12 | 0) * 10;
+  syncUI();
+  AudioSys.grow();
+  scheduleRegen();
+}
+function syncUI() {
+  $('seedInput').value = params.seed;
+  $('speciesSelect').value = params.species;
+  $('seasonSelect').value = params.season;
+  const set = (id, v, fmt) => {
+    const el = $(id); el.value = v; fillRange(el);
+    $(id.replace('Range', 'Val')).textContent = fmt(v);
+  };
+  set('treesRange', params.trees, v => v);
+  set('bushesRange', params.bushes, v => v);
+  set('grassRange', params.grass, v => Math.round(v * 100) + '%');
+  set('heightRange', params.height, v => '×' + (+v).toFixed(2));
+  set('densityRange', params.density, v => '×' + (+v).toFixed(2));
+  set('timeRange', params.time, v => fmtTime(+v));
+  set('windRange', params.wind, v => (+v).toFixed(2));
+  set('fogRange', params.fog, v => Math.round(v * 100) + '%');
+  set('camDistRange', params.camDist, v => (+v).toFixed(1) + ' м');
+  set('fovRange', params.fov, v => v + '°');
+  $('qualitySelect').value = params.quality;
+  $('shadowsToggle').checked = params.shadows;
+  $('firefliesToggle').checked = params.fireflies;
+  $('shaftsToggle').checked = params.shafts;
+  $('particlesToggle').checked = params.particles;
+  cam.distT = params.camDist;
+  camera.fov = params.fov; camera.updateProjectionMatrix();
+}
+function bindUI() {
+  const range = (id, key, fmt, after) => {
+    const el = $(id);
+    el.addEventListener('input', () => {
+      params[key] = +el.value;
+      $(id.replace('Range', 'Val')).textContent = fmt(+el.value);
+      fillRange(el);
+      if (after) after();
+    });
+    el.addEventListener('pointerup', () => el.blur());
+    fillRange(el);
+  };
+  range('treesRange', 'trees', v => v, applyCounts);
+  range('bushesRange', 'bushes', v => v, applyCounts);
+  range('grassRange', 'grass', v => Math.round(v * 100) + '%', applyCounts);
+  range('heightRange', 'height', v => '×' + v.toFixed(2), applyHeight);
+  range('densityRange', 'density', v => '×' + v.toFixed(2), scheduleRegen);
+  range('timeRange', 'time', v => fmtTime(v), applyTime);
+  range('windRange', 'wind', v => v.toFixed(2), () => { uWind.value = params.wind; AudioSys.setWind(params.wind); });
+  range('fogRange', 'fog', v => Math.round(v * 100) + '%', () => { fog.density = 0.0035 + params.fog * 0.022; });
+  range('camDistRange', 'camDist', v => v.toFixed(1) + ' м', () => { cam.distT = params.camDist; });
+  range('fovRange', 'fov', v => v + '°', () => { camera.fov = params.fov; camera.updateProjectionMatrix(); });
+  $('seedInput').addEventListener('change', e => {
+    params.seed = clamp(Math.round(+e.target.value || 1), 1, 99999);
+    e.target.value = params.seed;
+    scheduleRegen();
+  });
+  $('diceBtn').addEventListener('click', () => {
+    params.seed = 1 + (Math.random() * 99998 | 0);
+    $('seedInput').value = params.seed;
+    const d = $('diceBtn');
+    d.classList.remove('spin'); void d.offsetWidth; d.classList.add('spin');
+    AudioSys.blip(980, 0.06, 0.05);
+    scheduleRegen();
+  });
+  $('speciesSelect').addEventListener('change', e => { params.species = e.target.value; e.target.blur(); scheduleRegen(); });
+  $('seasonSelect').addEventListener('change', e => { params.season = e.target.value; e.target.blur(); scheduleRegen(); });
+  $('qualitySelect').addEventListener('change', e => { params.quality = e.target.value; e.target.blur(); applyQuality(); });
+  $('shadowsToggle').addEventListener('change', e => { params.shadows = e.target.checked; sun.castShadow = params.shadows; shadowDirty = true; });
+  $('firefliesToggle').addEventListener('change', e => { params.fireflies = e.target.checked; applyTime(); });
+  $('shaftsToggle').addEventListener('change', e => { params.shafts = e.target.checked; applyTime(); });
+  $('particlesToggle').addEventListener('change', e => {
+    params.particles = e.target.checked;
+    if (world) fallLeaves.count = (SEASONS[world.season].fall && params.particles) ? 60 : 0;
+    applyTime();
+  });
+  $('randomBtn').addEventListener('click', randomizeForest);
+  $('resetBtn').addEventListener('click', () => {
+    Object.assign(params, DEFAULTS);
+    syncUI(); applyQuality(); applyTime();
+    uWind.value = params.wind; AudioSys.setWind(params.wind);
+    scheduleRegen();
+    toast('Настройки сброшены');
+  });
+  $('jsonBtn').addEventListener('click', () => {
+    const data = Object.assign({ generator: 'gen-tree.js v1.0', name: forestName(params.seed) }, params);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'lesogen-forest-' + params.seed + '.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    toast('Параметры сохранены в JSON');
+  });
+  $('shotBtn').addEventListener('click', () => {
+    renderer.render(scene, camera);
+    const url = renderer.domElement.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url; a.download = 'lesogen-' + params.seed + '.png'; a.click();
+    const f = $('flash');
+    f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+    AudioSys.shutter();
+    toast('Скриншот сохранён');
+  });
+  $('soundBtn').addEventListener('click', toggleSound);
+  $('helpBtn').addEventListener('click', toggleHelp);
+  $('helpClose').addEventListener('click', toggleHelp);
+  $('helpOverlay').addEventListener('click', e => { if (e.target === $('helpOverlay')) toggleHelp(); });
+  $('panelBtn').addEventListener('click', () => document.body.classList.toggle('panel-open'));
+  $('panelScrim').addEventListener('click', () => document.body.classList.remove('panel-open'));
+  if (innerWidth >= 900) document.body.classList.add('panel-open');
+  setTimeout(() => $('hint').classList.add('faded'), 11000);
+}
+
+/* ================= главный цикл ================= */
+const _m = { m: null, q: null, e: null, p: null, s: null };
+function loop() {
+  requestAnimationFrame(loop);
+  const now = performance.now();
+  let dt = Math.min(0.05, (now - lastNow) / 1000);
+  lastNow = now;
+  time += dt;
+  uTime.value = time;
+
+  /* ввод направления */
+  let ix = 0, iz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iz += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iz -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  ix += stick.x; iz += stick.y;
+  let mag = Math.hypot(ix, iz);
+  if (mag > 1) { ix /= mag; iz /= mag; mag = 1; }
+  const sprint = keys.has('ShiftLeft') || keys.has('ShiftRight') || stick.mag > 0.92;
+  const speed = (sprint ? 4.6 : 2.3) * mag;
+  const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw);
+  const dx = fx * iz + (-fz) * ix, dz = fz * iz + fx * ix;
+  const dl = Math.hypot(dx, dz) || 1;
+  chr.vel.x = THREE.MathUtils.damp(chr.vel.x, dx / dl * speed, 12, dt);
+  chr.vel.z = THREE.MathUtils.damp(chr.vel.z, dz / dl * speed, 12, dt);
+  chr.pos.x += chr.vel.x * dt;
+  chr.pos.z += chr.vel.z * dt;
+  const rr = Math.hypot(chr.pos.x, chr.pos.z);
+  if (rr > 106) { chr.pos.x *= 106 / rr; chr.pos.z *= 106 / rr; }
+  const groundY = terrainH(chr.pos.x, chr.pos.z);
+  if (!chr.grounded) {
+    chr.airH += chr.vy * dt; chr.vy -= 13 * dt;
+    if (chr.airH <= 0) {
+      chr.airH = 0; chr.grounded = true; chr.squash = 0.8;
+      AudioSys.land();
+    }
+  }
+  const vlen = Math.hypot(chr.vel.x, chr.vel.z);
+  chr.dist += vlen * dt;
+  if (vlen > 0.2) {
+    const ty = Math.atan2(chr.vel.x, chr.vel.z);
+    let dy = ty - chr.yaw;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    chr.yaw += dy * Math.min(1, dt * 10);
+  }
+  const k = Math.min(1, vlen / 2.3);
+  if (vlen > 0.3 && chr.grounded) {
+    chr.phase += vlen * dt * 4.2;
+    const si = Math.floor(chr.phase / Math.PI);
+    if (si !== chr.stepIdx) { chr.stepIdx = si; AudioSys.step(sprint); }
+  }
+  const rig = charRig;
+  rig.root.position.set(chr.pos.x, groundY + chr.airH, chr.pos.z);
+  rig.root.rotation.y = chr.yaw;
+  rig.legL.rotation.x = Math.sin(chr.phase) * 0.75 * k;
+  rig.legR.rotation.x = -Math.sin(chr.phase) * 0.75 * k;
+  rig.armL.rotation.x = -Math.sin(chr.phase) * 0.55 * k;
+  rig.armR.rotation.x = Math.sin(chr.phase) * 0.35 * k - lanternBase * 0.25;
+  rig.visual.position.y = Math.abs(Math.sin(chr.phase)) * 0.045 * k;
+  rig.visual.rotation.x = 0.07 * k * (vlen / 4.6 + 0.4);
+  chr.squash = THREE.MathUtils.damp(chr.squash, 1, 10, dt);
+  const breathe = k < 0.1 ? 1 + 0.012 * Math.sin(time * 2.1) : 1;
+  rig.visual.scale.set(1 + (1 - chr.squash) * 0.5, chr.squash * breathe, 1 + (1 - chr.squash) * 0.5);
+  rig.head.rotation.y = THREE.MathUtils.damp(rig.head.rotation.y, k < 0.1 ? Math.sin(time * 0.55) * 0.3 : 0, 4, dt);
+  chr.blinkT -= dt;
+  if (chr.blinkT <= 0) { chr.blink = 0.12; chr.blinkT = 2.5 + Math.random() * 3; }
+  if (chr.blink > 0) chr.blink -= dt;
+  const eyeS = chr.blink > 0 ? 0.12 : 1;
+  rig.eyeL.scale.y = rig.eyeR.scale.y = eyeS;
+  lanternLight.intensity = lanternBase * (1.15 + 0.15 * Math.sin(time * 9) + 0.08 * Math.sin(time * 23));
+  lanternCore.material.emissiveIntensity = 0.4 + lanternBase * 1.4;
+  blobShadow.position.set(chr.pos.x, groundY + 0.025, chr.pos.z);
+  const bs = 1 / (1 + chr.airH * 0.7);
+  blobShadow.scale.setScalar(bs);
+  blobShadow.material.opacity = 0.9 / (1 + chr.airH * 1.2);
+
+  /* камера */
+  if (!reducedMotion && time - lastInteract > 8 && !pointersActive()) cam.yawT += dt * 0.035;
+  cam.yaw = THREE.MathUtils.damp(cam.yaw, cam.yawT, 10, dt);
+  cam.pitch = THREE.MathUtils.damp(cam.pitch, cam.pitchT, 10, dt);
+  cam.dist = THREE.MathUtils.damp(cam.dist, cam.distT, 6, dt);
+  const target = { x: chr.pos.x, y: groundY + chr.airH + 0.95, z: chr.pos.z };
+  const cp = Math.cos(cam.pitch);
+  let cx = target.x + Math.sin(cam.yaw) * cp * cam.dist;
+  let cy = target.y + Math.sin(cam.pitch) * cam.dist;
+  let cz = target.z + Math.cos(cam.yaw) * cp * cam.dist;
+  cy = Math.max(cy, terrainH(cx, cz) + 0.35);
+  const lk = 1 - Math.exp(-9 * dt);
+  cam.pos.x += (cx - cam.pos.x) * lk;
+  cam.pos.y += (cy - cam.pos.y) * lk;
+  cam.pos.z += (cz - cam.pos.z) * lk;
+  camera.position.copy(cam.pos);
+  camera.lookAt(target.x, target.y, target.z);
+
+  /* лучи */
+  for (let i = 0; i < shafts.length; i++) {
+    const s = shafts[i];
+    s.mesh.material.opacity = shaftBaseOpacity * (0.8 + 0.2 * Math.sin(time * 0.4 + s.ph));
+    s.mesh.visible = shaftBaseOpacity > 0.003;
+  }
+
+  /* листопад / лепестки */
+  if (fallLeaves.count > 0) {
+    if (!_m.m) {
+      _m.m = new THREE.Matrix4(); _m.q = new THREE.Quaternion();
+      _m.e = new THREE.Euler(); _m.p = new THREE.Vector3(); _m.s = new THREE.Vector3(1, 1, 1);
+    }
+    for (let i = 0; i < fallLeaves.count; i++) {
+      const f = fallData[i];
+      if (!f.init || f.y < terrainH(f.x, f.z) + 0.05) {
+        const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * 22;
+        f.x = chr.pos.x + Math.cos(a) * r;
+        f.z = chr.pos.z + Math.sin(a) * r;
+        f.y = groundY + 6 + Math.random() * 5;
+        f.init = true;
+      }
+      f.y -= f.sp * dt;
+      f.x += Math.sin(time * 1.3 + f.ph) * dt * 0.8;
+      f.z += Math.cos(time * 1.1 + f.ph) * dt * 0.6;
+      _m.e.set(time * 2 + f.ph, f.ph, time * 1.7 + f.ph);
+      _m.q.setFromEuler(_m.e);
+      _m.p.set(f.x, f.y, f.z);
+      _m.m.compose(_m.p, _m.q, _m.s);
+      fallLeaves.setMatrixAt(i, _m.m);
+    }
+    fallLeaves.instanceMatrix.needsUpdate = true;
+  }
+
+  /* птицы */
+  for (const b of birds) {
+    b.g.visible = birdsDay;
+    if (!birdsDay) continue;
+    const a = time * b.sp * b.dir + b.off;
+    b.g.position.set(Math.cos(a) * b.r, b.y + Math.sin(time * 0.5 + b.off) * 0.8, Math.sin(a) * b.r);
+    b.g.rotation.y = -a * b.dir + (b.dir > 0 ? 0 : Math.PI);
+    const flap = Math.sin(time * 9 + b.off) * 0.6;
+    b.wL.rotation.y = flap; b.wR.rotation.y = -flap;
+  }
+
+  /* звук окружения */
+  if (AudioSys.started && !AudioSys.muted) {
+    if (birdsDay && time > nextBird) { AudioSys.chirp(); nextBird = time + 4 + Math.random() * 7; }
+    if (cricketNight && time > nextCricket) { AudioSys.cricket(); nextCricket = time + 2.5 + Math.random() * 5; }
+  }
+
+  if (shadowDirty) { renderer.shadowMap.needsUpdate = true; shadowDirty = false; }
+
+  /* HUD */
+  frames++; fpsT += dt; statT += dt;
+  if (fpsT >= 0.5) { fps = Math.round(frames / fpsT); frames = 0; fpsT = 0; }
+  if (statT >= 0.25) {
+    statT = 0;
+    $('statFps').textContent = fps;
+    $('statDist').textContent = Math.round(chr.dist);
+    drawMap();
+  }
+
+  renderer.render(scene, camera);
+}
+function pointersActive() { return stick.id !== null || keys.size > 0; }
+
+/* ================= запуск ================= */
+function showError(msg) {
+  $('loader').classList.add('done');
+  $('errText').innerHTML = msg;
+  $('errOverlay').classList.add('on');
+}
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error(src));
+    document.head.appendChild(s);
+  });
+}
+async function boot() {
+  if (!window.GenTree) {
+    showError('Не найден <b>gen-tree.js</b>.<br>Положите его рядом с test-forest.html и обновите страницу.');
+    return;
+  }
+  if (!window.THREE) {
+    try { await loadScript('https://unpkg.com/three@0.147.0/build/three.min.js'); }
+    catch (e) {
+      showError('Не удалось загрузить three.js с CDN.<br>Проверьте подключение к интернету и обновите страницу.');
+      return;
+    }
+  }
+  try { init(); }
+  catch (e) {
+    console.error(e);
+    showError('Не удалось создать WebGL-контекст.<br>Попробуйте другой браузер или включите аппаратное ускорение.');
+    return;
+  }
+  bindUI();
+  syncUI();
+  if (!loopStarted) { loopStarted = true; lastNow = performance.now(); requestAnimationFrame(loop); }
+  try { await buildForest(true); }
+  catch (e) { console.error(e); showError('Ошибка генерации леса — подробности в консоли.'); return; }
+  await raf();
+  document.body.classList.add('ready');
+  $('loader').classList.add('done');
+  setTimeout(() => { $('loader').style.display = 'none'; }, 800);
+  toast('Добро пожаловать в «' + forestName(params.seed) + '». Тимоша уже на тропе!');
+}
+boot();
+})();
+</script>
+</body>
+</html>

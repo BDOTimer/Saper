@@ -280,6 +280,27 @@ window.AudioSys = (function () {
     setTimeout(function () { osc('sine', 780, 780, 0.09, 0.14); }, 70);
   }
 
+  // миссия «Спасти ребёнка»: радостная трель при спасении и низкий аккорд провала
+  function rescue() {
+    var notes = [[523.25, 0], [659.25, 110], [783.99, 220], [1046.5, 340], [1318.5, 480]];
+    for (var i = 0; i < notes.length; i++) {
+      (function (f, d) {
+        setTimeout(function () {
+          osc('triangle', f, f, 0.34, 0.2);
+          osc('sine', f * 2, f * 2, 0.22, 0.055);
+        }, d);
+      })(notes[i][0], notes[i][1]);
+    }
+  }
+  function missionFail() {
+    osc('sawtooth', 220, 110, 0.5, 0.12);
+    osc('sine', 146.8, 73.4, 1.2, 0.3);
+    setTimeout(function () {
+      osc('sine', 110, 55, 1.3, 0.24);
+      noiseBurst(0.4, 150, 1, 0.16);
+    }, 260);
+  }
+
   function rumble() {
     if (!ctx) return;
     var o = ctx.createOscillator();
@@ -302,7 +323,7 @@ window.AudioSys = (function () {
     init: init, step: step, land: land, rumble: rumble, update: update,
     shot: shot, empty: empty, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
-    swap: swap, pickup: pickup,
+    swap: swap, pickup: pickup, rescue: rescue, missionFail: missionFail,
     setVolume: setVolume, getVolume: getVolume,
     setPlayerHealth: setPlayerHealth,
     humState: humState, gunsState: gunsState

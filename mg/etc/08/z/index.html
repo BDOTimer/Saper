@@ -62,12 +62,46 @@
   #dmgDir::before { content:''; position:absolute; left:-9px; top:-64px;
                     border-left:9px solid transparent; border-right:9px solid transparent;
                     border-bottom:16px solid rgba(224,74,56,.95); }
-  #killfeed { position:fixed; left:26px; top:60px; z-index:4; pointer-events:none; }
+  #killfeed { position:fixed; left:26px; top:104px; z-index:4; pointer-events:none; }
   .kfItem { background:rgba(22,15,9,.85); border:1px solid rgba(232,163,76,.35);
             border-left:3px solid #c8483a; color:#e6d6b4; font-size:12px;
             padding:5px 12px; margin-bottom:5px; border-radius:3px;
             animation:kfIn .25s ease-out; }
   @keyframes kfIn { from { opacity:0; transform:translateX(-12px); } to { opacity:1; } }
+
+  /* ---------- миссия «Спасти ребёнка» ---------- */
+  #missionPanel { position:fixed; left:26px; top:14px; min-width:214px;
+                  background:linear-gradient(180deg, rgba(22,15,9,.88), rgba(14,10,7,.80));
+                  border:1px solid rgba(232,163,76,.45); border-left:3px solid var(--amber);
+                  border-radius:4px; padding:8px 14px 9px;
+                  box-shadow:0 4px 16px rgba(0,0,0,.45); }
+  .msTitle { font-size:10px; letter-spacing:3px; color:#b9a887; margin-bottom:3px; }
+  #msText { font-size:14px; color:#f0dcb8; letter-spacing:.4px; }
+  #msSub { font:12px Consolas,monospace; color:var(--amber); margin-top:3px; }
+  #missionPanel.near { border-color:rgba(255,213,120,.85); border-left-color:#ffd27a;
+                       box-shadow:0 0 18px rgba(255,200,110,.28), 0 4px 16px rgba(0,0,0,.45); }
+  #missionPanel.near #msText { color:#ffe9c4; }
+  #missionPanel.near #msSub { color:#ffe2a6; }
+  #missionPanel.done { border-left-color:#9fd67a; }
+  #missionPanel.done #msText { color:#cfe8b4; }
+  #missionPanel.failed { border-left-color:#e05a4a; }
+  #missionPanel.failed #msText { color:#f0b0a6; }
+  #interactPrompt { position:fixed; left:50%; top:58%; transform:translate(-50%,-50%);
+                    z-index:6; pointer-events:none; display:flex; align-items:center; gap:10px;
+                    background:rgba(16,11,7,.84); border:1px solid rgba(255,213,120,.55);
+                    border-radius:6px; padding:8px 16px 8px 9px;
+                    box-shadow:0 0 22px rgba(255,200,110,.22), 0 4px 14px rgba(0,0,0,.5);
+                    animation:promptIn .16s ease-out; }
+  #interactPrompt .key { display:inline-flex; align-items:center; justify-content:center;
+                         width:30px; height:30px; border-radius:5px;
+                         background:linear-gradient(180deg,#ffd98a,#d79a3e); color:#241505;
+                         font:800 16px/1 Consolas,monospace; box-shadow:0 2px 0 #7c5218; }
+  #interactPrompt .txt { font-size:14px; color:#ffeccd; letter-spacing:.4px; }
+  @keyframes promptIn { from { opacity:0; transform:translate(-50%,-42%) scale(.96); } to { opacity:1; } }
+  h1.win { color:#a8dc7e; text-shadow:0 0 28px rgba(168,220,126,.35); }
+  h1.fail { color:#e0604e; text-shadow:0 0 28px rgba(224,96,78,.35); }
+  .missionText { font-size:15px; color:#d8c8ad; line-height:1.55; margin:4px 0 6px; }
+  .missionStats { margin:8px 0 2px; }
 
   #debug { position:fixed; left:10px; top:10px; z-index:6;
            background:rgba(10,8,6,.75); padding:8px 12px;
@@ -148,6 +182,11 @@
     <div id="ammoHint">ЛКМ огонь · ПКМ прицел · 1–5 оружие</div>
   </div>
   <div id="topStats"><span id="stKills">Убито: 0</span><span id="stEnemies">Врагов: —</span></div>
+  <div id="missionPanel" class="hidden">
+    <div class="msTitle">ЗАДАНИЕ</div>
+    <div id="msText">Найти ребёнка в руинах</div>
+    <div id="msSub">до цели — м</div>
+  </div>
   <div id="hitmarker"><i></i><i></i><i></i><i></i></div>
   <div id="killfeed"></div>
 </div>
@@ -157,6 +196,7 @@
 <div id="crosshair" class="hidden"><span></span></div>
 <div id="debug" class="hidden"></div>
 <div id="info" class="hidden"></div>
+<div id="interactPrompt" class="hidden"><span class="key">E</span><span class="txt" id="interactText">Спасти ребёнка</span></div>
 <div id="toast"></div>
 
 <div id="overlay">
@@ -184,6 +224,7 @@
         <b>SPACE</b><span>прыжок (на груды обломков можно запрыгивать)</span>
         <b>МЫШЬ</b><span>обзор</span>
         <b>ESC</b><span>пауза / меню</span>
+        <b>E</b><span>спасти ребёнка (рядом с ним)</span>
         <b>R</b><span>перегенерация мира со случайным seed</span>
         <b>F3</b><span>отладка (FPS, draw calls, коллайдеры)</span>
         <b>F4</b><span>инфо (враги по типам, дома)</span>
@@ -221,6 +262,9 @@
       снимает <b>20% здоровья</b>. В арсенале пять слотов: ружьё, винтовка,
       автомат, пистолет и нож (клавиши <b>1–5</b>); на пустом магазине в руки
       автоматически берётся нож. Убитые враги оставляют патроны и аптечки.
+      <br><b>Задание:</b> где-то на карте, не ближе 200 м от старта, прячется
+      ребёнок — его видно по лучу света и счётчику расстояния. Подойдите и нажмите
+      <b>E</b>, чтобы спасти его. Выстрел или удар ножом по ребёнку — миссия провалена.
       Все параметры генерации и боя настраиваются в <b>js/config.js</b>.</p>
     </div>
 
@@ -235,6 +279,21 @@
       </div>
       <p class="hint">Возрождение вернёт 100 здоровья и полный магазин —
       мир останется тем же.</p>
+    </div>
+
+    <div id="missionBody" class="hidden">
+      <p id="missionText" class="missionText"></p>
+      <div class="controls missionStats">
+        <b>Убийств</b><span id="missionKills">0</span>
+        <b>Время</b><span id="missionTime">0:00</span>
+        <b>Seed</b><span id="missionSeed">—</span>
+      </div>
+      <div class="btns">
+        <button id="btnMissionContinue">ПРОДОЛЖИТЬ</button>
+        <button id="btnMissionRetry" class="ghost">ПОПРОБОВАТЬ СНОВА</button>
+        <button id="btnMissionNew" class="ghost">НОВЫЙ МИР</button>
+      </div>
+      <p id="missionHint" class="hint"></p>
     </div>
   </div>
 </div>
@@ -257,6 +316,7 @@
 <script src="js/weapons.js"></script>
 <script src="js/enemymodels.js"></script>
 <script src="js/enemies.js"></script>
+<script src="js/child.js"></script>
 <script src="js/player.js"></script>
 <script src="js/hud.js"></script>
 <script src="js/generator.js"></script>

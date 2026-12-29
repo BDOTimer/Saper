@@ -5,6 +5,8 @@
 //      рельеф (heightfield), сферы (головы), вертикальные цилиндры
 //      (капсулы тел);
 //    • хитзоны персонажей: голова x2, тело x1, ноги x0.75;
+//    • ребёнок из миссии (childRef): для выстрелов игрока — отдельная
+//      цель kind='child' (попадание = провал миссии, ChildMission.onShot);
 //    • пулы VFX: трассеры, вспышки выстрелов, частицы (искры
 //      бетона, пыль, кровь). Всё переиспользуется — без аллокаций
 //      в горячем цикле.
@@ -20,6 +22,7 @@ window.Combat = class Combat {
     this.bulletMask = this.LAYERS.BUILDING | this.LAYERS.PROP | this.LAYERS.DEBRIS;
     this.playerRef = null;
     this.enemiesRef = null;
+    this.childRef = null;
 
     this._items = [];
     this._v1 = new THREE.Vector3();
@@ -32,7 +35,7 @@ window.Combat = class Combat {
   }
 
   setWorld(world) { this.world = world; this.grid = world.grid; }
-  bind(player, enemies) { this.playerRef = player; this.enemiesRef = enemies; }
+  bind(player, enemies, child) { this.playerRef = player; this.enemiesRef = enemies; this.childRef = child || null; }
 
   dispose() {
     const all = [];
@@ -218,6 +221,12 @@ window.Combat = class Combat {
           const h = this.raycastEnemy(o, d, e, best ? Math.min(best.dist, maxDist) : maxDist);
           if (h && (!best || h.dist < best.dist)) { h.kind = 'enemy'; h.enemy = e; best = h; }
         }
+      }
+      // ребёнок из миссии: попадание игрока — провал (обрабатывает ChildMission)
+      const ch = this.childRef;
+      if (ch && ch.canBeHit()) {
+        const hc = ch.rayHit(o, d, best ? Math.min(best.dist, maxDist) : maxDist);
+        if (hc && (!best || hc.dist < best.dist)) best = hc;
       }
     } else {
       const p = this.playerRef;
