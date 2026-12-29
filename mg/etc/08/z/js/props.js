@@ -206,7 +206,40 @@ window.Props = (function () {
     scatter(Math.round(CFG.props.logs * 0.7 * areaK), addLog, { tag: 'logs', claimR: 1.8, big: true, roadGap: 1.5, vegMin: 0.4 });
     scatter(Math.round(CFG.props.logs * 0.3 * areaK), addLog, { tag: 'logsRoad', claimR: 1.8, big: true, roadGap: -1 });
 
-    // ---------- деревья ----------
+    // ---------- деревья и кусты ----------
+    // Слияние набора усечённых цилиндров (сегменты ствола/ветвей) в одну
+    // BufferGeometry с метрическими UV коры. CylinderGeometry индексированная,
+    // поэтому перед выборкой атрибутов переводим её в неиндексированный вид:
+    // иначе треугольники соединяют чужие вершины и ствол рассыпается.
+    function mergeCylinders(parts) {
+      var pos = [], nor = [], uv = [];
+      var upV = new T.Vector3(0, 1, 0), dirV = new T.Vector3(), mid = new T.Vector3(), qr = new T.Quaternion(), m = new T.Matrix4(), sc = new T.Vector3(1, 1, 1);
+      for (var pi = 0; pi < parts.length; pi++) {
+        var pt = parts[pi];
+        dirV.set(pt.x1 - pt.x0, pt.y1 - pt.y0, pt.z1 - pt.z0);
+        var L = dirV.length();
+        if (L < 0.01) continue;
+        dirV.multiplyScalar(1 / L);
+        qr.setFromUnitVectors(upV, dirV);
+        mid.set((pt.x0 + pt.x1) / 2, (pt.y0 + pt.y1) / 2, (pt.z0 + pt.z1) / 2);
+        m.compose(mid, qr, sc);
+        var g = new T.CylinderGeometry(pt.r1, pt.r0, L, pt.radial || 6, 1, true);
+        g.applyMatrix4(m);
+        var ng = g.toNonIndexed();
+        var gp = ng.attributes.position.array, gn = ng.attributes.normal.array, gu = ng.attributes.uv.array;
+        for (var a = 0; a < gp.length; a++) { pos.push(gp[a]); nor.push(gn[a]); }
+        var circ = Math.max(0.35, (pt.r0 + pt.r1) * Math.PI * 1.6);
+        for (var u = 0; u < gu.length; u += 2) { uv.push(gu[u] * circ, gu[u + 1] * L * 0.7); }
+        g.dispose();
+        ng.dispose();
+      }
+      var geo = new T.BufferGeometry();
+      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      return geo;
+    }
+
     // Варианты ствола с ветвями (слитая геометрия, метрические UV коры).
     // kind: 0 — высокое живое, 1 — раскидистое живое, 2 — сухое, 3 — сухое корявое.
     function makeTreeGeo(kind, r) {
@@ -251,30 +284,7 @@ window.Props = (function () {
       } else {
         anchors.push({ x: px, y: py + 0.25, z: pz, r: 0.55 + r() * 0.3 });
       }
-      var pos = [], nor = [], uv = [];
-      var upV = new T.Vector3(0, 1, 0), dirV = new T.Vector3(), mid = new T.Vector3(), qr = new T.Quaternion(), m = new T.Matrix4(), sc = new T.Vector3(1, 1, 1);
-      for (var pi = 0; pi < parts.length; pi++) {
-        var pt = parts[pi];
-        dirV.set(pt.x1 - pt.x0, pt.y1 - pt.y0, pt.z1 - pt.z0);
-        var L = dirV.length();
-        if (L < 0.01) continue;
-        dirV.multiplyScalar(1 / L);
-        qr.setFromUnitVectors(upV, dirV);
-        mid.set((pt.x0 + pt.x1) / 2, (pt.y0 + pt.y1) / 2, (pt.z0 + pt.z1) / 2);
-        m.compose(mid, qr, sc);
-        var g = new T.CylinderGeometry(pt.r1, pt.r0, L, pt.radial, 1, true);
-        g.applyMatrix4(m);
-        var gp = g.attributes.position.array, gn = g.attributes.normal.array, gu = g.attributes.uv.array;
-        for (var a = 0; a < gp.length; a++) { pos.push(gp[a]); nor.push(gn[a]); }
-        var circ = Math.max(0.35, (pt.r0 + pt.r1) * Math.PI * 1.6);
-        for (var u = 0; u < gu.length; u += 2) { uv.push(gu[u] * circ, gu[u + 1] * L * 0.7); }
-        g.dispose();
-      }
-      var geo = new T.BufferGeometry();
-      geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-      geo.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
-      geo.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
-      return { geo: geo, anchors: anchors, height: H, baseR: baseR };
+      return { geo: mergeCylinders(parts), anchors: anchors, height: H, baseR: baseR };
     }
     var treeDefs = [];
     for (var tv = 0; tv < 4; tv++) {
@@ -329,22 +339,64 @@ window.Props = (function () {
       }
     }
 
-    // ---------- кусты (веточка + кластер листьев-карточек) ----------
-    var branchGeo = new T.CylinderGeometry(0.045, 0.1, 1, 5);
+    // ---------- кусты (стволик + побеги-веточки + листья-карточки) ----------
+    // Геометрия куста строится в метрах для масштаба 1 (инстансы
+    // масштабируются s = 0.75..1.3): короткий стволик и 4–6 тонких побегов
+    // в стороны/вверх; к концам побегов крепятся якоря листьев.
+    function makeBushGeo(r) {
+      var parts = [], anchors = [];
+      var stemH = 0.3 + r() * 0.1;
+      parts.push({ x0: 0, y0: -0.05, z0: 0, x1: (r() - 0.5) * 0.08, y1: stemH, z1: (r() - 0.5) * 0.08, r0: 0.05, r1: 0.028, radial: 5 });
+      var nb = 4 + ((r() * 3) | 0);
+      for (var i = 0; i < nb; i++) {
+        var a = (i / nb) * Math.PI * 2 + (r() - 0.5) * 0.9;
+        var reach = 0.26 + r() * 0.28;
+        var rise = 0.16 + r() * 0.3;
+        var y0 = 0.06 + r() * 0.14;
+        var ex = Math.cos(a) * reach, ez = Math.sin(a) * reach, ey = 0.1 + rise;
+        parts.push({ x0: (r() - 0.5) * 0.05, y0: y0, z0: (r() - 0.5) * 0.05, x1: ex, y1: ey, z1: ez, r0: 0.024, r1: 0.006, radial: 4 });
+        anchors.push({ x: ex, y: ey, z: ez, r: 0.28 + r() * 0.16 });
+        if (r() < 0.45) {
+          var a2 = a + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.5);
+          var l2 = reach * (0.45 + r() * 0.25);
+          var tx = ex + Math.cos(a2) * l2, tz = ez + Math.sin(a2) * l2, ty = ey + (0.2 + r() * 0.3) * l2;
+          parts.push({ x0: ex, y0: ey, z0: ez, x1: tx, y1: ty, z1: tz, r0: 0.012, r1: 0.004, radial: 4 });
+          anchors.push({ x: tx, y: ty, z: tz, r: 0.26 + r() * 0.14 });
+        }
+      }
+      anchors.push({ x: (r() - 0.5) * 0.12, y: stemH + 0.12, z: (r() - 0.5) * 0.12, r: 0.32 + r() * 0.12 });
+      return { geo: mergeCylinders(parts), anchors: anchors, height: stemH };
+    }
+    var bushDefs = [];
+    for (var bv = 0; bv < 3; bv++) {
+      var rb = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xB05 + bv, 0x51));
+      bushDefs.push(makeBushGeo(rb));
+    }
     var bushTwigItems = [];
     scatter(Math.round(CFG.props.bushes * areaK), function (x, z, r) {
-      var s = window.RNG.range(r, 0.55, 1.25);
+      var vIdx = (r() * bushDefs.length) | 0;
+      var def = bushDefs[vIdx];
+      var s = window.RNG.range(r, 0.75, 1.3);
       var y = heightAt(x, z);
       var dry = r() < 0.5;
-      bushTwigItems.push({ x: x, y: y + 0.22 * s, z: z, sx: 1.4, sy: 0.62 * s, sz: 1.4, ry: r() * 6.28, rz: (r() - 0.5) * 0.7, c: new T.Color(0.8, 0.78, 0.74) });
-      var n = 5 + ((r() * 5) | 0);
-      for (var i = 0; i < n; i++) {
-        var a = r() * 6.28, rr2 = r() * 0.42 * s;
-        var bx = x + Math.cos(a) * rr2, bz = z + Math.sin(a) * rr2, by = y + (0.3 + r() * 0.42) * s;
-        var cs = s * (0.5 + r() * 0.5);
-        var q = new T.Quaternion().setFromEuler(new T.Euler((r() - 0.5) * 0.9, r() * 6.28, (r() - 0.5) * 0.9));
-        var it = { x: bx, y: by, z: bz, q: q, sx: cs, sy: cs, sz: 1, c: leafCardColor(r, dry) };
-        if (dry) leafDryItems.push(it); else leafGreenItems.push(it);
+      var ry = r() * 6.28;
+      bushTwigItems.push({ x: x, y: y - 0.02, z: z, sx: s, sy: s, sz: s, ry: ry, v: vIdx, c: new T.Color(0.8 + r() * 0.2, 0.78 + r() * 0.2, 0.74 + r() * 0.2) });
+      var cy = Math.cos(ry), sy = Math.sin(ry);
+      for (var ai = 0; ai < def.anchors.length; ai++) {
+        var an = def.anchors[ai];
+        var wx = an.x * s, wy = an.y * s, wz = an.z * s;
+        var rx2 = wx * cy + wz * sy, rz2 = -wx * sy + wz * cy;
+        var nCards = dry ? (1 + (r() < 0.35 ? 1 : 0)) : 2 + (r() < 0.4 ? 1 : 0);
+        for (var ci = 0; ci < nCards; ci++) {
+          var off = an.r * s * 0.45;
+          var lx = x + rx2 + (r() - 0.5) * 2 * off;
+          var ly = y + wy + (r() - 0.5) * 1.2 * off;
+          var lz = z + rz2 + (r() - 0.5) * 2 * off;
+          var q = new T.Quaternion().setFromEuler(new T.Euler((r() - 0.5) * 1.0, r() * 6.28, (r() - 0.5) * 1.0));
+          var cardS = an.r * s * (1.0 + r() * 0.5);
+          var it = { x: lx, y: ly, z: lz, q: q, sx: cardS, sy: cardS, sz: 1, c: leafCardColor(r, dry) };
+          if (dry) leafDryItems.push(it); else leafGreenItems.push(it);
+        }
       }
       addShadow(x, z, s * 0.75);
       return true;
@@ -599,7 +651,7 @@ window.Props = (function () {
     inst(rebarGeo, M.rebar, rebarItems, { cast: false, name: 'Rebar' });
     inst(logGeo, M.bark, logItems, { cast: true, name: 'Logs' });
     instVaried(treeDefs.map(function (d) { return d.geo; }), M.bark, trunkItems, { cast: true, name: 'TreeTrunks' });
-    inst(branchGeo, M.bark, bushTwigItems, { cast: true, name: 'BushTwigs' });
+    instVaried(bushDefs.map(function (d) { return d.geo; }), M.bark, bushTwigItems, { cast: true, name: 'BushTwigs' });
     // листва: карточки-кластеры с alpha-test; тени — через customDepthMaterial
     var leafGeo = new T.PlaneGeometry(1, 1);
     var leafDepthGreen = new T.MeshDepthMaterial({
