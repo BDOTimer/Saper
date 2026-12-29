@@ -1,0 +1,1185 @@
+<!doctype html>
+<!--
+  test-2.html — стенд модулей gen-textures.js + house-ruin-1.js / house-ruin-2.js
+  Запуск: положите 4 файла в одну папку и отдайте по HTTP (npx serve / python -m http.server).
+  ES-модули не работают с file://. Переключатель модулей — в панели «МОДУЛЬ».
+-->
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ГЕНЕРАТОР РУИН — test-2 · house-ruin-1/2</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<style>
+:root{
+  --bg0:#100d0b; --bg1:#1a1512; --bg2:#241d18; --bg3:#2e241d;
+  --line:#3a2c22; --line2:#57402e;
+  --bone:#ecdfcb; --ash:#a89680; --dim:#7a6a58;
+  --rust:#c2492b; --rust2:#8a3520; --ember:#ff6b35; --amber:#ffb454; --gold:#e8933a;
+  --teal:#5fb3b3; --moss:#9fb35a; --danger:#ff4d3d;
+  --disp:'Oswald','Arial Narrow',sans-serif;
+  --mono:'JetBrains Mono',ui-monospace,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg0);color:var(--bone);font-family:var(--mono);font-size:13px}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#14100d;border-left:1px solid var(--line)}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--rust2),var(--rust));border:2px solid #14100d;border-radius:6px}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,var(--rust),var(--amber))}
+*{scrollbar-width:thin;scrollbar-color:var(--rust) #14100d}
+button{font-family:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+
+#stage{position:fixed;inset:0;z-index:0}
+#stage canvas{display:block}
+#vignette{position:fixed;inset:0;z-index:4;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 42%,transparent 55%,rgba(8,5,3,.5) 100%)}
+#grain{position:fixed;inset:-96px;z-index:5;pointer-events:none;opacity:.08;mix-blend-mode:overlay;animation:grain 1.4s steps(3) infinite}
+@keyframes grain{0%{transform:translate(0,0)}33%{transform:translate(-30px,20px)}66%{transform:translate(24px,-28px)}100%{transform:translate(0,0)}}
+
+/* ---------- шапка ---------- */
+#topbar{position:fixed;top:0;left:0;right:0;height:56px;z-index:70;display:flex;align-items:center;gap:14px;
+  padding:0 14px;background:linear-gradient(180deg,rgba(20,15,11,.92),rgba(20,15,11,.78));backdrop-filter:blur(10px)}
+#topbar::after{content:'';position:absolute;left:0;right:0;bottom:0;height:1px;
+  background:linear-gradient(90deg,transparent,var(--rust) 20%,var(--amber) 50%,var(--rust) 80%,transparent)}
+.brand{display:flex;align-items:center;gap:10px;min-width:0}
+.brand svg{flex:none}
+.brand h1{font-family:var(--disp);font-weight:700;font-size:19px;letter-spacing:.09em;line-height:1;white-space:nowrap;
+  background:linear-gradient(90deg,var(--bone),var(--amber));-webkit-background-clip:text;background-clip:text;color:transparent}
+.brand p{font-size:9px;color:var(--dim);letter-spacing:.14em;margin-top:3px;white-space:nowrap}
+#modBadge{font-family:var(--disp);font-weight:600;font-size:11px;letter-spacing:.1em;color:var(--amber);
+  border:1px solid var(--line2);padding:3px 8px;border-radius:3px;background:rgba(194,73,43,.12);white-space:nowrap}
+.hud{margin-left:auto;display:flex;align-items:center;gap:8px}
+.chip{font-size:11px;color:var(--ash);border:1px solid var(--line);padding:5px 9px;border-radius:3px;background:rgba(26,21,18,.7);white-space:nowrap}
+.chip b{color:var(--amber);font-weight:500}
+.hbtn{font-family:var(--disp);font-weight:600;font-size:12px;letter-spacing:.1em;color:var(--bone);
+  background:var(--bg2);border:1px solid var(--line2);padding:7px 12px;border-radius:3px;transition:.15s;white-space:nowrap}
+.hbtn:hover{border-color:var(--amber);color:var(--amber);transform:translateY(-1px)}
+.hbtn.on{background:linear-gradient(135deg,var(--rust2),var(--rust));border-color:var(--ember);color:#fff}
+.hbtn.on:hover{color:#fff;filter:brightness(1.15)}
+
+/* ---------- панель ---------- */
+#panel{position:fixed;top:56px;left:0;bottom:0;width:302px;z-index:60;display:flex;flex-direction:column;
+  background:linear-gradient(180deg,rgba(26,21,18,.94),rgba(18,14,11,.94));backdrop-filter:blur(12px);
+  border-right:1px solid var(--line);transform:translateX(-102%);transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+body.panel-open #panel{transform:translateX(0)}
+.p-head{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
+.p-head b{font-family:var(--disp);font-weight:600;font-size:14px;letter-spacing:.18em;color:var(--amber)}
+.p-head button{background:none;border:1px solid var(--line2);color:var(--ash);width:26px;height:26px;border-radius:3px;font-size:13px}
+.p-head button:hover{color:var(--danger);border-color:var(--danger)}
+.p-body{flex:1;overflow-y:auto;padding:6px 14px 18px}
+.grp{padding:12px 0;border-bottom:1px dashed var(--line)}
+.grp h3{display:flex;align-items:center;gap:7px;font-family:var(--disp);font-weight:600;font-size:12px;
+  letter-spacing:.22em;color:var(--rust);margin-bottom:11px}
+.grp h3::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,var(--line2),transparent)}
+.ctl{margin-bottom:11px}
+.ctl-top{display:flex;align-items:center;justify-content:space-between;margin-bottom:5px}
+.ctl-top label,.ctl-top .lbl{font-size:11px;color:var(--ash);letter-spacing:.05em}
+.ctl-top output{font-size:11px;color:var(--amber);font-weight:500}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:transparent;--p:50%}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;
+  background:linear-gradient(90deg,var(--gold),var(--ember) var(--p),#33281f var(--p))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:15px;height:15px;margin-top:-5px;border-radius:3px;
+  background:var(--bone);border:2px solid var(--rust);box-shadow:0 0 8px rgba(255,107,53,.55);transition:.12s}
+input[type=range]::-webkit-slider-thumb:hover{background:var(--amber);transform:scale(1.15)}
+input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:#33281f}
+input[type=range]::-moz-range-progress{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--gold),var(--ember))}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;border-radius:3px;background:var(--bone);border:2px solid var(--rust)}
+.seg{display:flex;gap:4px}
+.seg button{flex:1;font-family:var(--disp);font-weight:600;font-size:11px;letter-spacing:.06em;padding:7px 4px;
+  color:var(--ash);background:var(--bg2);border:1px solid var(--line);border-radius:3px;transition:.15s}
+.seg button:hover{color:var(--bone);border-color:var(--line2)}
+.seg button.act{background:linear-gradient(135deg,var(--gold),var(--ember));color:#1a0e06;border-color:var(--amber);
+  box-shadow:0 0 12px rgba(255,140,60,.35)}
+.seg button small{display:block;font-family:var(--mono);font-weight:400;font-size:8px;letter-spacing:.08em;opacity:.75;margin-top:2px}
+#modDesc{font-size:9.5px;color:var(--dim);line-height:1.5;margin-top:7px}
+.step{display:flex;align-items:center;gap:8px}
+.step button{width:24px;height:24px;background:var(--bg2);border:1px solid var(--line2);color:var(--amber);border-radius:3px;font-size:15px;line-height:1}
+.step button:hover:not(:disabled){border-color:var(--amber);background:var(--bg3)}
+.step button:disabled{opacity:.3;cursor:default}
+.step b{font-family:var(--disp);font-size:17px;font-weight:600;min-width:18px;text-align:center;color:var(--bone)}
+.seedrow{display:flex;gap:6px}
+.seedrow input{flex:1;min-width:0;background:var(--bg0);border:1px solid var(--line2);color:var(--amber);
+  font-family:var(--mono);font-size:12px;padding:7px 9px;border-radius:3px}
+.seedrow input:focus{border-color:var(--amber);outline:none}
+.seedrow button{width:34px;background:var(--bg2);border:1px solid var(--line2);border-radius:3px;font-size:15px}
+.seedrow button:hover{border-color:var(--amber);transform:rotate(20deg)}
+.tgl{display:flex;align-items:center;gap:9px;cursor:pointer;padding:5px 0;font-size:11px;color:var(--ash);user-select:none}
+.tgl input{position:absolute;opacity:0;width:0}
+.tgl span{flex:none;width:34px;height:19px;border-radius:10px;background:#33281f;border:1px solid var(--line2);position:relative;transition:.18s}
+.tgl span::after{content:'';position:absolute;top:2px;left:2px;width:13px;height:13px;border-radius:50%;background:var(--dim);transition:.18s}
+.tgl input:checked+span{background:linear-gradient(90deg,var(--rust2),var(--ember));border-color:var(--ember);box-shadow:0 0 10px rgba(255,107,53,.4)}
+.tgl input:checked+span::after{left:17px;background:#fff}
+.tgl:hover{color:var(--bone)}
+.tgl input:focus-visible+span{outline:2px solid var(--amber);outline-offset:2px}
+.btnrow{display:flex;gap:8px;margin-top:13px}
+.btn{flex:1;font-family:var(--disp);font-weight:600;font-size:12px;letter-spacing:.14em;padding:10px 6px;border-radius:3px;transition:.15s}
+.btn.ghost{background:transparent;border:1px solid var(--line2);color:var(--ash)}
+.btn.ghost:hover{color:var(--danger);border-color:var(--danger)}
+.btn.solid{background:linear-gradient(135deg,var(--gold),var(--ember));border:1px solid var(--amber);color:#1a0e06;
+  box-shadow:0 2px 14px rgba(255,120,50,.3)}
+.btn.solid:hover{transform:translateY(-1px);filter:brightness(1.12)}
+#texLib{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+.texcell{background:var(--bg0);border:1px solid var(--line);border-radius:3px;padding:3px;cursor:pointer;transition:.15s}
+.texcell:hover{border-color:var(--amber);transform:translateY(-2px);box-shadow:0 4px 12px rgba(0,0,0,.5)}
+.texcell canvas{width:100%;aspect-ratio:1;display:block;border-radius:2px;image-rendering:pixelated;
+  background:repeating-conic-gradient(#2a221c 0 25%,#1a1512 0 50%) 0 0/12px 12px}
+.texcell i{display:block;font-style:normal;font-size:7.5px;color:var(--dim);text-align:center;margin-top:3px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.texcell:hover i{color:var(--amber)}
+.p-foot{padding:10px 14px;border-top:1px solid var(--line);font-size:8.5px;color:var(--dim);line-height:1.7}
+.p-foot b{color:var(--ash);font-weight:500}
+#scrim{position:fixed;inset:0;z-index:55;background:rgba(8,5,3,.55);opacity:0;pointer-events:none;transition:.25s}
+.qnote{font-size:9px;color:var(--dim);margin-top:6px;display:none}
+body.q-low .qnote{display:block}
+
+/* ---------- статистика ---------- */
+#statsCard{position:fixed;right:14px;bottom:44px;z-index:30;width:276px;padding:13px 15px 15px;border-radius:5px;
+  background:linear-gradient(160deg,rgba(30,23,18,.92),rgba(18,14,11,.92));backdrop-filter:blur(10px);
+  border:1px solid var(--line2);box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.st-head{display:flex;align-items:center;gap:8px}
+.st-head>span{font-size:9px;letter-spacing:.2em;color:var(--dim)}
+#objSelect{flex:1;min-width:0;appearance:none;-webkit-appearance:none;background:var(--bg0) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0l4 5 4-5z' fill='%23ffb454'/%3E%3C/svg%3E") no-repeat right 8px center;
+  border:1px solid var(--line2);color:var(--amber);font-family:var(--mono);font-size:10px;padding:5px 20px 5px 8px;border-radius:3px}
+#stBusy{width:10px;height:10px;border-radius:50%;border:2px solid var(--rust);border-top-color:var(--amber);opacity:0;flex:none}
+#statsCard.busy #stBusy{opacity:1;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#objName{font-family:var(--disp);font-weight:600;font-size:16px;letter-spacing:.05em;color:var(--bone);margin:9px 0 10px;line-height:1.2}
+.st-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.st{background:rgba(16,12,9,.6);border:1px solid var(--line);border-radius:3px;padding:7px 9px}
+.st b{display:block;font-family:var(--disp);font-weight:600;font-size:21px;color:var(--amber);line-height:1.05}
+.st span{font-size:7.5px;letter-spacing:.12em;color:var(--dim)}
+.st-stair{display:flex;justify-content:space-between;gap:8px;margin-top:8px;padding:7px 9px;border-radius:3px;
+  background:linear-gradient(90deg,rgba(95,179,179,.08),rgba(16,12,9,.6));border:1px solid var(--line)}
+.st-stair div{font-size:8px;letter-spacing:.1em;color:var(--teal)}
+.st-stair b{display:block;font-family:var(--disp);font-size:17px;font-weight:600;color:var(--bone);margin-top:2px}
+.st-years{margin-top:8px;font-size:9.5px;color:var(--dim)}
+.st-years b{color:var(--ash);font-weight:500}
+.st-build{margin-top:3px;font-size:8.5px;color:var(--dim)}
+#nextBtn{width:100%;margin-top:11px;font-family:var(--disp);font-weight:700;font-size:14px;letter-spacing:.16em;
+  padding:11px;border-radius:3px;color:#fff;border:1px solid var(--ember);
+  background:linear-gradient(135deg,var(--rust2),var(--rust) 55%,var(--ember));
+  box-shadow:0 3px 18px rgba(255,90,40,.35);transition:.15s;position:relative;overflow:hidden}
+#nextBtn::after{content:'';position:absolute;top:0;left:-70%;width:40%;height:100%;transform:skewX(-25deg);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent);transition:.4s}
+#nextBtn:hover{transform:translateY(-2px);filter:brightness(1.12)}
+#nextBtn:hover::after{left:130%}
+#hint{position:fixed;left:14px;bottom:12px;z-index:20;font-size:9.5px;color:var(--dim);letter-spacing:.06em;pointer-events:none}
+#hint b{color:var(--ash);font-weight:500}
+
+/* ---------- тост / модал ---------- */
+#toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,20px);z-index:90;opacity:0;pointer-events:none;
+  background:var(--bg2);border:1px solid var(--amber);color:var(--bone);font-size:11px;padding:9px 16px;border-radius:4px;
+  box-shadow:0 6px 24px rgba(0,0,0,.6);transition:.25s;max-width:88vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#toast.err{border-color:var(--danger);color:#ffb0a8}
+#texModal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;background:rgba(8,5,3,.7);backdrop-filter:blur(6px)}
+#texModal.open{display:flex}
+.tm-card{width:min(400px,92vw);background:var(--bg1);border:1px solid var(--line2);border-radius:6px;padding:16px;position:relative;
+  box-shadow:0 20px 70px rgba(0,0,0,.7)}
+.tm-card img{width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:4px;border:1px solid var(--line);
+  background:repeating-conic-gradient(#2a221c 0 25%,#1a1512 0 50%) 0 0/16px 16px}
+.tm-card h4{font-family:var(--disp);font-weight:600;font-size:17px;letter-spacing:.06em;color:var(--amber);margin:11px 0 3px}
+#texMeta{font-size:10px;color:var(--teal)}
+#texHint{font-size:10px;color:var(--dim);margin-top:4px}
+.tm-row{display:flex;gap:8px;margin-top:12px}
+#texClose{position:absolute;top:10px;right:10px;width:26px;height:26px;background:var(--bg2);border:1px solid var(--line2);color:var(--ash);border-radius:3px}
+#texClose:hover{color:var(--danger);border-color:var(--danger)}
+
+/* ---------- загрузчик ---------- */
+#loader{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;
+  background:radial-gradient(ellipse at 50% 60%,#241a13 0%,#100d0b 70%);transition:opacity .6s}
+#loader.done{opacity:0;pointer-events:none}
+#loader .kick{font-size:9px;letter-spacing:.3em;color:var(--rust)}
+#loader h2{font-family:var(--disp);font-weight:700;font-size:clamp(40px,8vw,80px);letter-spacing:.08em;line-height:1;
+  background:linear-gradient(180deg,var(--bone) 30%,var(--amber) 70%,var(--rust));-webkit-background-clip:text;background-clip:text;color:transparent;
+  animation:flick 2.4s ease-out}
+@keyframes flick{0%{opacity:0}12%{opacity:1}20%{opacity:.3}30%{opacity:1}42%{opacity:.6}55%,100%{opacity:1}}
+#loader .sub{font-size:10px;letter-spacing:.42em;color:var(--dim)}
+.ltrack{width:min(340px,80vw);height:6px;background:#241c15;border:1px solid var(--line);border-radius:4px;overflow:hidden;margin-top:16px}
+#loadBar{height:100%;width:0%;border-radius:4px;background:linear-gradient(90deg,var(--rust),var(--ember),var(--amber));
+  box-shadow:0 0 14px rgba(255,140,60,.6);transition:width .25s}
+.lrow{width:min(340px,80vw);display:flex;justify-content:space-between;font-size:10px;margin-top:6px}
+#loadPct{color:var(--amber)}
+#loadStatus{color:var(--dim)}
+#loadStatus.err{color:var(--danger);max-width:70vw;text-align:center;line-height:1.6}
+#loader .foot{position:absolute;bottom:22px;font-size:8.5px;letter-spacing:.22em;color:#4a3c2e;text-align:center;line-height:2}
+
+@media (max-width:1100px){#statsCard{width:236px}.st b{font-size:18px}}
+@media (max-width:900px){
+  #scrim{pointer-events:none}
+  body.panel-open #scrim{opacity:1;pointer-events:auto}
+  .brand p{display:none}
+  #statsCard{right:10px;bottom:10px;width:224px;padding:10px 12px 12px}
+  #hint{display:none}
+  #objName{font-size:13px;margin:7px 0 8px}
+  .st b{font-size:16px}
+}
+@media (max-width:640px){
+  #fpsChip{display:none}
+  .brand h1{font-size:15px}
+  #modBadge{display:none}
+  .hbtn{padding:7px 8px;font-size:11px}
+  #seedChip{display:none}
+  #panel{width:min(302px,88vw)}
+}
+@media (prefers-reduced-motion:reduce){
+  #grain{animation:none}
+  #loader h2{animation:none}
+  *{transition-duration:.01ms!important}
+}
+</style>
+</head>
+<body class="q-medium">
+
+<div id="stage"></div>
+<div id="vignette"></div>
+<div id="grain"></div>
+
+<header id="topbar">
+  <div class="brand">
+    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+      <path d="M3 23V9l6-4v18M9 23V13l7 3v7M16 23V11l7-5v17" stroke="#c2492b" stroke-width="2"/>
+      <path d="M1 23h24" stroke="#ffb454" stroke-width="2"/>
+      <path d="M13 5l3 2M19 3l2 2" stroke="#ff6b35" stroke-width="1.6"/>
+    </svg>
+    <div><h1>ГЕНЕРАТОР РУИН</h1><p>three.js · procedural · seed-driven</p></div>
+    <span id="modBadge">V2 · КЛАДКА</span>
+  </div>
+  <div class="hud">
+    <span class="chip" id="seedChip">SEED <b>—</b></span>
+    <span class="chip" id="fpsChip"><b>—</b> FPS</span>
+    <button class="hbtn on" id="soundBtn" aria-label="Звук">ЗВУК ВКЛ</button>
+    <button class="hbtn" id="pngBtn" aria-label="Скачать PNG">PNG ▮</button>
+    <button class="hbtn" id="panelToggle" aria-expanded="true">✕ ПАРАМЕТРЫ</button>
+  </div>
+</header>
+
+<div id="scrim"></div>
+
+<aside id="panel" aria-label="Параметры">
+  <div class="p-head"><b>ПАРАМЕТРЫ</b><button id="panelClose" aria-label="Закрыть панель">✕</button></div>
+  <div class="p-body">
+
+    <section class="grp">
+      <h3>МОДУЛЬ ГЕНЕРАЦИИ</h3>
+      <div class="seg" id="modSeg">
+        <button data-mod="v1">HOUSE-RUIN-1<small>панель · без лестниц</small></button>
+        <button data-mod="v2" class="act">HOUSE-RUIN-2<small>кладка · марши</small></button>
+      </div>
+      <p id="modDesc">house-ruin-2.js — опора кладки, лестничные марши, без висящих элементов.</p>
+    </section>
+
+    <section class="grp">
+      <h3>КОНСТРУКЦИЯ</h3>
+      <div class="ctl">
+        <div class="ctl-top"><label for="seedInput">Сид</label></div>
+        <div class="seedrow"><input id="seedInput" value="4711" spellcheck="false" autocomplete="off"><button id="seedDice" title="Случайный сид" aria-label="Случайный сид">🎲</button></div>
+      </div>
+      <div class="ctl">
+        <div class="ctl-top"><span class="lbl">Этажи</span>
+          <div class="step"><button id="floorMinus" aria-label="Меньше этажей">−</button><b id="floorVal">3</b><button id="floorPlus" aria-label="Больше этажей">+</button></div>
+        </div>
+      </div>
+      <div class="ctl"><div class="ctl-top"><label for="destruction">Разрушение</label><output id="destructionVal">55%</output></div>
+        <input type="range" id="destruction" min="0" max="100" value="55"></div>
+      <div class="ctl"><div class="ctl-top"><label for="scale">Габарит</label><output id="scaleVal">1.00×</output></div>
+        <input type="range" id="scale" min="60" max="160" value="100"></div>
+      <div class="ctl"><div class="ctl-top"><label for="rubble">Плотность завалов</label><output id="rubbleVal">80%</output></div>
+        <input type="range" id="rubble" min="0" max="100" value="80"></div>
+    </section>
+
+    <section class="grp">
+      <h3>АТМОСФЕРА</h3>
+      <div class="ctl"><div class="ctl-top"><span class="lbl">Время суток</span></div>
+        <div class="seg" id="timeSeg">
+          <button data-time="dusk" class="act">Закат</button>
+          <button data-time="noon">Полдень</button>
+          <button data-time="night">Ночь</button>
+        </div></div>
+      <label class="tgl"><input type="checkbox" id="ashTgl"><span></span>Пепел в воздухе</label>
+      <div class="ctl" style="margin-top:8px"><div class="ctl-top"><label for="azimuth">Азимут солнца</label><output id="azimuthVal">215°</output></div>
+        <input type="range" id="azimuth" min="0" max="360" value="215"></div>
+      <div class="ctl"><div class="ctl-top"><label for="fog">Туман</label><output id="fogVal">45%</output></div>
+        <input type="range" id="fog" min="0" max="100" value="45"></div>
+      <div class="ctl"><div class="ctl-top"><label for="dust">Пыль в воздухе</label><output id="dustVal">60%</output></div>
+        <input type="range" id="dust" min="0" max="100" value="60"></div>
+      <div class="ctl"><div class="ctl-top"><label for="glow">Свечение</label><output id="glowVal">0.55</output></div>
+        <input type="range" id="glow" min="0" max="150" value="55"></div>
+    </section>
+
+    <section class="grp">
+      <h3>РЕНДЕР</h3>
+      <div class="ctl"><div class="ctl-top"><span class="lbl">Качество</span></div>
+        <div class="seg" id="qualSeg">
+          <button data-q="low">Низкое</button>
+          <button data-q="medium" class="act">Среднее</button>
+          <button data-q="high">Высокое</button>
+        </div>
+        <p class="qnote">bloom отключён на низком качестве</p></div>
+      <label class="tgl"><input type="checkbox" id="rotTgl" checked><span></span>Автовращение камеры</label>
+      <label class="tgl"><input type="checkbox" id="wireTgl"><span></span>Каркас (wireframe)</label>
+      <label class="tgl"><input type="checkbox" id="gridTgl"><span></span>Сетка и направляющие</label>
+      <div class="btnrow">
+        <button class="btn ghost" id="resetBtn">СБРОС</button>
+        <button class="btn solid" id="randBtn">СЛУЧАЙНО ⚄</button>
+      </div>
+    </section>
+
+    <section class="grp">
+      <h3>БИБЛИОТЕКА ТЕКСТУР</h3>
+      <div id="texLib"></div>
+    </section>
+
+  </div>
+  <div class="p-foot">
+    <b>gen-textures.js</b> — 10 процедурных текстур<br>
+    <b>house-ruin-1/2.js</b> — seed → геометрия<br>
+    опора кладки · лестничные марши · без висящих элементов<br>
+    three.js r160 · WebGL · ACES
+  </div>
+</aside>
+
+<section id="statsCard" aria-label="Статистика объекта">
+  <div class="st-head"><span>ОБЪЕКТ</span>
+    <select id="objSelect" aria-label="Пресет объекта">
+      <option value="custom">СВОЙ ОБЪЕКТ</option>
+      <option value="p1" selected>ДОМ СВЯЗИСТА</option>
+      <option value="p2">ШКОЛА №7</option>
+      <option value="p3">КАЗАРМА 12</option>
+      <option value="p4">ОБЩЕЖИТИЕ №4</option>
+      <option value="p5">ФАБРИКА-КУХНЯ</option>
+      <option value="p6">ВОДОКАЧКА</option>
+    </select><i id="stBusy"></i>
+  </div>
+  <h2 id="objName">—</h2>
+  <div class="st-grid">
+    <div class="st"><b id="stBricks">0</b><span>КИРПИЧЕЙ В КЛАДКЕ</span></div>
+    <div class="st"><b id="stDebris">0</b><span>ОБЛОМКОВ В ЗАВАЛАХ</span></div>
+    <div class="st"><b id="stFloors">0/0</b><span>ЭТАЖЕЙ УЦЕЛЕЛО</span></div>
+    <div class="st"><b id="stArea">0</b><span>М² ПЛОЩАДЬ ЗАСТРОЙКИ</span></div>
+  </div>
+  <div class="st-stair">
+    <div>ЛЕСТНИЦА ДО ЭТАЖА<b id="stStairFloor">—</b></div>
+    <div>СТУПЕНЕЙ УЦЕЛЕЛО<b id="stStairSteps">0</b></div>
+  </div>
+  <div class="st-years">построен <b id="stBuilt">—</b> · заброшен <b id="stAband">—</b></div>
+  <div class="st-build" id="stBuild">—</div>
+  <button id="nextBtn">СЛЕДУЮЩИЕ РУИНЫ ⟶</button>
+</section>
+
+<div id="hint"><b>ПРОБЕЛ</b> — следующие · <b>ЛКМ</b> — орбита · <b>КОЛЕСО</b> — масштаб · <b>M</b> — звук</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="texModal" role="dialog" aria-modal="true">
+  <div class="tm-card">
+    <button id="texClose" aria-label="Закрыть">✕</button>
+    <img id="texImg" alt="Текстура">
+    <h4 id="texName">—</h4>
+    <div id="texMeta">—</div>
+    <div id="texHint">—</div>
+    <div class="tm-row">
+      <a class="btn solid" id="texDl" style="text-align:center;text-decoration:none;line-height:1.2" download>СКАЧАТЬ PNG</a>
+      <button class="btn ghost" id="texCloseBtn">ЗАКРЫТЬ</button>
+    </div>
+  </div>
+</div>
+
+<div id="loader">
+  <div class="kick">GEN-TEXTURES.JS · HOUSE-RUIN-1/2.JS · SEED-DRIVEN</div>
+  <h2>ГЕНЕРАТОР РУИН</h2>
+  <div class="sub">PROCEDURAL DESTRUCTION ENGINE</div>
+  <div class="ltrack"><div id="loadBar"></div></div>
+  <div class="lrow"><span id="loadStatus">Инициализация ядра…</span><span id="loadPct">0%</span></div>
+  <div class="foot">ES-МОДУЛИ ТРЕБУЮТ HTTP-СЕРВЕРА · THREE.JS R160 · CANVAS 2D → WEBGL</div>
+</div>
+
+<script>
+/* сторож загрузки: показывает ошибку, если CDN/модули не поднялись */
+window.__ruinBoot = 0;
+setTimeout(function () {
+  if (!window.__ruinBoot) {
+    var s = document.getElementById('loadStatus');
+    if (s) { s.textContent = 'Загрузка прервана: three.js CDN недоступен или страница открыта как file://. Запустите HTTP-сервер (npx serve).'; s.classList.add('err'); }
+  }
+}, 15000);
+window.addEventListener('error', function (e) {
+  if (!window.__ruinBoot) {
+    var s = document.getElementById('loadStatus');
+    if (s) { s.textContent = 'Ошибка загрузки: ' + (e.message || 'модуль не загружен'); s.classList.add('err'); }
+  }
+}, true);
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { TextureFactory, TEXTURE_DEFS, makeDotTexture, makeBeamTexture, makeGrainURL, mulberry32, hashString } from './gen-textures.js';
+
+window.__ruinBoot = 1;
+const $ = id => document.getElementById(id);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isMobile = matchMedia('(max-width: 900px)').matches;
+
+/* ================= состояние ================= */
+const DEFAULTS = {
+  module: 'v2', seed: 4711, floors: 3, destruction: .55, scale: 1, rubble: .8,
+  time: 'dusk', ash: false, azimuth: 215, fog: .45, dust: .6, glow: .55,
+  quality: 'medium', autoRotate: !reduced, wireframe: false, grid: false, sound: true, preset: 'p1',
+};
+const PRESETS = {
+  p1: { name: 'ДОМ СВЯЗИСТА', seed: 4711, floors: 3, destruction: .55 },
+  p2: { name: 'ШКОЛА №7', seed: 1907, floors: 4, destruction: .42 },
+  p3: { name: 'КАЗАРМА 12', seed: 8823, floors: 2, destruction: .72 },
+  p4: { name: 'ОБЩЕЖИТИЕ №4', seed: 3411, floors: 5, destruction: .36 },
+  p5: { name: 'ФАБРИКА-КУХНЯ', seed: 6205, floors: 2, destruction: .82 },
+  p6: { name: 'ВОДОКАЧКА', seed: 1290, floors: 1, destruction: .6 },
+};
+let S = { ...DEFAULTS };
+try {
+  const saved = JSON.parse(localStorage.getItem('ruin2-state-v1') || 'null');
+  if (saved && typeof saved === 'object') {
+    S = { ...DEFAULTS, ...saved };
+    S.floors = Math.min(5, Math.max(1, S.floors | 0));
+    S.seed = S.seed >>> 0;
+    if (!['v1', 'v2'].includes(S.module)) S.module = 'v2';
+    if (!['dusk', 'noon', 'night'].includes(S.time)) S.time = 'dusk';
+    if (!['low', 'medium', 'high'].includes(S.quality)) S.quality = 'medium';
+  }
+} catch (e) { /* повреждённое хранилище — игнор */ }
+let saveT = 0;
+const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { try { localStorage.setItem('ruin2-state-v1', JSON.stringify(S)); } catch (e) {} }, 300); };
+
+const PRESETS_ATMO = {
+  dusk:  { top: 0x2a2140, hor: 0xff7a3c, fog: 0x4a3040, sun: 0xff8a3d, sunI: 3.2, elev: 10, hemiS: 0x4a3a5e, hemiG: 0x2a1c14, hemiI: .55, rim: 0x4a7a8c, rimI: .8, exp: 1.12, dust: 0xffb08a, beam: 0xffd9a8, beamK: .95, bloomK: .9, fire: 26, fogK: .028 },
+  noon:  { top: 0x7ab0d8, hor: 0xd8e4e8, fog: 0xc4d4dc, sun: 0xfff2dc, sunI: 3.6, elev: 52, hemiS: 0xbcd7e8, hemiG: 0x8a7a5e, hemiI: .85, rim: 0x9ab8c8, rimI: .5, exp: 1.0, dust: 0xfff0d8, beam: 0xfff4e0, beamK: .5, bloomK: .55, fire: 10, fogK: .02 },
+  night: { top: 0x070b16, hor: 0x14203a, fog: 0x0a0e16, sun: 0x7a92c8, sunI: 1.1, elev: 38, hemiS: 0x1a2438, hemiG: 0x0c0a10, hemiI: .3, rim: 0x2a4a6a, rimI: .35, exp: 1.06, dust: 0x8aa0c8, beam: 0xa8c0e8, beamK: .4, bloomK: 1.1, fire: 46, fogK: .024 },
+};
+
+/* ================= рендерер / сцена ================= */
+let renderer, scene, camera, controls, composer, bloomPass, useComposer = true;
+let factory, ruin = null, ruinMod = null, meta = null;
+let sun, hemi, rim, fireLight, sky, ground, grid, axes;
+let dustPts, ashPts, sparkPts, dustData, ashData, sparkData;
+let dotTex, beamTex, shaftGroup, shaftMat, shaftPlane;
+const clock = new THREE.Clock();
+let T = 0, frames = 0, fpsAcc = 0, targetY = 4, rebuildToken = 0;
+const tweens = [];
+const modCache = {};
+
+function setProgress(p, txt) {
+  $('loadBar').style.width = p + '%';
+  $('loadPct').textContent = Math.round(p) + '%';
+  if (txt) $('loadStatus').textContent = txt;
+}
+let toastT = 0;
+function toast(msg, kind) {
+  const el = $('toast');
+  el.textContent = msg;
+  el.className = kind === 'err' ? 'show err' : 'show';
+  clearTimeout(toastT);
+  toastT = setTimeout(() => el.className = '', 2600);
+}
+
+function initGL() {
+  renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false;           // статические тени: пересчёт только по событиям
+  $('stage').appendChild(renderer.domElement);
+  renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('WebGL-контекст потерян — перезагрузите страницу', 'err'); });
+
+  scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x4a3040, 0.014);
+  camera = new THREE.PerspectiveCamera(45, innerWidth / innerHeight, 0.1, 1200);
+  camera.position.set(-17, 11, 20);
+  controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.dampingFactor = .08;
+  controls.minDistance = 5; controls.maxDistance = 80;
+  controls.maxPolarAngle = 1.53;
+  controls.target.set(0, 4, 0);
+  controls.autoRotateSpeed = .5;
+
+  hemi = new THREE.HemisphereLight(0x4a3a5e, 0x2a1c14, .55); scene.add(hemi);
+  sun = new THREE.DirectionalLight(0xff8a3d, 3.2);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const sc = sun.shadow.camera;
+  sc.left = sc.bottom = -26; sc.right = sc.top = 26; sc.near = 1; sc.far = 140;
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = .03;
+  scene.add(sun); scene.add(sun.target);
+  rim = new THREE.DirectionalLight(0x4a7a8c, .8); scene.add(rim);
+  fireLight = new THREE.PointLight(0xff7a2a, 26, 15, 2); scene.add(fireLight);
+
+  /* небо: градиент + солнце + звёзды */
+  sky = new THREE.Mesh(
+    new THREE.SphereGeometry(500, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x2a2140) }, uHor: { value: new THREE.Color(0xff7a3c) },
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(0xff8a3d) },
+        uSunI: { value: 1 }, uNight: { value: 0 }, uTime: { value: 0 },
+      },
+      vertexShader: `varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `
+        varying vec3 vDir;
+        uniform vec3 uTop,uHor,uSunCol; uniform vec3 uSunDir;
+        uniform float uSunI,uNight,uTime;
+        void main(){
+          vec3 d = normalize(vDir);
+          float h = clamp(d.y*1.15, 0.0, 1.0);
+          vec3 col = mix(uHor, uTop, pow(h, 0.62));
+          float sd = max(dot(d, uSunDir), 0.0);
+          col += uSunCol * (pow(sd, 900.0)*2.2 + pow(sd, 18.0)*0.35) * uSunI;
+          if (uNight > 0.01 && d.y > 0.02) {
+            vec3 cell = floor(d*230.0);
+            float s = fract(sin(dot(cell, vec3(12.9898,78.233,37.719)))*43758.5453);
+            vec3 f = fract(d*230.0)-0.5;
+            float star = step(0.9975, s) * smoothstep(0.28,0.0,length(f)) * uNight * smoothstep(0.02,0.2,d.y);
+            col += vec3(0.8,0.85,1.0) * star * (0.55+0.45*sin(uTime*2.0+s*40.0));
+          }
+          col += uHor * 0.05 * sin(d.x*3.0 + uTime*0.02 + d.y*8.0) * (1.0-h);
+          gl_FragColor = vec4(col, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    }));
+  sky.renderOrder = -10;
+  scene.add(sky);
+
+  grid = new THREE.GridHelper(60, 60, 0xc2492b, 0x3a2c22);
+  grid.position.y = .02; grid.material.transparent = true; grid.material.opacity = .35; grid.material.depthWrite = false;
+  grid.visible = S.grid; scene.add(grid);
+  axes = new THREE.AxesHelper(3); axes.position.y = .03; axes.visible = S.grid; scene.add(axes);
+
+  composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .5, .55, .8);
+  composer.addPass(bloomPass);
+  composer.addPass(new OutputPass());
+
+  dotTex = makeDotTexture();
+  beamTex = makeBeamTexture();
+  shaftPlane = new THREE.PlaneGeometry(1, 1);
+  shaftMat = new THREE.MeshBasicMaterial({
+    map: beamTex, transparent: true, blending: THREE.AdditiveBlending,
+    depthWrite: false, side: THREE.DoubleSide, fog: false, color: 0xffd9a8, opacity: .14,
+  });
+  shaftMat.userData.noWire = true;
+  shaftGroup = new THREE.Group(); scene.add(shaftGroup);
+
+  makeParticles();
+  addEventListener('resize', onResize);
+  onResize();
+}
+function onResize() {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+  composer.setSize(innerWidth, innerHeight);
+}
+
+/* ================= частицы ================= */
+function makeSystem(max, mat) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(max * 3);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  scene.add(pts);
+  return { pts, pos, max };
+}
+function makeParticles() {
+  const dustMat = new THREE.PointsMaterial({ map: dotTex, size: .3, transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffb08a });
+  const ashMat = new THREE.PointsMaterial({ map: dotTex, size: .2, transparent: true, opacity: .55, depthWrite: false, color: 0xb8b0a4 });
+  const sparkMat = new THREE.PointsMaterial({ map: dotTex, size: .14, transparent: true, opacity: .9, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffa040 });
+  dustPts = makeSystem(1200, dustMat);
+  ashPts = makeSystem(600, ashMat);
+  sparkPts = makeSystem(60, sparkMat);
+  dustData = []; ashData = []; sparkData = [];
+  const r = mulberry32(0xC0FFEE);
+  for (let i = 0; i < 1200; i++) {
+    dustData.push({ x: (r() - .5) * 40, y: r() * 15, z: (r() - .5) * 40, vy: .1 + r() * .25, ph: r() * 7 });
+  }
+  for (let i = 0; i < 600; i++) {
+    ashData.push({ x: (r() - .5) * 44, y: r() * 16, z: (r() - .5) * 44, vy: .25 + r() * .4, ph: r() * 7 });
+  }
+  for (let i = 0; i < 60; i++) sparkData.push({ life: r() * 1.6, x: 0, y: 0, z: 0, vy: .8 + r() * 1.2, ph: r() * 7 });
+}
+function qFactor() { return S.quality === 'low' ? .45 : S.quality === 'high' ? 1 : .7; }
+function updateParticles(dt) {
+  const nD = Math.round(1200 * qFactor() * S.dust);
+  dustPts.pts.geometry.setDrawRange(0, nD);
+  for (let i = 0; i < nD; i++) {
+    const p = dustData[i];
+    p.y += p.vy * dt; if (p.y > 15) p.y = 0;
+    p.x += Math.sin(T * .4 + p.ph) * .18 * dt;
+    const k = i * 3;
+    dustPts.pos[k] = p.x; dustPts.pos[k + 1] = p.y; dustPts.pos[k + 2] = p.z;
+  }
+  dustPts.pts.geometry.attributes.position.needsUpdate = true;
+
+  const nA = S.ash ? Math.round(600 * qFactor()) : 0;
+  ashPts.pts.geometry.setDrawRange(0, nA);
+  for (let i = 0; i < nA; i++) {
+    const p = ashData[i];
+    p.y -= p.vy * dt; if (p.y < 0) p.y = 16;
+    p.x += Math.sin(T * .8 + p.ph) * .5 * dt;
+    const k = i * 3;
+    ashPts.pos[k] = p.x; ashPts.pos[k + 1] = p.y; ashPts.pos[k + 2] = p.z;
+  }
+  if (nA) ashPts.pts.geometry.attributes.position.needsUpdate = true;
+
+  const hasFire = !!(meta && meta.fire);
+  const nS = hasFire ? Math.round(60 * qFactor()) : 0;
+  sparkPts.pts.geometry.setDrawRange(0, nS);
+  if (nS) {
+    const f = meta.fire;
+    for (let i = 0; i < nS; i++) {
+      const p = sparkData[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.life = .6 + Math.random() * 1.4;
+        p.x = f.x * S.scale + (Math.random() - .5) * .3;
+        p.y = f.y * S.scale - .1;
+        p.z = f.z * S.scale + (Math.random() - .5) * .3;
+      }
+      p.y += p.vy * dt;
+      p.x += Math.sin(T * 6 + p.ph) * .25 * dt;
+      const k = i * 3;
+      sparkPts.pos[k] = p.x; sparkPts.pos[k + 1] = p.y; sparkPts.pos[k + 2] = p.z;
+    }
+    sparkPts.pts.geometry.attributes.position.needsUpdate = true;
+    sparkPts.pts.material.opacity = .6 + .3 * Math.sin(T * 13);
+  }
+}
+
+/* ================= лучи света ================= */
+function buildShafts() {
+  while (shaftGroup.children.length) shaftGroup.remove(shaftGroup.children[0]);
+  if (!meta) return;
+  const P = PRESETS_ATMO[S.time];
+  const az = S.azimuth * Math.PI / 180, el = P.elev * Math.PI / 180;
+  const sunDir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+  const r = mulberry32((S.seed ^ 0x51AB) >>> 0);
+  const add = (top, len, wdt) => {
+    const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), sunDir);
+    const center = top.clone().addScaledVector(sunDir, -len / 2);
+    for (let k = 0; k < 2; k++) {
+      const m = new THREE.Mesh(shaftPlane, shaftMat);
+      m.scale.set(wdt, len, 1);
+      m.quaternion.copy(q);
+      if (k) m.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI / 2));
+      m.position.copy(center);
+      m.renderOrder = 5;
+      shaftGroup.add(m);
+    }
+  };
+  for (const h of meta.holes.slice(0, 3)) {
+    const top = h.clone().multiplyScalar(S.scale); top.y += .3;
+    add(top, Math.min(13, top.y + 1.5), 1 + r() * .8);
+  }
+  let wins = 0;
+  for (const w of meta.windows) {
+    if (wins >= 2) break;
+    if (w.normal.dot(sunDir) > .35) {
+      const top = w.pos.clone().multiplyScalar(S.scale).addScaledVector(sunDir, .4);
+      add(top, 5.5, .8 + r() * .4);
+      wins++;
+    }
+  }
+  shaftMat.color.set(P.beam);
+  shaftMat.opacity = .15 * S.dust * P.beamK;
+}
+
+/* ================= атмосфера ================= */
+function applyAtmosphere() {
+  const P = PRESETS_ATMO[S.time];
+  const az = S.azimuth * Math.PI / 180, el = P.elev * Math.PI / 180;
+  const dir = new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az));
+  sun.position.copy(dir).multiplyScalar(60).add(new THREE.Vector3(0, 4, 0));
+  sun.target.position.set(0, 4, 0);
+  sun.color.set(P.sun); sun.intensity = P.sunI;
+  rim.position.copy(dir).multiplyScalar(-40).add(new THREE.Vector3(0, 18, 0));
+  rim.color.set(P.rim); rim.intensity = P.rimI;
+  hemi.color.set(P.hemiS); hemi.groundColor.set(P.hemiG); hemi.intensity = P.hemiI;
+  scene.fog.color.set(P.fog);
+  scene.fog.density = .002 + S.fog * P.fogK;
+  renderer.toneMappingExposure = P.exp;
+  const u = sky.material.uniforms;
+  u.uTop.value.set(P.top); u.uHor.value.set(P.hor);
+  u.uSunDir.value.copy(dir); u.uSunCol.value.set(P.sun);
+  u.uSunI.value = S.time === 'night' ? .7 : 1;
+  u.uNight.value = S.time === 'night' ? 1 : 0;
+  bloomPass.strength = S.glow * P.bloomK;
+  bloomPass.radius = .55; bloomPass.threshold = .8;
+  dustPts.pts.material.color.set(P.dust);
+  dustPts.pts.material.opacity = .3 + .3 * S.dust;
+  buildShafts();
+  renderer.shadowMap.needsUpdate = true;
+}
+function applyQuality() {
+  const pr = S.quality === 'low' ? 1 : S.quality === 'high' ? Math.min(devicePixelRatio, 2) : Math.min(devicePixelRatio, 1.5);
+  renderer.setPixelRatio(pr);
+  composer.setPixelRatio(pr);
+  onResize();
+  useComposer = S.quality !== 'low';
+  const sz = S.quality === 'low' ? 1024 : 2048;
+  sun.shadow.mapSize.set(sz, sz);
+  if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  renderer.shadowMap.needsUpdate = true;
+  document.body.classList.toggle('q-low', S.quality === 'low');
+}
+function applyWireframe() {
+  const set = root => root && root.traverse(o => {
+    if (o.isMesh && o.material && !o.material.userData.noWire) o.material.wireframe = S.wireframe;
+  });
+  set(ruin && ruin.group); set(ground);
+}
+
+/* ================= звук (WebAudio, синтез) ================= */
+let actx = null, master = null, noiseBuf = null, nextCrackle = 0, nextCreak = 8, lastTick = 0, lastCollapse = 0;
+function ensureAudio() {
+  if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    master = actx.createGain(); master.gain.value = S.sound ? .9 : 0;
+    const comp = actx.createDynamicsCompressor();
+    master.connect(comp); comp.connect(actx.destination);
+    noiseBuf = actx.createBuffer(1, actx.sampleRate * 2, actx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    let l = 0;
+    for (let i = 0; i < d.length; i++) { l = l * .96 + (Math.random() * 2 - 1) * .04; d[i] = l * 6 + (Math.random() * 2 - 1) * .12; }
+    /* ветер: шум → bandpass, гуляющий фильтр и громкость */
+    const src = actx.createBufferSource(); src.buffer = noiseBuf; src.loop = true;
+    const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 480; bp.Q.value = .6;
+    const wg = actx.createGain(); wg.gain.value = .05;
+    src.connect(bp); bp.connect(wg); wg.connect(master);
+    const lfo = actx.createOscillator(); lfo.frequency.value = .07;
+    const lg = actx.createGain(); lg.gain.value = .025;
+    lfo.connect(lg); lg.connect(wg.gain);
+    const lfo2 = actx.createOscillator(); lfo2.frequency.value = .023;
+    const lg2 = actx.createGain(); lg2.gain.value = 220;
+    lfo2.connect(lg2); lg2.connect(bp.frequency);
+    src.start(); lfo.start(); lfo2.start();
+  } catch (e) { actx = null; }
+}
+function burst(dur, freq, type, gain, sweepTo) {
+  if (!actx || !S.sound) return;
+  const t = actx.currentTime;
+  const src = actx.createBufferSource(); src.buffer = noiseBuf;
+  src.playbackRate.value = .7 + Math.random() * .8;
+  const f = actx.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t);
+  if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+  src.connect(f); f.connect(g); g.connect(master);
+  src.start(t, Math.random() * 1.4, dur + .05);
+  src.onended = () => { g.disconnect(); f.disconnect(); };
+}
+function thump() {
+  if (!actx || !S.sound) return;
+  const t = actx.currentTime;
+  const o = actx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(55, t); o.frequency.exponentialRampToValueAtTime(36, t + .3);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(.22, t); g.gain.exponentialRampToValueAtTime(.0001, t + .35);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + .4);
+  o.onended = () => g.disconnect();
+}
+function collapseSound() {
+  if (!actx || T - lastCollapse < .25) return;
+  lastCollapse = T;
+  burst(.55, 900, 'lowpass', .12, 160); thump();
+}
+function creak() {
+  if (!actx || !S.sound) return;
+  const t = actx.currentTime;
+  const o = actx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(60, t + 1.1);
+  const f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 260; f.Q.value = 9;
+  const g = actx.createGain();
+  g.gain.setValueAtTime(.0001, t);
+  g.gain.exponentialRampToValueAtTime(.014, t + .25);
+  g.gain.exponentialRampToValueAtTime(.0001, t + 1.2);
+  o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 1.3);
+  o.onended = () => { g.disconnect(); f.disconnect(); };
+}
+function tickSound() {
+  if (!actx || T - lastTick < .07) return;
+  lastTick = T;
+  burst(.03, 3000, 'highpass', .035);
+}
+function setSound(on) {
+  S.sound = on; save();
+  $('soundBtn').textContent = on ? 'ЗВУК ВКЛ' : 'ЗВУК ВЫКЛ';
+  $('soundBtn').classList.toggle('on', on);
+  if (actx && master) master.gain.setTargetAtTime(on ? .9 : 0, actx.currentTime, .08);
+}
+
+/* ================= сборка руины ================= */
+async function loadModule(v) {
+  if (modCache[v]) return modCache[v];
+  const m = await import(v === 'v1' ? './house-ruin-1.js' : './house-ruin-2.js');
+  if (typeof m.generateRuin !== 'function') throw new Error('модуль не экспортирует generateRuin()');
+  modCache[v] = m;
+  return m;
+}
+function fmtNum(n) { return Math.round(n).toLocaleString('ru-RU'); }
+function setStat(el, to, fmt) {
+  fmt = fmt || fmtNum;
+  if (reduced) { el.textContent = fmt(to); return; }
+  const from = parseFloat(String(el.textContent).replace(/[^\d.-]/g, '')) || 0;
+  for (let i = tweens.length - 1; i >= 0; i--) if (tweens[i].el === el) tweens.splice(i, 1);
+  tweens.push({ el, from, to, t0: T, dur: .4, fmt });
+}
+async function rebuild() {
+  const my = ++rebuildToken;
+  $('statsCard').classList.add('busy');
+  try {
+    const mod = await loadModule(S.module);
+    if (my !== rebuildToken) return;
+    const t0 = performance.now();
+    const res = mod.generateRuin({
+      THREE, textures: factory, seed: S.seed >>> 0, floors: S.floors,
+      destruction: S.destruction, rubble: S.rubble, quality: S.quality,
+    });
+    if (my !== rebuildToken) { res.dispose(); return; }
+    const ms = performance.now() - t0;
+    if (ruin) { scene.remove(ruin.group); ruin.dispose(); }
+    ruin = res; ruinMod = mod; meta = res.meta;
+    res.group.scale.setScalar(S.scale);
+    scene.add(res.group);
+    applyWireframe();
+    placeAnchors();
+    buildShafts();
+    renderer.shadowMap.needsUpdate = true;
+    const st = res.stats;
+    $('objName').textContent = (S.preset !== 'custom' && PRESETS[S.preset]) ? PRESETS[S.preset].name : st.name;
+    setStat($('stBricks'), st.bricks);
+    setStat($('stDebris'), st.debris);
+    $('stFloors').textContent = st.floorsSurvived + '/' + st.floorsTotal;
+    setStat($('stArea'), st.areaM2 * S.scale * S.scale);
+    $('stStairFloor').textContent = st.stairFloor > 0 ? String(st.stairFloor) : '—';
+    setStat($('stStairSteps'), st.stairSteps);
+    $('stBuilt').textContent = st.built;
+    $('stAband').textContent = st.abandoned;
+    $('stBuild').textContent = 'сборка ' + ms.toFixed(0) + ' мс · ' + (mod.RUIN_ID || S.module);
+    $('modBadge').textContent = mod.RUIN_LABEL || S.module.toUpperCase();
+    targetY = meta.focusY * S.scale;
+    collapseSound();
+  } catch (e) {
+    console.error(e);
+    toast('Ошибка генерации: ' + e.message, 'err');
+  } finally {
+    if (my === rebuildToken) $('statsCard').classList.remove('busy');
+  }
+}
+function placeAnchors() {
+  if (!meta) return;
+  if (meta.fire) {
+    fireLight.visible = true;
+    fireLight.position.set(meta.fire.x * S.scale, meta.fire.y * S.scale, meta.fire.z * S.scale);
+  } else fireLight.visible = false;
+  targetY = meta.focusY * S.scale;
+}
+let rebT = 0;
+const queueRebuild = () => { clearTimeout(rebT); rebT = setTimeout(rebuild, 160); };
+
+/* ================= главный цикл ================= */
+function renderFrame() {
+  if (useComposer) composer.render();
+  else renderer.render(scene, camera);
+}
+function tick() {
+  requestAnimationFrame(tick);
+  const dt = Math.min(clock.getDelta(), .05);
+  T += dt;
+  controls.autoRotate = S.autoRotate;
+  controls.target.y += (targetY - controls.target.y) * Math.min(1, dt * 3);
+  if (controls.target.y < .4) controls.target.y = .4;
+  controls.update();
+  updateParticles(dt);
+  sky.material.uniforms.uTime.value = T;
+  if (fireLight.visible) {
+    const P = PRESETS_ATMO[S.time];
+    const n = Math.sin(T * 11.3) + .5 * Math.sin(T * 23.7 + 1.7) + .5 * Math.sin(T * 5.1 + 4);
+    fireLight.intensity = P.fire * (.8 + .13 * n);
+  }
+  shaftMat.opacity = (.15 * S.dust * PRESETS_ATMO[S.time].beamK) * (.85 + .15 * Math.sin(T * .7));
+  for (let i = tweens.length - 1; i >= 0; i--) {
+    const tw = tweens[i];
+    const p = Math.min(1, (T - tw.t0) / tw.dur);
+    const e = 1 - Math.pow(1 - p, 3);
+    tw.el.textContent = tw.fmt(tw.from + (tw.to - tw.from) * e);
+    if (p >= 1) tweens.splice(i, 1);
+  }
+  if (actx && S.sound) {
+    if (T > nextCrackle && fireLight.visible) { burst(.04 + Math.random() * .08, 1800, 'highpass', .028 + Math.random() * .02); nextCrackle = T + .1 + Math.random() * .5; }
+    if (T > nextCreak) { creak(); nextCreak = T + 9 + Math.random() * 13; }
+  }
+  renderFrame();
+  frames++; fpsAcc += dt;
+  if (fpsAcc >= .5) {
+    $('fpsChip').innerHTML = '<b>' + Math.round(frames / fpsAcc) + '</b> FPS';
+    frames = 0; fpsAcc = 0;
+  }
+}
+
+/* ================= UI ================= */
+function fillRange(el) {
+  const p = (el.value - el.min) / (el.max - el.min) * 100;
+  el.style.setProperty('--p', p + '%');
+}
+function bindRange(id, key, scale, fmt, live) {
+  const el = $(id), out = $(id + 'Val');
+  const apply = () => {
+    S[key] = el.value / scale;
+    out.textContent = fmt(S[key]);
+    fillRange(el); save(); tickSound();
+    live();
+  };
+  el.addEventListener('input', apply);
+  return () => { el.value = Math.round(S[key] * scale); out.textContent = fmt(S[key]); fillRange(el); };
+}
+function segSet(segId, attr, val) {
+  $(segId).querySelectorAll('button').forEach(b => b.classList.toggle('act', b.dataset[attr] === val));
+}
+let syncUI = () => {};
+function bindUI() {
+  const markCustom = () => { S.preset = 'custom'; $('objSelect').value = 'custom'; };
+  const syncs = [];
+  syncs.push(bindRange('destruction', 'destruction', 100, v => Math.round(v * 100) + '%', () => { markCustom(); queueRebuild(); }));
+  syncs.push(bindRange('scale', 'scale', 100, v => v.toFixed(2) + '×', () => {
+    if (ruin) ruin.group.scale.setScalar(S.scale);
+    placeAnchors(); buildShafts();
+    setStat($('stArea'), (ruin ? ruin.stats.areaM2 : 67.7) * S.scale * S.scale);
+    renderer.shadowMap.needsUpdate = true;
+  }));
+  syncs.push(bindRange('rubble', 'rubble', 100, v => Math.round(v * 100) + '%', queueRebuild));
+  syncs.push(bindRange('azimuth', 'azimuth', 1, v => Math.round(v) + '°', applyAtmosphere));
+  syncs.push(bindRange('fog', 'fog', 100, v => Math.round(v * 100) + '%', applyAtmosphere));
+  syncs.push(bindRange('dust', 'dust', 100, v => Math.round(v * 100) + '%', applyAtmosphere));
+  syncs.push(bindRange('glow', 'glow', 100, v => v.toFixed(2), applyAtmosphere));
+
+  const seedApply = () => {
+    const raw = $('seedInput').value.trim();
+    S.seed = /^\d+$/.test(raw) ? (parseInt(raw, 10) >>> 0) : hashString(raw);
+    $('seedChip').innerHTML = 'SEED <b>' + S.seed + '</b>';
+    markCustom(); save(); rebuild();
+  };
+  $('seedInput').addEventListener('change', seedApply);
+  $('seedInput').addEventListener('keydown', e => { if (e.key === 'Enter') { seedApply(); e.target.blur(); } });
+  $('seedDice').addEventListener('click', () => { $('seedInput').value = String(1000 + Math.floor(Math.random() * 98999)); seedApply(); });
+
+  const floorSync = () => {
+    $('floorVal').textContent = S.floors;
+    $('floorMinus').disabled = S.floors <= 1;
+    $('floorPlus').disabled = S.floors >= 5;
+  };
+  $('floorMinus').addEventListener('click', () => { if (S.floors > 1) { S.floors--; floorSync(); markCustom(); save(); tickSound(); rebuild(); } });
+  $('floorPlus').addEventListener('click', () => { if (S.floors < 5) { S.floors++; floorSync(); markCustom(); save(); tickSound(); rebuild(); } });
+
+  $('timeSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.time = b.dataset.time; segSet('timeSeg', 'time', S.time); save(); tickSound(); applyAtmosphere();
+  });
+  $('qualSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    S.quality = b.dataset.q; segSet('qualSeg', 'q', S.quality); save(); tickSound(); applyQuality(); rebuild();
+  });
+  $('modSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b || b.dataset.mod === S.module) return;
+    S.module = b.dataset.mod;
+    segSet('modSeg', 'mod', S.module);
+    $('modDesc').textContent = S.module === 'v1'
+      ? 'house-ruin-1.js — блочная панельная руина, грубое разрушение, без лестниц.'
+      : 'house-ruin-2.js — опора кладки, лестничные марши, без висящих элементов.';
+    save(); tickSound(); rebuild();
+    toast('Модуль: house-ruin-' + (S.module === 'v1' ? '1' : '2') + '.js');
+  });
+
+  const tgl = (id, key, fn) => {
+    $(id).addEventListener('change', e => { S[key] = e.target.checked; save(); tickSound(); fn(); });
+  };
+  tgl('ashTgl', 'ash', () => {});
+  tgl('rotTgl', 'autoRotate', () => {});
+  tgl('wireTgl', 'wireframe', applyWireframe);
+  tgl('gridTgl', 'grid', () => { grid.visible = axes.visible = S.grid; });
+
+  $('objSelect').addEventListener('change', e => {
+    const p = PRESETS[e.target.value];
+    if (!p) { S.preset = 'custom'; save(); return; }
+    S.preset = e.target.value; S.seed = p.seed; S.floors = p.floors; S.destruction = p.destruction;
+    syncUI(); save(); rebuild();
+    toast('Пресет: ' + p.name);
+  });
+  $('nextBtn').addEventListener('click', nextRuins);
+  $('randBtn').addEventListener('click', () => {
+    S.seed = 1000 + Math.floor(Math.random() * 98999);
+    S.floors = 2 + Math.floor(Math.random() * 4);
+    S.destruction = .3 + Math.random() * .55;
+    S.rubble = .5 + Math.random() * .5;
+    S.scale = .8 + Math.random() * .5;
+    S.azimuth = Math.round(Math.random() * 360);
+    markCustom(); syncUI(); save(); rebuild();
+    toast('Случайная конфигурация');
+  });
+  $('resetBtn').addEventListener('click', () => {
+    const snd = S.sound;
+    S = { ...DEFAULTS, sound: snd };
+    syncUI(); applyQuality(); applyAtmosphere(); applyWireframe();
+    grid.visible = axes.visible = S.grid;
+    save(); rebuild();
+    toast('Параметры сброшены');
+  });
+  $('soundBtn').addEventListener('click', () => { ensureAudio(); setSound(!S.sound); });
+  $('pngBtn').addEventListener('click', () => {
+    renderFrame();
+    const a = document.createElement('a');
+    a.href = renderer.domElement.toDataURL('image/png');
+    a.download = 'ruin-' + S.seed + '-' + S.module + '.png';
+    a.click();
+    toast('PNG сохранён');
+  });
+
+  const setPanel = open => {
+    document.body.classList.toggle('panel-open', open);
+    $('panelToggle').textContent = open ? '✕ ПАРАМЕТРЫ' : '▮ ПАРАМЕТРЫ';
+    $('panelToggle').setAttribute('aria-expanded', String(open));
+  };
+  $('panelToggle').addEventListener('click', () => setPanel(!document.body.classList.contains('panel-open')));
+  $('panelClose').addEventListener('click', () => setPanel(false));
+  $('scrim').addEventListener('click', () => setPanel(false));
+  setPanel(!isMobile);
+
+  addEventListener('keydown', e => {
+    const tag = (e.target.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+    if (e.code === 'Space' && !$('texModal').classList.contains('open')) { e.preventDefault(); nextRuins(); }
+    if (e.code === 'KeyM') { ensureAudio(); setSound(!S.sound); }
+    if (e.code === 'Escape') { closeModal(); if (isMobile) setPanel(false); }
+  });
+  const wake = () => ensureAudio();
+  addEventListener('pointerdown', wake, { once: true });
+  addEventListener('keydown', wake, { once: true });
+
+  syncUI = () => {
+    $('seedInput').value = String(S.seed);
+    $('seedChip').innerHTML = 'SEED <b>' + S.seed + '</b>';
+    floorSync();
+    syncs.forEach(f => f());
+    segSet('timeSeg', 'time', S.time);
+    segSet('qualSeg', 'q', S.quality);
+    segSet('modSeg', 'mod', S.module);
+    $('ashTgl').checked = S.ash;
+    $('rotTgl').checked = S.autoRotate;
+    $('wireTgl').checked = S.wireframe;
+    $('gridTgl').checked = S.grid;
+    $('objSelect').value = PRESETS[S.preset] ? S.preset : 'custom';
+    $('soundBtn').textContent = S.sound ? 'ЗВУК ВКЛ' : 'ЗВУК ВЫКЛ';
+    $('soundBtn').classList.toggle('on', S.sound);
+    $('modDesc').textContent = S.module === 'v1'
+      ? 'house-ruin-1.js — блочная панельная руина, грубое разрушение, без лестниц.'
+      : 'house-ruin-2.js — опора кладки, лестничные марши, без висящих элементов.';
+  };
+  syncUI();
+}
+function nextRuins() {
+  S.seed = 1000 + Math.floor(Math.random() * 98999);
+  S.preset = 'custom';
+  $('objSelect').value = 'custom';
+  $('seedInput').value = String(S.seed);
+  $('seedChip').innerHTML = 'SEED <b>' + S.seed + '</b>';
+  save(); rebuild();
+}
+
+/* ================= библиотека текстур ================= */
+function buildTexLib() {
+  const lib = $('texLib');
+  for (const def of TEXTURE_DEFS) {
+    const rec = factory.get(def.id);
+    const cell = document.createElement('button');
+    cell.className = 'texcell';
+    cell.title = def.label + ' — ' + def.hint;
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 64;
+    cv.getContext('2d').drawImage(rec.canvas, 0, 0, 64, 64);
+    const lbl = document.createElement('i');
+    lbl.textContent = def.id;
+    cell.append(cv, lbl);
+    cell.addEventListener('click', () => openTexModal(def, rec));
+    lib.appendChild(cell);
+  }
+}
+function openTexModal(def, rec) {
+  const url = rec.canvas.toDataURL('image/png');
+  $('texImg').src = url;
+  $('texName').textContent = def.label;
+  $('texMeta').textContent = def.id + ' · ' + rec.size + '×' + rec.size + ' px · ' + (rec.alpha ? 'альфа' : 'непрозрачная') + ' · sRGB + linear bump';
+  $('texHint').textContent = def.hint;
+  const dl = $('texDl');
+  dl.href = url; dl.download = def.id + '-' + rec.size + '.png';
+  $('texModal').classList.add('open');
+}
+function closeModal() { $('texModal').classList.remove('open'); }
+$('texClose').addEventListener('click', closeModal);
+$('texCloseBtn').addEventListener('click', closeModal);
+$('texModal').addEventListener('click', e => { if (e.target === $('texModal')) closeModal(); });
+
+/* ================= загрузка ================= */
+(async function boot() {
+  try {
+    setProgress(3, 'Создание рендерера…');
+    initGL();
+    $('grain').style.backgroundImage = 'url(' + makeGrainURL() + ')';
+    factory = new TextureFactory({ size: isMobile ? 256 : 512, seed: 20261228 });
+    await factory.generateAll((def, i, total) => setProgress(5 + i / total * 70, 'Текстура: ' + def.label));
+    /* земля */
+    const dirt = factory.get('dirt');
+    const gGeo = new THREE.PlaneGeometry(240, 240);
+    const uv = gGeo.attributes.uv;
+    for (let k = 0; k < uv.count; k++) uv.setXY(k, uv.getX(k) * 25.6, uv.getY(k) * 25.6);
+    gGeo.rotateX(-Math.PI / 2);
+    ground = new THREE.Mesh(gGeo, new THREE.MeshStandardMaterial({ map: dirt.map, bumpMap: dirt.bumpMap, bumpScale: .04, roughness: 1 }));
+    ground.receiveShadow = true;
+    scene.add(ground);
+    buildTexLib();
+    bindUI();
+    applyQuality();
+    applyAtmosphere();
+    grid.visible = axes.visible = S.grid;
+    setProgress(80, 'Сборка руины…');
+    tick();
+    await rebuild();
+    setProgress(100, 'Готово');
+    setTimeout(() => $('loader').classList.add('done'), 350);
+    setTimeout(() => $('loader').remove(), 1100);
+  } catch (e) {
+    console.error(e);
+    const s = $('loadStatus');
+    s.textContent = 'Ошибка: ' + e.message;
+    s.classList.add('err');
+  }
+})();
+</script>
+</body>
+</html>

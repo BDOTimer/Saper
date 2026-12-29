@@ -1,7 +1,7 @@
 // ============================================================================
 // house-ruin.js — генерация разрушенного здания по сиду.
-// Кладка из инстанс-кирпичей, проломы, обрушенные перекрытия, завалы,
-// кровля, штукатурные панели, деревья, силуэты, бочка с огнём.
+// Кладка проходит проверку опоры (никаких висящих кирпичей), перекрытия и
+// кровля опираются на уцелевшие стены, лестничные марши ведут на верхние этажи.
 // ============================================================================
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -11,6 +11,7 @@ const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const lerp = (a, b, t) => a + (b - a) * t;
 const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const UP = new THREE.Vector3(0, 1, 0);
+const FWD = new THREE.Vector3(0, 0, 1);
 
 function mergeGeos(arr) {
   if (!arr.length) return null;
@@ -27,6 +28,15 @@ function addBox(list, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
     new THREE.Vector3(1, 1, 1)
   );
   g.applyMatrix4(m); list.push(g);
+}
+function addSlopedBox(list, w, h, from, to, extra = 0.15, down = 0) {
+  const dir = to.clone().sub(from);
+  const len = dir.length() + extra; dir.normalize();
+  const g = new THREE.BoxGeometry(w, h, len);
+  const mid = from.clone().add(to).multiplyScalar(0.5); mid.y -= down;
+  g.applyMatrix4(new THREE.Matrix4().compose(mid,
+    new THREE.Quaternion().setFromUnitVectors(FWD, dir), new THREE.Vector3(1, 1, 1)));
+  list.push(g);
 }
 
 export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 1, rubble = 0.8, mats }) {
@@ -51,11 +61,23 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
          + (noise.at(x * 0.35 + 9, z * 0.35 + 9, 256) - 0.5) * 0.22 * flat;
   };
 
+  // --- план лестничной клетки (задний-левый угол) ---
+  const stair = (() => {
+    const sw = 2.05, laneW = 0.95;
+    const xL = -W / 2 + BD + 0.18, zB = -D / 2 + BD + 0.18;
+    const landL = 1.05;
+    const qd = D / 2 - 0.2;
+    const run = clamp(qd - landL - 0.35, 1.55, 2.5);
+    const tread = run / 8;
+    const sl = landL + run;
+    return { sw, laneW, xL, zB, landL, run, tread, sl, x1: xL + sw, z1: zB + sl };
+  })();
+
   // --- стены и проёмы ---
-  const mkWall = (axis, len, fixed, rotY, out, interior = false) => {
+  const mkWall = (axis, len, fixed, rotY, out, interior = false, center = 0) => {
     const collapse = clamp(destruction * (0.5 + rand() * 0.85), 0, 1);
     const phase = rand() * 90;
-    const w = { axis, len, fixed, rotY, out, interior, collapse, phase, openings: [], breach: null };
+    const w = { axis, len, fixed, rotY, out, interior, center, collapse, phase, openings: [], breach: null };
     const profile = s => {
       const u = (s + len / 2) / len;
       const base = H * (1 - collapse) * (0.72 + 0.55 * noise.at(u * 3 + phase, phase * 0.7, 256));
@@ -65,6 +87,12 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     w.profile = profile;
     let sum = 0; for (let i = 0; i < 9; i++) sum += profile(-len / 2 + (i + 0.5) * len / 9);
     w.meanLimit = sum / 9;
+    // есть ли материал стены в точке (s — вдоль стены, y — высота)
+    w.solidAt = (s, y) => {
+      if (s < -len / 2 || s > len / 2 || y > profile(s)) return false;
+      if (w.breach && Math.hypot(s - w.breach.s, y - w.breach.y) < w.breach.r * 0.95) return false;
+      return true;
+    };
     if (!interior) {
       if (destruction > 0.35 && rand() < 0.75)
         w.breach = { s: (rand() - 0.5) * len * 0.6, y: 0.8 + rand() * Math.min(H * 0.5, 3.5), r: 0.9 + rand() * 1.5 };
@@ -83,22 +111,28 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     mkWall('x', W, -D / 2, Math.PI, [0, 0, -1]),
     mkWall('z', D - 2 * BD, -W / 2, Math.PI / 2, [-1, 0, 0]),
     mkWall('z', D - 2 * BD, W / 2, Math.PI / 2, [1, 0, 0]),
-    mkWall('x', 3.2 + rand() * 2.2, (rand() - 0.5) * D * 0.4, 0, [0, 0, 1], true),
   ];
-  // дверь на фасаде
+  // внутренняя стена — правее лестничной клетки
+  {
+    let len = 3.2 + rand() * 2.2;
+    const avail = W / 2 - 0.35 - (stair.x1 + 0.25);
+    len = Math.min(len, avail);
+    if (len >= 1.8) walls.push(mkWall('x', len, (rand() - 0.5) * D * 0.4, 0, [0, 0, 1], true, W / 2 - 0.35 - len / 2));
+  }
   const front = walls[0];
   front.openings = front.openings.filter(o => !(o.y0 < 2.4 && Math.abs(o.cs) < 1.2));
   front.openings.push({ s0: -0.65, s1: 0.65, y0: 0.02, y1: 2.27, door: true, cs: 0 });
 
-  // --- инстанс-кладка + завалы из кирпичей ---
+  // --- кладка: сетка → проверка опоры → инстансы ---
   const brickGeo = new THREE.BoxGeometry(BL, BH, BD);
   let alloc = 0;
   for (const w of walls) alloc += (Math.ceil(w.len / cell) + 1) * rows;
   const wallMesh = new THREE.InstancedMesh(brickGeo, mats.brickUnit, alloc);
-  const rubbleMesh = new THREE.InstancedMesh(brickGeo, mats.brickUnit, 4500);
+  const rubbleMesh = new THREE.InstancedMesh(brickGeo, mats.brickUnit, 5200);
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   let wi = 0, ri = 0, maxSurviveY = 0;
   const rubProb = Math.min(0.85, rubble * 0.55);
+  const MAX_CANTILEVER = 3; // кирпичей вылета от вертикальной опоры
 
   const brickColor = (y, dusty) => {
     const t = rand();
@@ -112,27 +146,66 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
   };
 
   for (const w of walls) {
-    const cells = Math.floor(w.len / cell);
+    const cols = Math.floor(w.len / cell) + 1;
+    const alive = new Uint8Array(rows * cols);
+    const sOf = (r, c) => -w.len / 2 + c * cell + cell / 2 + (r & 1) * cell / 2;
+
+    // 1) сырая сетка: проёмы, профиль, пролом, рваная кромка
     for (let r = 0; r < rows; r++) {
       const y = r * cellY + BH / 2;
-      const off = (r & 1) * cell / 2;
-      for (let c = 0; c <= cells; c++) {
-        const s = -w.len / 2 + c * cell + cell / 2 + off;
+      for (let c = 0; c < cols; c++) {
+        const s = sOf(r, c);
         if (s > w.len / 2 - 0.12 || s < -w.len / 2 + 0.1) continue;
         let inOpening = false;
         for (const o of w.openings)
           if (s > o.s0 - 0.04 && s < o.s1 + 0.04 && y > o.y0 - 0.02 && y < o.y1 + 0.02) { inOpening = true; break; }
         if (inOpening) continue;
         const limit = w.profile(s) + (rand() - 0.5) * 0.35;
-        let dead = y >= limit;
-        if (!dead && w.breach) {
+        if (y >= limit) continue;
+        if (w.breach) {
           const db = Math.hypot(s - w.breach.s, y - w.breach.y);
-          if (db < w.breach.r * (0.8 + 0.4 * noise.at(s * 2 + 7, y * 2 + 3, 256))) dead = true;
+          if (db < w.breach.r * (0.8 + 0.4 * noise.at(s * 2 + 7, y * 2 + 3, 256))) continue;
         }
-        if (!dead && y > limit - 0.5 && rand() < 0.15) dead = true; // рваная кромка
-        const px = w.axis === 'x' ? s : w.fixed;
-        const pz = w.axis === 'x' ? w.fixed : s;
-        if (!dead) {
+        if (y > limit - 0.5 && rand() < 0.15) continue;
+        alive[r * cols + c] = 1;
+      }
+    }
+
+    // 2) опора: снизу вверх + ограниченная горизонталь (перемычки над проёмами)
+    const sup = new Uint8Array(rows * cols);
+    const dist = new Int16Array(rows * cols);
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!alive[i]) continue;
+        if (r === 0) { sup[i] = 1; continue; }
+        const b = (r - 1) * cols;
+        if (sup[b + c] || (c > 0 && sup[b + c - 1]) || (c < cols - 1 && sup[b + c + 1])) { sup[i] = 1; dist[i] = 0; }
+      }
+      for (let c = 1; c < cols; c++) { // вылет слева направо
+        const i = r * cols + c;
+        if (alive[i] && !sup[i] && sup[i - 1] && dist[i - 1] < MAX_CANTILEVER) { sup[i] = 1; dist[i] = dist[i - 1] + 1; }
+      }
+      for (let c = cols - 2; c >= 0; c--) { // и справа налево
+        const i = r * cols + c;
+        if (alive[i] && sup[i + 1] && dist[i + 1] < MAX_CANTILEVER) {
+          const d = dist[i + 1] + 1;
+          if (!sup[i] || d < dist[i]) { sup[i] = 1; dist[i] = d; }
+        }
+      }
+    }
+
+    // 3) эмиссия: опёртые — в стену, остальные — в завал
+    for (let r = 0; r < rows; r++) {
+      const y = r * cellY + BH / 2;
+      for (let c = 0; c < cols; c++) {
+        const i = r * cols + c;
+        if (!alive[i]) continue;
+        const s = sOf(r, c);
+        const px = (w.axis === 'x' ? s + w.center : w.fixed);
+        const pz = (w.axis === 'x' ? w.fixed : s + w.center);
+        if (sup[i]) {
+          const limit = w.profile(s);
           dummy.position.set(px, y, pz);
           dummy.rotation.set(0, w.rotY, 0);
           if (y > limit - 0.5) {
@@ -145,14 +218,13 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
           wallMesh.setColorAt(wi, brickColor(y, false));
           wi++;
           if (y > maxSurviveY) maxSurviveY = y;
-        } else if (ri < 4500 && rand() < rubProb) {
+        } else if (ri < 5200 && rand() < rubProb) {
           const inside = rand() < 0.3 ? -1 : 1;
-          const dist = (0.25 + rand() * 2.6 * (0.5 + rubble * 0.6)) * inside;
+          const d0 = (0.25 + rand() * 2.6 * (0.5 + rubble * 0.6)) * inside;
           const along = (rand() - 0.5) * 1.4;
-          const rx0 = px + w.out[0] * dist + (w.axis === 'x' ? along : 0);
-          const rz0 = pz + w.out[2] * dist + (w.axis === 'z' ? along : 0);
-          const ad = Math.abs(dist);
-          const pileH = 0.9 * rubble * Math.exp(-Math.pow(ad - 0.5, 2) / 2.2);
+          const rx0 = px + w.out[0] * d0 + (w.axis === 'x' ? along : 0);
+          const rz0 = pz + w.out[2] * d0 + (w.axis === 'z' ? along : 0);
+          const pileH = 0.9 * rubble * Math.exp(-Math.pow(Math.abs(d0) - 0.5, 2) / 2.2);
           dummy.position.set(rx0, terrainH(rx0, rz0) + pileH * rand() + BH / 2 + rand() * 0.1, rz0);
           dummy.rotation.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI);
           dummy.updateMatrix();
@@ -180,20 +252,20 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
   const emberMat = own(new THREE.MeshStandardMaterial({ color: 0x1a0a04, emissive: 0xff5a1f, emissiveIntensity: 2.4, roughness: 1 }));
   const silMat = own(new THREE.MeshBasicMaterial({ color: 0x1a1714 }));
 
-  // фундамент + ступени
   addBox(concreteGeos, W + 0.5, 0.35, D + 0.5, 0, 0.17, 0);
   addBox(concreteGeos, 1.7, 0.14, 0.5, 0, 0.07, D / 2 + 0.45);
   addBox(concreteGeos, 2.0, 0.14, 0.9, 0, 0.07, D / 2 + 0.65);
 
-  // перемычки, рамы, стёкла
+  // --- перемычки / рамы / стёкла: только там, где стена уцелела ---
   for (const w of walls) {
     if (w.interior) continue;
     for (const o of w.openings) {
       const ow = o.s1 - o.s0, oh = o.y1 - o.y0, cs = o.cs, cy = (o.y0 + o.y1) / 2;
       const wx = w.axis === 'x' ? cs : w.fixed, wz = w.axis === 'x' ? w.fixed : cs;
-      if (w.profile(cs) > o.y1 + 0.3)
+      if (w.solidAt(o.s0 - 0.3, o.y1 + 0.08) && w.solidAt(o.s1 + 0.3, o.y1 + 0.08))
         addBox(concreteGeos, ow + 0.3, 0.16, BD + 0.06, wx, o.y1 + 0.08, wz, 0, w.rotY, 0);
-      if (!o.door && rand() < 0.45 && w.meanLimit > o.y1) {
+      const framed = w.solidAt(o.s0 - 0.2, cy) && w.solidAt(o.s1 + 0.2, cy) && w.solidAt(cs, o.y1 + 0.2);
+      if (!o.door && framed && rand() < 0.45) {
         const tilt = (rand() - 0.5) * 0.14;
         const fw = ow - 0.06, fh = oh - 0.06;
         const parts = [];
@@ -207,7 +279,7 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
           new THREE.Quaternion().setFromEuler(new THREE.Euler(0, w.rotY, tilt)),
           new THREE.Vector3(1, 1, 1));
         for (const g of parts) { g.applyMatrix4(frameM); woodGeos.push(g); }
-        if (rand() < 0.7) { // осколки по углам
+        if (rand() < 0.7) {
           const tris = [
             [-fw / 2, -fh / 2, -fw / 2 + 0.34, -fh / 2, -fw / 2, -fh / 2 + 0.5],
             [fw / 2, fh / 2, fw / 2 - 0.4, fh / 2, fw / 2, fh / 2 - 0.3],
@@ -229,10 +301,11 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     }
   }
 
-  // дверь (навешена или прислонена)
+  // --- дверь: навешена только на уцелевшие косяки, иначе прислонена ---
   if (rand() < 0.8) {
     const dg = new THREE.BoxGeometry(1.2, 2.15, 0.06);
-    if (rand() < 0.5) {
+    const jambs = front.solidAt(-0.85, 2.3) && front.solidAt(0.85, 2.3);
+    if (jambs && rand() < 0.5) {
       dg.translate(0.6, 0, 0);
       const m = new THREE.Matrix4().makeRotationY(0.5 + rand() * 0.7);
       m.setPosition(-0.65, 1.13, D / 2);
@@ -247,40 +320,71 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     woodGeos.push(dg);
   }
 
-  // --- перекрытия ---
-  const avgLimit = walls.slice(0, 4).reduce((s, w) => s + w.meanLimit, 0) / 4;
-  let roofSlab = false;
+  // --- перекрытия: квадрант живёт только на уцелевших кромках стен ---
+  const edgeSupport = (wall, s0, s1, y) => {
+    const a = Math.max(s0, -wall.len / 2 + 0.1), b = Math.min(s1, wall.len / 2 - 0.1);
+    if (b <= a) return 0;
+    let ok = 0; const n = 7;
+    for (let i = 0; i < n; i++) if (wall.solidAt(lerp(a, b, (i + 0.5) / n), y + 0.05)) ok++;
+    return ok / n;
+  };
   const slabInfo = [];
+  const slabKey = (f, ix, iz) => `${f}:${ix}:${iz}`;
+  const slabMap = new Map();
   for (let f = 1; f <= F; f++) {
-    const y = f * floorH;
-    const isRoof = f === F;
-    if (avgLimit < y + 0.25) continue;
-    if (rand() < destruction * (isRoof ? 0.8 : 0.45)) continue;
-    if (isRoof) roofSlab = true;
-    const flags = [];
+    const y = f * floorH, isRoof = f === F;
     for (let ix = 0; ix < 2; ix++) for (let iz = 0; iz < 2; iz++) {
-      const missing = rand() < destruction * 0.55;
-      flags.push(missing);
       const cw = W / 2 - 0.2, cd = D / 2 - 0.2;
       const cx = (ix - 0.5) * W / 2, cz = (iz - 0.5) * D / 2;
-      if (!missing) {
+      const xWall = ix === 0 ? walls[2] : walls[3];
+      const zWall = iz === 0 ? walls[1] : walls[0];
+      const sx = edgeSupport(xWall, cz - cd / 2, cz + cd / 2, y);
+      const sz = edgeSupport(zWall, cx - cw / 2, cx + cw / 2, y);
+      const supported = (sx >= 0.5 && sz >= 0.5) || (sx >= 0.85 && sz >= 0.25) || (sz >= 0.85 && sx >= 0.25);
+      let exists = supported && rand() > destruction * (isRoof ? 0.8 : 0.45);
+      if (f === 1 && ix === 0 && iz === 0 && F >= 2 && supported) exists = true; // лестничный пролёт
+      const rec = { f, ix, iz, exists, supported, cx, cz, y, cw, cd };
+      slabInfo.push(rec); slabMap.set(slabKey(f, ix, iz), rec);
+    }
+  }
+  const slabExists = (f, ix, iz) => !!slabMap.get(slabKey(f, ix, iz))?.exists;
+  // непрерывная лестничная цепь
+  for (let f = 2; f < F; f++) {
+    const cur = slabMap.get(slabKey(f, 0, 0)), prev = slabMap.get(slabKey(f - 1, 0, 0));
+    if (cur?.exists && prev?.supported) prev.exists = true;
+  }
+  let stairTo = 0;
+  if (F >= 2) for (let f = 1; f < F; f++) { if (slabExists(f, 0, 0)) stairTo = f; else break; }
+  const roofSlab = slabInfo.some(s => s.f === F && s.exists);
+
+  // hole лестничной шахты в квадранте (0,0)
+  const qx0 = -W / 2 + 0.1, qz0 = -D / 2 + 0.1;
+  const hx1 = stair.xL + stair.sw + 0.08, hz1 = stair.zB + stair.sl;
+
+  for (const s of slabInfo) {
+    if (s.exists) {
+      const holed = s.ix === 0 && s.iz === 0 && s.f <= stairTo;
+      if (holed) {
+        const x0 = s.cx - s.cw / 2, x1 = s.cx + s.cw / 2, z0 = s.cz - s.cd / 2, z1 = s.cz + s.cd / 2;
+        addBox(concreteGeos, x1 - x0, 0.18, z1 - hz1, (x0 + x1) / 2, s.y + 0.09, (hz1 + z1) / 2);
+        addBox(concreteGeos, x1 - hx1, 0.18, hz1 - z0, (hx1 + x1) / 2, s.y + 0.09, (z0 + hz1) / 2);
+      } else {
         const tilt = rand() < 0.35;
-        addBox(concreteGeos, cw - rand() * 0.3, 0.18, cd - rand() * 0.3, cx, y + 0.09 - (tilt ? 0.08 : 0), cz,
+        addBox(concreteGeos, s.cw - rand() * 0.3, 0.18, s.cd - rand() * 0.3, s.cx, s.y + 0.09 - (tilt ? 0.08 : 0), s.cz,
           tilt ? (rand() - 0.5) * 0.24 : 0, 0, tilt ? (rand() - 0.5) * 0.24 : 0);
-      } else if (rand() < 0.5) { // упавший фрагмент
-        const fx = cx + (rand() - 0.5) * 2, fz = cz + (rand() - 0.5) * 2;
-        addBox(concreteGeos, cw * 0.8, 0.18, cd * 0.7, fx, 0.42 + rand() * 0.3, fz,
-          (rand() - 0.5) * 0.6, rand() * Math.PI, 0.2 + rand() * 0.4);
       }
-      slabInfo.push({ f, ix, iz, missing, cx, cz, y });
+    } else if (rand() < (s.supported ? 0.5 : 0.75)) { // упавший фрагмент — на земле
+      const fx = s.cx + (rand() - 0.5) * 2, fz = s.cz + (rand() - 0.5) * 2;
+      addBox(concreteGeos, s.cw * 0.8, 0.18, s.cd * 0.7, fx, 0.42 + rand() * 0.3, fz,
+        (rand() - 0.5) * 0.6, rand() * Math.PI, 0.2 + rand() * 0.4);
     }
   }
   // арматура на границах разломов
   for (const s of slabInfo) {
-    if (s.missing) continue;
+    if (!s.exists) continue;
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      const nb = slabInfo.find(o => o.f === s.f && o.ix === s.ix + dx && o.iz === s.iz + dz);
-      if (!nb || !nb.missing || rand() > 0.4) continue;
+      const nb = slabMap.get(slabKey(s.f, s.ix + dx, s.iz + dz));
+      if (!nb || nb.exists || rand() > 0.4) continue;
       const ex = s.cx + dx * W / 4, ez = s.cz + dz * D / 4;
       for (let k = 0; k < 3; k++) {
         const ox = (rand() - 0.5) * (dz ? W / 3 : 0.3), oz = (rand() - 0.5) * (dx ? D / 3 : 0.3);
@@ -296,7 +400,128 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     }
   }
 
-  // --- кровля: балки и ржавые листы ---
+  // --- лестница: марши, площадки, колонны, перила ---
+  let stairSteps = 0;
+  const walking = f => f === 0 ? 0.35 : f * floorH + 0.18;
+  const riserOf = f => (walking(f + 1) - walking(f)) / 18;
+  const railPost = (x, y0, z, h = 0.85) => {
+    const g = new THREE.CylinderGeometry(0.016, 0.016, h, 5);
+    g.translate(x, y0 + h / 2, z); rebarGeos.push(g);
+  };
+  const railBar = (from, to) => addSlopedBox(rustGeos, 0.05, 0.04, from, to, 0.05, 0);
+  {
+    const { sw, laneW, xL, zB, landL, tread, sl } = stair;
+    const xA = xL + laneW / 2, xB = xL + sw - laneW / 2;
+    const flights = stairTo; // полных пролётов до этажа stairTo
+
+    const flightA = (f, nSteps, broken) => {
+      const base = walking(f), r = riserOf(f);
+      for (let i = 0; i < nSteps; i++) {
+        const top = base + (i + 1) * r;
+        const z = zB + sl - (i + 0.5) * tread;
+        const last = broken && i === nSteps - 1;
+        addBox(concreteGeos, laneW, r + 0.02, tread + 0.02, xA, top - (r + 0.02) / 2, z, 0, 0, last ? 0.14 : 0);
+        stairSteps++;
+      }
+      const endZ = zB + sl - nSteps * tread;
+      addSlopedBox(concreteGeos, laneW, 0.13,
+        new THREE.Vector3(xA, base + 0.03, zB + sl),
+        new THREE.Vector3(xA, base + nSteps * r + 0.03, endZ), 0.15, 0.10);
+      if (broken) { // торчащая арматура излома
+        for (let k = 0; k < 3; k++) {
+          const len = 0.35 + rand() * 0.3;
+          const dir = new THREE.Vector3((rand() - 0.5) * 0.5, 0.5 + rand() * 0.5, -0.6).normalize();
+          const g = new THREE.CylinderGeometry(0.013, 0.013, len, 5);
+          g.translate(0, len / 2, 0);
+          g.applyMatrix4(new THREE.Matrix4().compose(
+            new THREE.Vector3(xA + (rand() - 0.5) * laneW * 0.7, base + nSteps * r - 0.05, endZ),
+            new THREE.Quaternion().setFromUnitVectors(UP, dir), new THREE.Vector3(1, 1, 1)));
+          rebarGeos.push(g);
+        }
+      }
+      return { base, r };
+    };
+    const flightB = (f) => {
+      const base = walking(f), r = riserOf(f);
+      for (let i = 0; i < 8; i++) {
+        const top = base + (10 + i) * r;
+        const z = zB + landL + (i + 0.5) * tread;
+        addBox(concreteGeos, laneW, r + 0.02, tread + 0.02, xB, top - (r + 0.02) / 2, z);
+        stairSteps++;
+      }
+      addSlopedBox(concreteGeos, laneW, 0.13,
+        new THREE.Vector3(xB, base + 9 * r + 0.03, zB + landL),
+        new THREE.Vector3(xB, base + 18 * r + 0.03, zB + sl), 0.15, 0.10);
+    };
+    const railing = (xs, f, lane, dirSign) => {
+      const base = walking(f), r = riserOf(f);
+      const pts = [];
+      for (let i = 0; i < 8; i += 2) {
+        const isA = dirSign < 0;
+        const stepTop = base + (isA ? (i + 1) : (10 + i)) * r;
+        const z = isA ? zB + sl - (i + 0.5) * tread : zB + landL + (i + 0.5) * tread;
+        if (rand() < destruction * 0.45) { pts.push(null); continue; }
+        railPost(xs, stepTop, z);
+        pts.push(new THREE.Vector3(xs, stepTop + 0.85, z));
+      }
+      for (let i = 0; i < pts.length - 1; i++)
+        if (pts[i] && pts[i + 1]) railBar(pts[i], pts[i + 1]);
+    };
+
+    if (F >= 2 && flights === 0) {
+      flightA(0, 5, true); // обломанный марш
+    } else {
+      for (let f = 0; f < flights; f++) {
+        const { base, r } = flightA(f, 8, false);
+        const landTop = base + 9 * r;
+        addBox(concreteGeos, sw, 0.14, landL, xL + sw / 2, landTop - 0.07, zB + landL / 2); // площадка
+        flightB(f);
+        railing(xL + 0.04, f, 0, -1);
+        railing(xL + sw - 0.04, f, 1, 1);
+        // перила площадки
+        const lp = [];
+        for (const px of [xL + 0.15, xL + sw / 2, xL + sw - 0.15]) {
+          if (rand() < destruction * 0.4) { lp.push(null); continue; }
+          railPost(px, landTop, zB + landL - 0.04);
+          lp.push(new THREE.Vector3(px, landTop + 0.85, zB + landL - 0.04));
+        }
+        for (let i = 0; i < lp.length - 1; i++) if (lp[i] && lp[i + 1]) railBar(lp[i], lp[i + 1]);
+        // прибытийная площадка на этаже f+1 (лежит на плите)
+        const padTop = walking(f + 1);
+        addBox(concreteGeos, sw, 0.14, 0.56, xL + sw / 2, padTop - 0.065, zB + sl + 0.28);
+      }
+      // колонны под площадки — от фундамента до верхней площадки
+      if (flights > 0) {
+        const lastBase = walking(flights - 1), lastR = riserOf(flights - 1);
+        const colTop = lastBase + 9 * lastR - 0.14;
+        for (const px of [xL + 0.12, xL + sw - 0.12]) {
+          const h = colTop - 0.35;
+          addBox(concreteGeos, 0.16, h, 0.16, px, 0.35 + h / 2, zB + landL - 0.12);
+        }
+      }
+      // обломанное продолжение на верхнем уцелевшем этаже
+      if (flights >= 1 && flights < F - 1) {
+        const base = walking(flights), r = 3.0 / 18;
+        for (let i = 0; i < 2; i++) {
+          const top = base + (i + 1) * r;
+          addBox(concreteGeos, laneW, r + 0.02, tread + 0.02, xA, top - (r + 0.02) / 2, zB + sl + 0.56 + (i + 0.5) * tread, 0, 0, i === 1 ? 0.12 : 0);
+          stairSteps++;
+        }
+        for (let k = 0; k < 3; k++) {
+          const len = 0.3 + rand() * 0.3;
+          const dir = new THREE.Vector3((rand() - 0.5) * 0.5, 0.6 + rand() * 0.4, 0.5).normalize();
+          const g = new THREE.CylinderGeometry(0.013, 0.013, len, 5);
+          g.translate(0, len / 2, 0);
+          g.applyMatrix4(new THREE.Matrix4().compose(
+            new THREE.Vector3(xA + (rand() - 0.5) * laneW * 0.7, base + 2 * r - 0.04, zB + sl + 0.56 + 2 * tread),
+            new THREE.Quaternion().setFromUnitVectors(UP, dir), new THREE.Vector3(1, 1, 1)));
+          rebarGeos.push(g);
+        }
+      }
+    }
+  }
+
+  // --- кровля: балки и листы только на опорах ---
   const sheetBase = new THREE.PlaneGeometry(1.7, 2.7, 32, 1);
   {
     const p = sheetBase.attributes.position;
@@ -310,24 +535,48 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
       new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1)));
     rustGeos.push(g);
   };
+  const roofBeams = [];
   if (roofSlab) {
     const nB = Math.max(2, Math.round(W / 1.4));
     for (let i = 0; i < nB; i++) {
       const x = -W / 2 + (i + 0.5) * W / nB;
-      if (rand() < destruction * 0.7) { // сломанная балка
-        addBox(woodGeos, 0.12, 0.15, D * 0.45, x, H + 0.28, -D * 0.22, 0.12, 0, 0.06);
-        addBox(woodGeos, 0.12, 0.15, D * 0.4, x, H + 0.1, D * 0.25, -0.2, 0, -0.05);
-      } else addBox(woodGeos, 0.12, 0.15, D - 0.3, x, H + 0.28, 0);
+      const ix = x < 0 ? 0 : 1;
+      const qB = slabExists(F, ix, 0), qF = slabExists(F, ix, 1);
+      const wB = walls[1].solidAt(x, H - 0.1), wF = walls[0].solidAt(x, H - 0.1);
+      if (qB && qF && wB && wF) {
+        if (rand() < destruction * 0.5) { // сломанная балка — обе половины с провисом
+          addBox(woodGeos, 0.12, 0.15, D * 0.45, x, H + 0.24, -D * 0.22, 0.1, 0, 0.05);
+          addBox(woodGeos, 0.12, 0.15, D * 0.4, x, H + 0.2, D * 0.25, -0.16, 0, -0.04);
+          roofBeams.push({ x, z0: -D / 2 + 0.2, z1: D / 2 - 0.2 });
+        } else {
+          addBox(woodGeos, 0.12, 0.15, D - 0.3, x, H + 0.28, 0);
+          roofBeams.push({ x, z0: -D / 2 + 0.2, z1: D / 2 - 0.2 });
+        }
+      } else if (qB && wB) {
+        addBox(woodGeos, 0.12, 0.15, D / 2 - 0.3, x, H + 0.22, -D / 4, 0.09, 0, 0.04);
+        roofBeams.push({ x, z0: -D / 2 + 0.2, z1: -0.1 });
+      } else if (qF && wF) {
+        addBox(woodGeos, 0.12, 0.15, D / 2 - 0.3, x, H + 0.22, D / 4, -0.09, 0, -0.04);
+        roofBeams.push({ x, z0: 0.1, z1: D / 2 - 0.2 });
+      }
     }
     const ns = 2 + (rand() * 3) | 0;
-    for (let i = 0; i < ns; i++)
-      addSheet((rand() - 0.5) * (W - 2), H + 0.44 + rand() * 0.06, (rand() - 0.5) * (D - 2.6), (rand() - 0.5) * 0.1, rand() * 0.4, (rand() - 0.5) * 0.1);
+    let placed = 0;
+    for (let a = 0; a < 12 && placed < ns; a++) {
+      const x = (rand() - 0.5) * (W - 2), z = (rand() - 0.5) * (D - 2.6);
+      const ix = x < 0 ? 0 : 1, iz = z < 0 ? 0 : 1;
+      if (!slabExists(F, ix, iz)) continue;
+      if (!roofBeams.some(b => Math.abs(b.x - x) < 0.95 && z - 1.3 >= b.z0 && z + 1.3 <= b.z1)) continue;
+      addSheet(x, H + 0.44 + rand() * 0.06, z, (rand() - 0.5) * 0.1, rand() * 0.4, (rand() - 0.5) * 0.1);
+      placed++;
+    }
   } else {
     const hw = walls.slice(0, 4).reduce((a, b) => a.meanLimit > b.meanLimit ? a : b);
     const nb = 1 + (rand() * 2) | 0;
-    for (let i = 0; i < nb; i++) { // балка с верха стены к земле
+    for (let i = 0; i < nb; i++) { // балка с верха уцелевшей стены к земле
       const s = (rand() - 0.5) * hw.len * 0.6;
-      const top = new THREE.Vector3(hw.axis === 'x' ? s : hw.fixed, Math.max(1.5, hw.meanLimit), hw.axis === 'x' ? hw.fixed : s);
+      const topY = Math.max(1.2, hw.profile(s));
+      const top = new THREE.Vector3(hw.axis === 'x' ? s : hw.fixed, topY, hw.axis === 'x' ? hw.fixed : s);
       const gnd = new THREE.Vector3(top.x + hw.out[0] * (2.5 + rand() * 2), 0.1, top.z + hw.out[2] * (2.5 + rand() * 2));
       const dir = gnd.clone().sub(top), len = dir.length(); dir.normalize();
       const g = new THREE.BoxGeometry(0.14, len, 0.18);
@@ -338,8 +587,8 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     }
   }
   sheetBase.dispose();
-  const nf = 1 + (rand() * 3) | 0; // упавшие листы у стен
-  for (let i = 0; i < nf; i++) {
+  const nf = 1 + (rand() * 3) | 0;
+  for (let i = 0; i < nf; i++) { // упавшие листы у стен
     const w = walls[(rand() * 4) | 0];
     const s = (rand() - 0.5) * w.len * 0.7;
     const px = (w.axis === 'x' ? s : w.fixed) + w.out[0] * 1.15;
@@ -347,28 +596,40 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     addSheet(px, terrainH(px, pz) + 1.05, pz, -1.0 + rand() * 0.3, w.rotY + (rand() - 0.5) * 0.5, 0);
   }
 
-  // --- труба ---
+  // --- труба: задний-правый угол, не выше уцелевшего угла стен ---
   {
-    const hCh = Math.max(1.2, H * (1.1 - destruction * 0.7) + rand());
+    const cx = W / 2 - 0.55, cz = -(D / 2 - 0.55);
+    const cornerH = Math.min(walls[1].profile(cx), walls[3].profile(cz));
+    const hCh = clamp(H * (1.1 - destruction * 0.7) + rand(), 1.0, Math.max(1.2, cornerH + 0.7));
     const g = new THREE.BoxGeometry(0.8, hCh, 0.8);
     const uv = g.attributes.uv;
     for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.21, uv.getY(i) * hCh / 4.1);
-    g.translate(-(W / 2 - 0.55), hCh / 2, -(D / 2 - 0.55));
+    g.translate(cx, hCh / 2, cz);
     const chim = new THREE.Mesh(g, rand() < 0.3 ? mats.plaster : mats.brick);
     chim.castShadow = chim.receiveShadow = true; group.add(chim);
-    addBox(concreteGeos, 0.95, 0.14, 0.95, -(W / 2 - 0.55), hCh + 0.05, -(D / 2 - 0.55), 0.05, rand() * 0.3, 0.07);
+    addBox(concreteGeos, 0.95, 0.14, 0.95, cx, hCh + 0.05, cz, 0.05, rand() * 0.3, 0.07);
   }
 
-  // --- уцелевшие штукатурные панели ---
+  // --- штукатурные панели: верх по профилю, вырезаны проломы ---
   for (const w of walls.slice(0, 4)) {
     if (w.meanLimit < 4 || rand() > 0.8) continue;
     const pw = Math.min(w.len * 0.5, 5), s0 = (rand() - 0.5) * (w.len - pw) * 0.6;
+    let avg = 0;
+    for (let i = 0; i < 5; i++) avg += w.profile(s0 - pw / 2 + (i + 0.5) * pw / 5);
+    if (avg / 5 < 1.2) continue;
     const shape = new THREE.Shape();
     shape.moveTo(s0 - pw / 2, 0.3); shape.lineTo(s0 + pw / 2, 0.3);
     const steps = Math.max(4, Math.round(pw / 0.45));
     for (let i = steps; i >= 0; i--) {
       const s = s0 - pw / 2 + (i / steps) * pw;
-      const top = Math.max(0.65, Math.min(w.profile(s) - 0.35, H - 0.25) * (0.75 + 0.25 * noise.at(s * 1.7 + 3, 8, 256)));
+      let top = Math.max(0.65, Math.min(w.profile(s) - 0.35, H - 0.25) * (0.75 + 0.25 * noise.at(s * 1.7 + 3, 8, 256)));
+      if (w.breach) {
+        const dx = Math.abs(s - w.breach.s);
+        if (dx < w.breach.r) {
+          const bb = w.breach.y - Math.sqrt(w.breach.r * w.breach.r - dx * dx) * 0.9;
+          top = Math.min(top, Math.max(0.45, bb));
+        }
+      }
       shape.lineTo(s, top);
     }
     shape.closePath();
@@ -571,6 +832,7 @@ export function generateRuin({ seed = 1, floors = 3, destruction = 0.55, size = 
     bricks: wi, rubble: ri + ci,
     floorsLeft: maxSurviveY / floorH, floorsTotal: F,
     area: Math.round(W * D),
+    stairsTo: stairTo, steps: stairSteps,
   };
 
   return {
