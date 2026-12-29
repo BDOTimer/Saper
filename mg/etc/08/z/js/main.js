@@ -1,6 +1,7 @@
 // ============================================================
 //  Точка входа: рендерер, сцена, игровой цикл, pointer lock,
-//  перегенерация мира (R / меню), debug-панель, LOD-culling травы.
+//  перегенерация мира (R / меню), debug-панель (F3), инфо-панель (F4),
+//  LOD-culling травы.
 //  Боевой цикл: Combat (лучи/VFX) + EnemyManager (ИИ врагов).
 // ============================================================
 (function () {
@@ -10,6 +11,7 @@
   var world = null, player = null;
   var combat = null, enemies = null;
   var debugOn = false;
+  var infoOn = false, infoT = 0;
   var frames = 0, fps = 0, fpsT = 0, fpsCnt = 0, statT = 0;
   var lastCalls = 0, lastTris = 0;
 
@@ -111,6 +113,12 @@
       debugOn = !debugOn;
       window.HUD.debug(debugOn);
     }
+    if (e.code === 'F4') {
+      e.preventDefault();
+      infoOn = !infoOn;
+      infoT = 1;
+      window.HUD.info(infoOn);
+    }
     if (e.code === 'KeyR' && world && !window.HUD.isVisible()) {
       regen(window.RNG.randomSeed());
     }
@@ -165,6 +173,29 @@
         '\nЗахваты: ' + world.claims.count +
         '\nЧанки травы: ' + world.grassCells.length
       );
+    }
+    if (infoOn) {
+      infoT += dt;
+      if (infoT > 0.25 && player && world && enemies) {
+        infoT = 0;
+        var ts = enemies.typeStats();
+        var alive = enemies.aliveCount();
+        var total = ts.shotgun.total + ts.rifle.total + ts.pistol.total;
+        var blds = world.buildings || [];
+        var rDmg = CFG.combat.enemies.ruinDmg;
+        var ruins = 0;
+        for (var bi = 0; bi < blds.length; bi++) {
+          if (blds[bi].dmg >= rDmg && !(blds[bi].roofSegs > 0)) ruins++;
+        }
+        window.HUD.infoText(
+          'ИНФО' +
+          '\nДомов: ' + blds.length + '  (разрушено: ' + ruins + ')' +
+          '\nВрагов: ' + alive + ' / ' + total + '  (живых / всего)' +
+          '\n  Рядовые:  ' + ts.shotgun.alive + ' / ' + ts.shotgun.total +
+          '\n  Сержанты: ' + ts.rifle.alive + ' / ' + ts.rifle.total +
+          '\n  Офицеры:  ' + ts.pistol.alive + ' / ' + ts.pistol.total
+        );
+      }
     }
   }
 

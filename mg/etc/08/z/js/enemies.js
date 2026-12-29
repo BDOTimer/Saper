@@ -532,6 +532,7 @@ window.EnemyManager = class EnemyManager {
     this.list = [];
     this.pickups = [];
     this.kills = 0;
+    this.spawnedByType = { shotgun: 0, rifle: 0, pistol: 0 };
     this.coverPoints = [];
     this.moveSpeed = window.CFG.combat.enemies.moveSpeed;
     this.aimFaceRate = window.CFG.combat.enemies.aimFaceRate;
@@ -643,6 +644,7 @@ window.EnemyManager = class EnemyManager {
       }
       const e = new Enemy(this, type, c.x, c.z, rng, c);
       this.list.push(e);
+      this.spawnedByType[e.type]++;
       chosen.push(c);
       if (this.list.length % 4 === 0 && onProgress) {
         onProgress(this.list.length / targetCount);
@@ -700,6 +702,7 @@ window.EnemyManager = class EnemyManager {
         e.pos.y = spot.y;
         e.garrison = true;
         this.list.push(e);
+        this.spawnedByType[e.type]++;
         placed.push(spot);
         added++;
       }
@@ -757,6 +760,20 @@ window.EnemyManager = class EnemyManager {
     let n = 0;
     for (let i = 0; i < this.list.length; i++) if (!this.list[i].dead) n++;
     return n;
+  }
+
+  // Сводка по типам для инфо-панели (F4): живые и всего создано за карту
+  typeStats() {
+    const out = {
+      shotgun: { alive: 0, total: this.spawnedByType.shotgun },
+      rifle: { alive: 0, total: this.spawnedByType.rifle },
+      pistol: { alive: 0, total: this.spawnedByType.pistol }
+    };
+    for (let i = 0; i < this.list.length; i++) {
+      const e = this.list[i];
+      if (!e.dead && out[e.type]) out[e.type].alive++;
+    }
+    return out;
   }
 
   update(dt, aiActive) {

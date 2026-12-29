@@ -1,6 +1,6 @@
 // ============================================================
 //  HUD: экран загрузки с прогрессом, меню старт/пауза с полем
-//  seed, прицел, debug-панель (F3), тосты + БОЕВОЙ HUD:
+//  seed, прицел, debug-панель (F3), инфо-панель (F4), тосты + БОЕВОЙ HUD:
 //  здоровье, оружие/патроны, счёт убийств, хитмаркер, виньетка
 //  урона с направлением на стрелка, лента убийств, экран смерти.
 // ============================================================
@@ -9,6 +9,7 @@ window.HUD = (function () {
   var hooks = {};
   var menuVisible = true;
   var debugOn = false;
+  var infoOn = false;
   var toastTimer = null;
   var hmTimer = null;
   var dmgTimer = null;
@@ -35,6 +36,7 @@ window.HUD = (function () {
       respawn: $('btnRespawn'),
       newWorld: $('btnNewWorld'),
       debug: $('debug'),
+      info: $('info'),
       toast: $('toast'),
       cross: $('crosshair'),
       combatHud: $('combatHud'),
@@ -140,6 +142,11 @@ window.HUD = (function () {
     els.debug.classList.toggle('hidden', !on);
   }
   function debugText(t) { if (debugOn) els.debug.textContent = t; }
+  function info(on) {
+    infoOn = on;
+    els.info.classList.toggle('hidden', !on);
+  }
+  function infoText(t) { if (infoOn) els.info.textContent = t; }
   function toast(t) {
     els.toast.textContent = t;
     els.toast.style.opacity = '1';
@@ -199,7 +206,8 @@ window.HUD = (function () {
     init: init, showProgress: showProgress, progress: progress,
     showMenu: showMenu, showDeath: showDeath, hideMenu: hideMenu, setSeed: setSeed,
     setMapSize: setMapSize,
-    debug: debug, debugText: debugText, toast: toast, isVisible: isVisible,
+    debug: debug, debugText: debugText, info: info, infoText: infoText,
+    toast: toast, isVisible: isVisible,
     setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon,
     setStats: setStats, hitmarker: hitmarker, damageFlash: damageFlash,
     killFeed: killFeed, setVolumes: setVolumes
