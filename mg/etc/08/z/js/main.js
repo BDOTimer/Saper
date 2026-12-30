@@ -19,6 +19,7 @@
   var infoOn = false, infoT = 0;
   var cheatInvuln = false, cheatDetector = false, cheatOpen = false;
   var briefingPending = false;
+  var controlsOnPause = false; // F1 в игре: пауза откроется сразу с подэкраном «УПРАВЛЕНИЕ»
   var frames = 0, fps = 0, fpsT = 0, fpsCnt = 0, statT = 0;
   var lastCalls = 0, lastTris = 0;
   window.__CHEATS = { invuln: false, detector: false, panel: false, test: false };
@@ -192,6 +193,24 @@
   }, true);
 
   window.addEventListener('keydown', function (e) {
+    // F1 — панель «УПРАВЛЕНИЕ»: в меню её переключает HUD, а в игре F1
+    // ставит игру на паузу (снимает захват мыши) и сразу открывает этот
+    // подэкран; заодно гасим браузерную справку, чтобы F1 не выбивал из игры
+    if (e.code === 'F1') {
+      e.preventDefault();
+      if (world && player && player.alive && !window.HUD.isVisible()) {
+        // HUD-обработчик F1 не должен увидеть это же нажатие (двойное переключение)
+        e.stopImmediatePropagation();
+        if (document.pointerLockElement === renderer.domElement) {
+          controlsOnPause = true;
+          if (document.exitPointerLock) { try { document.exitPointerLock(); } catch (err) {} }
+        } else {
+          window.HUD.showMenu('pause');
+          window.HUD.toggleControls();
+        }
+      }
+      return;
+    }
     if (e.code === 'F3') {
       e.preventDefault();
       debugOn = !debugOn;
@@ -409,6 +428,9 @@
   document.addEventListener('pointerlockchange', function () {
     if (document.pointerLockElement !== renderer.domElement && world && !window.HUD.isVisible()) {
       window.HUD.showMenu(player && !player.alive ? 'death' : 'pause');
+      // F1 из игры: пауза сразу открывается на подэкране «УПРАВЛЕНИЕ»
+      if (controlsOnPause && player && player.alive) window.HUD.toggleControls();
     }
+    controlsOnPause = false;
   });
 })();

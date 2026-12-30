@@ -82,8 +82,25 @@ window.HUD = (function () {
       tcNeedle: $('tcNeedle'),
       tcDist: $('tcDist'),
       gameTest: $('chkGameTest'),
-      gameTestRow: $('gameTestRow')
+      gameTestRow: $('gameTestRow'),
+      controlsBody: $('controlsBody'),
+      aboutBody: $('aboutBody'),
+      btnControls: $('btnControls'),
+      btnAbout: $('btnAbout'),
+      btnControlsBack: $('btnControlsBack'),
+      btnAboutBack: $('btnAboutBack')
     };
+    els.btnControls.addEventListener('click', function () { setInfoScreen('controls'); });
+    els.btnAbout.addEventListener('click', function () { setInfoScreen('about'); });
+    els.btnControlsBack.addEventListener('click', function () { infoBack(); });
+    els.btnAboutBack.addEventListener('click', function () { infoBack(); });
+    window.addEventListener('keydown', function (e) {
+      if (e.code === 'F1') {
+        if (toggleControls()) e.preventDefault();
+      } else if (e.code === 'Escape') {
+        if (infoBack()) e.preventDefault();
+      }
+    });
     els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
     els.cpDetector.addEventListener('click', function () { if (hooks.onDetectorToggle) hooks.onDetectorToggle(); });
     els.gameTest.addEventListener('change', function () {
@@ -131,6 +148,43 @@ window.HUD = (function () {
     els.volSfxVal.textContent = sv + '%';
   }
 
+  // ---------------- подэкраны меню: «УПРАВЛЕНИЕ» (F1) и «ОПИСАНИЕ ИГРЫ» ----------------
+  // Главное меню компактное; список управления и описание игры вынесены в
+  // отдельные подэкраны. Кнопка «F1 УПРАВЛЕНИЕ» (или клавиша F1) открывает
+  // список управления, «ОПИСАНИЕ ИГРЫ» — текст-описание. Назад — кнопка
+  // «← НАЗАД», F1 (переключает) или ESC. При показе любого экрана (меню,
+  // загрузка, смерть, итог) подэкраны сбрасываются в главное меню.
+  var infoScreen = null;
+
+  function resetInfoScreens() {
+    infoScreen = null;
+    if (els.controlsBody) els.controlsBody.classList.add('hidden');
+    if (els.aboutBody) els.aboutBody.classList.add('hidden');
+  }
+  // name = null — главное меню; 'controls' | 'about' — подэкран
+  function setInfoScreen(name) {
+    infoScreen = name || null;
+    els.menuBody.classList.toggle('hidden', !!infoScreen);
+    els.controlsBody.classList.toggle('hidden', infoScreen !== 'controls');
+    els.aboutBody.classList.toggle('hidden', infoScreen !== 'about');
+    var panel = els.overlay.querySelector('.panel');
+    if (panel) panel.scrollTop = 0;
+  }
+  // «назад» из подэкрана в главное меню; true — если подэкран был открыт
+  function infoBack() {
+    if (!infoScreen) return false;
+    setInfoScreen(null);
+    return true;
+  }
+  // F1: открыть «УПРАВЛЕНИЕ» из главного меню или переключить/закрыть подэкран;
+  // работает только пока видно стартовое/паузное меню
+  function toggleControls() {
+    if (!menuVisible) return false;
+    if (!infoScreen && els.menuBody.classList.contains('hidden')) return false;
+    setInfoScreen(infoScreen === 'controls' ? null : 'controls');
+    return true;
+  }
+
   function showProgress() {
     menuVisible = true;
     els.overlay.classList.remove('hidden');
@@ -138,6 +192,7 @@ window.HUD = (function () {
     els.menuBody.classList.add('hidden');
     els.deathBody.classList.add('hidden');
     els.missionBody.classList.add('hidden');
+    resetInfoScreens();
     els.title.className = '';
     els.title.textContent = 'ГОРОД РУИН';
     els.combatHud.classList.add('hidden');
@@ -157,6 +212,7 @@ window.HUD = (function () {
     els.deathBody.classList.add('hidden');
     els.missionBody.classList.add('hidden');
     els.menuBody.classList.remove('hidden');
+    resetInfoScreens();
     els.title.className = '';
     els.title.textContent = mode === 'pause' ? 'ПАУЗА' : 'ГОРОД РУИН';
     els.combatHud.classList.add('hidden');
@@ -171,6 +227,7 @@ window.HUD = (function () {
     els.menuBody.classList.add('hidden');
     els.missionBody.classList.add('hidden');
     els.deathBody.classList.remove('hidden');
+    resetInfoScreens();
     els.title.className = '';
     els.title.textContent = 'ВЫ ПОГИБЛИ';
     els.deathKills.textContent = player ? player.kills : 0;
@@ -183,6 +240,7 @@ window.HUD = (function () {
   }
   function hideMenu() {
     menuVisible = false;
+    resetInfoScreens();
     els.overlay.classList.add('hidden');
     els.combatHud.classList.remove('hidden');
     els.cross.classList.remove('hidden');
@@ -247,6 +305,7 @@ window.HUD = (function () {
     els.menuBody.classList.add('hidden');
     els.deathBody.classList.add('hidden');
     els.missionBody.classList.remove('hidden');
+    resetInfoScreens();
     els.title.textContent = ok ? 'РЕБЁНОК СПАСЁН' : 'МИССИЯ ПРОВАЛЕНА';
     els.title.className = ok ? 'win' : 'fail';
     els.missionText.textContent = ok
@@ -416,6 +475,7 @@ window.HUD = (function () {
     detector: detector, detectorUpdate: detectorUpdate,
     showBriefing: showBriefing, hideBriefing: hideBriefing,
     showInfoPanel: showInfoPanel, hideInfoPanel: hideInfoPanel,
-    hideInfoPanels: hideInfoPanels, dismissInfo: dismissInfo
+    hideInfoPanels: hideInfoPanels, dismissInfo: dismissInfo,
+    toggleControls: toggleControls, infoBack: infoBack
   };
 })();
