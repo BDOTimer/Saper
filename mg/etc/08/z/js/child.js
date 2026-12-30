@@ -9,7 +9,9 @@
 //  сдвигает генерацию мира и врагов) — свободное место не ближе
 //  CFG.mission.minDist (200 м) от точки появления игрока; на карте
 //  256 м, где 200 м достигаются только в дальнем углу, берётся
-//  самый дальний свободный угол. Над ребёнком — луч света (маяк).
+//  самый дальний свободный угол. Вблизи ребёнка — скромное тёплое
+//  свечение (мягкий билборд-ореол без граней, пятно на земле, гало),
+//  заметное только с близкого расстояния (mission.beaconNear / beaconFar).
 //
 //  Миссия: подойти и нажать E — успех; любое попадание игрока
 //  (пуля/дробь/нож) — провал. Состояние: 'active' | 'rescued' | 'failed'.
@@ -299,21 +301,27 @@ window.ChildMission = (function () {
     return { meshes: meshes, verts: verts, tris: tris, nan: nan, box: [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z] };
   }
 
-  // ---------------- текстура луча маяка ----------------
+  // ---------------- текстура мягкого свечения (эллипс, без краёв) ----------------
   let BEAM_TEX = null;
   function beamTexture() {
     if (BEAM_TEX !== null) return BEAM_TEX || null;
     try {
       const c = document.createElement('canvas');
-      c.width = 16; c.height = 128;
+      c.width = 64; c.height = 128;
       const g = c.getContext('2d');
-      const gr = g.createLinearGradient(0, 128, 0, 0);
-      gr.addColorStop(0, 'rgba(255,255,255,0.95)');
-      gr.addColorStop(0.16, 'rgba(255,255,255,0.55)');
-      gr.addColorStop(0.55, 'rgba(255,255,255,0.18)');
+      // эллиптический радиальный градиент: альфа = 0 на всех краях квада
+      g.save();
+      g.translate(32, 64);
+      g.scale(1, 2.03);
+      const gr = g.createRadialGradient(0, 0, 0, 0, 0, 31);
+      gr.addColorStop(0, 'rgba(255,255,255,0.92)');
+      gr.addColorStop(0.32, 'rgba(255,255,255,0.48)');
+      gr.addColorStop(0.62, 'rgba(255,255,255,0.16)');
+      gr.addColorStop(0.85, 'rgba(255,255,255,0.04)');
       gr.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = gr;
-      g.fillRect(0, 0, 16, 128);
+      g.fillRect(-32, -32, 64, 64);
+      g.restore();
       const t = new T.CanvasTexture(c);
       t.wrapS = t.wrapT = T.ClampToEdgeWrapping;
       t.needsUpdate = true;
@@ -337,6 +345,9 @@ window.ChildMission = (function () {
       this.interactDist = M.interactDist !== undefined ? M.interactDist : 3.0;
       this.endDelay = (M.endDelay !== undefined ? M.endDelay : 2.0) * 1000;
       this.beaconOn = M.beacon !== false;
+      this.beaconNear = M.beaconNear !== undefined ? M.beaconNear : 8;
+      this.beaconFar = M.beaconFar !== undefined ? M.beaconFar : 28;
+      this.beacon = null;
 
       this.state = 'active';      // 'active' | 'rescued' | 'failed'
       this.hidden = false;        // скрыт после «Продолжить» (спасён и ушёл)
@@ -406,7 +417,10 @@ window.ChildMission = (function () {
       this.parts.armL.rotation.set(-0.1, 0, -0.24);
       this.parts.armR.rotation.set(-0.1, 0, 0.24);
 
-      if (this.beaconOn) this.root.add(this._buildBeacon());
+      if (this.beaconOn) {
+        this.beacon = this._buildBeacon();
+        this.root.add(this.beacon);
+      }
       scene.add(this.root);
     }
 
@@ -488,35 +502,37 @@ window.ChildMission = (function () {
     _buildBeacon() {
       const g = new T.Group();
       g.name = 'ChildBeacon';
-      const tex = beamTexture();
-      const beamMat = new T.MeshBasicMaterial({
-        color: 0xffc978, map: tex || null, transparent: true, opacity: 0.0,
-        blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false
-      });
-      const beamGeo = new T.CylinderGeometry(1.35, 0.85, 52, 16, 1, true);
-      const beam = new T.Mesh(beamGeo, beamMat);
-      beam.position.y = 26;
-      beam.renderOrder = 3;
-      beam.frustumCulled = false;
-      g.add(beam);
       const glowTex = window.Mat.get().glow;
+      // мягкое тёплое «дыхание» вокруг фигурки: билборд с эллиптическим
+      // градиентом (плавно гаснет к краям — никакого столба и чётких граней)
+      const beamMat = new T.SpriteMaterial({
+        map: beamTexture() || glowTex, color: 0xffc978, transparent: true, opacity: 0.0,
+        blending: T.AdditiveBlending, depthWrite: false, fog: false
+      });
+      const beam = new T.Sprite(beamMat);
+      beam.scale.set(1.7, 3.6, 1);
+      beam.position.y = 1.25;
+      beam.renderOrder = 3;
+      g.add(beam);
+      // мягкое тёплое пятно на земле у ног
       const ringMat = new T.MeshBasicMaterial({
         map: glowTex, color: 0xffb86a, transparent: true, opacity: 0.0,
         blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide, fog: false
       });
-      const ringGeo = new T.RingGeometry(0.2, 1.55, 30);
+      const ringGeo = new T.PlaneGeometry(2.6, 2.6);
       const ring = new T.Mesh(ringGeo, ringMat);
       ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.07;
+      ring.position.y = 0.06;
       ring.renderOrder = 3;
       g.add(ring);
+      // лёгкое гало вокруг фигурки
       const haloMat = new T.SpriteMaterial({
         map: glowTex, color: 0xffcf8c, transparent: true, opacity: 0.0,
         blending: T.AdditiveBlending, depthWrite: false, fog: false
       });
       const halo = new T.Sprite(haloMat);
-      halo.scale.set(2.1, 2.1, 1);
-      halo.position.y = 1.05;
+      halo.scale.set(1.6, 1.6, 1);
+      halo.position.y = 0.85;
       halo.renderOrder = 4;
       g.add(halo);
       this.beam = beam;
@@ -526,7 +542,7 @@ window.ChildMission = (function () {
       this.halo = halo;
       this.haloMat = haloMat;
       this._beaconMats.push(beamMat, ringMat, haloMat);
-      this._ownGeos.push(beamGeo, ringGeo);
+      this._ownGeos.push(ringGeo);
       return g;
     }
 
@@ -754,35 +770,43 @@ window.ChildMission = (function () {
         parts.head.rotation.z = -0.2 * k;
       }
 
-      // ----- маяк -----
+      // ----- подсветка у ребёнка (скромная, только вблизи) -----
       if (this.beamMat) {
         this.reveal = Math.min(1, this.reveal + dt / 1.2);
         const rv = this.reveal * this.reveal * (3 - 2 * this.reveal);
         let k = 1;
         if (st === 'rescued') {
           this.flare = Math.min(1, this.flare + dt * 3);
-          k = 1 + this.flare * 0.9 + Math.sin(t * 14) * 0.12;
+          k = 1 + this.flare * 1.1 + Math.sin(t * 14) * 0.12;
         } else if (st === 'failed') {
           this.fade = Math.max(0, this.fade - dt / 0.9);
           k = this.fade * this.fade;
         }
+        // близость игрока: 1 в пределах beaconNear, 0 дальше beaconFar (плавно)
+        let dv = (this.beaconFar - dist) / Math.max(0.001, this.beaconFar - this.beaconNear);
+        dv = dv <= 0 ? 0 : (dv >= 1 ? 1 : dv * dv * (3 - 2 * dv));
         const pulse = 0.85 + 0.15 * Math.sin(t * 1.9);
-        const s = rv * k * pulse;
-        this.beamMat.opacity = 0.40 * s;
-        this.ringMat.opacity = 0.55 * s;
-        this.haloMat.opacity = 0.55 * s;
-        this.beam.rotation.y = t * 0.35;
-        this.halo.position.y = 1.05 + Math.sin(t * 2.3) * 0.05;
-        const hs = 2.1 + Math.sin(t * 2.1) * 0.18 + this.flare * 1.5;
+        const s = rv * k * pulse * dv;
+        const op = s > 0.001 ? s : 0;
+        if (this.beacon) this.beacon.visible = op > 0;
+        this.beamMat.opacity = 0.22 * op;
+        this.ringMat.opacity = 0.24 * op;
+        this.haloMat.opacity = 0.20 * op;
+        this.beam.position.y = 1.25 + Math.sin(t * 1.3 + 0.6) * 0.05;
+        const bs = 1 + Math.sin(t * 1.9) * 0.05 + this.flare * 0.45;
+        this.beam.scale.set(1.7 * bs, 3.6 * bs, 1);
+        this.halo.position.y = 0.85 + Math.sin(t * 2.3) * 0.04;
+        const hs = 1.6 + Math.sin(t * 2.1) * 0.10 + this.flare * 1.5;
         this.halo.scale.set(hs, hs, 1);
-        const gs = 3.4 + Math.sin(t * 1.7 + 1) * 0.25;
-        this.ring.scale.set(gs / 1.55, gs / 1.55, 1);
-        if (this.fade <= 0 && st === 'failed') this.beamMat.opacity = this.ringMat.opacity = this.haloMat.opacity = 0;
+        const gs = 1 + Math.sin(t * 1.7 + 1) * 0.07;
+        this.ring.scale.set(gs, gs, 1);
       }
 
       // ----- HUD миссии и подсказка -----
       const H = window.HUD;
       if (!H) return;
+      // экран итога сам скрывает панель задания — не возвращаем её покадрово
+      if (this.endShown) { this._promptKey = ''; return; }
       if (!active) { this._promptKey = ''; this._hudKey = ''; }
       if (st === 'active') {
         const mode = near ? 'near' : 'active';

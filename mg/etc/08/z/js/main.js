@@ -20,7 +20,7 @@
   var briefingPending = false;
   var frames = 0, fps = 0, fpsT = 0, fpsCnt = 0, statT = 0;
   var lastCalls = 0, lastTris = 0;
-  window.__CHEATS = { invuln: false, detector: false, panel: false };
+  window.__CHEATS = { invuln: false, detector: false, panel: false, test: false };
 
   var params = new URLSearchParams(location.search);
   var seed = (parseInt(params.get('seed'), 10) || CFG.seed) >>> 0;
@@ -120,19 +120,34 @@
   }
 
   // ---------- особые режимы (панель F5) ----------
-  function setInvuln(on) {
+  // «ТЕСТ ИГРЫ» в стартовом меню активен, когда включены оба режима
+  function syncGameTest() {
+    var on = cheatInvuln && cheatDetector;
+    window.__CHEATS.test = on;
+    window.HUD.gameTest(on);
+  }
+  function setInvuln(on, silent) {
     cheatInvuln = !!on;
     if (player) player.invulnerable = cheatInvuln;
     window.__CHEATS.invuln = cheatInvuln;
     window.HUD.cheatState('invuln', cheatInvuln);
-    window.HUD.toast('Неуязвимость: ' + (cheatInvuln ? 'ВКЛ' : 'выкл'));
+    syncGameTest();
+    if (!silent) window.HUD.toast('Неуязвимость: ' + (cheatInvuln ? 'ВКЛ' : 'выкл'));
   }
-  function setDetector(on) {
+  function setDetector(on, silent) {
     cheatDetector = !!on;
     window.__CHEATS.detector = cheatDetector;
     window.HUD.cheatState('detector', cheatDetector);
     if (!cheatDetector) window.HUD.detector(false);
-    window.HUD.toast('Детектор цели: ' + (cheatDetector ? 'ВКЛ' : 'выкл'));
+    syncGameTest();
+    if (!silent) window.HUD.toast('Компас заложника: ' + (cheatDetector ? 'ВКЛ' : 'выкл'));
+  }
+  // галочка «ТЕСТ ИГРЫ»: разом включает неуязвимость (F6) и компас заложника (F7)
+  function setGameTest(on) {
+    on = !!on;
+    setInvuln(on, true);
+    setDetector(on, true);
+    window.HUD.toast(on ? 'ТЕСТ ИГРЫ: неуязвимость + компас заложника' : 'ТЕСТ ИГРЫ: выкл');
   }
   function toggleCheatPanel() {
     cheatOpen = !cheatOpen;
@@ -340,6 +355,7 @@
     },
     onInvulnToggle: function () { setInvuln(!cheatInvuln); },
     onDetectorToggle: function () { setDetector(!cheatDetector); },
+    onGameTest: function (on) { setGameTest(on); },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
     onSeed: function (s) { regen(s); },
