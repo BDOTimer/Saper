@@ -12,6 +12,10 @@
 //  (25 HP) гул максимальный — «уровень 1» (1.0), вплоть до смерти.
 //  Остальные звуки — через master, общая громкость которых задаётся
 //  слайдером «Прочие звуки».
+//  При переключении вкладки браузера (visibilitychange → document.hidden)
+//  звук ставится на паузу: AudioSys.pause() — ctx.suspend() (ветер, гул и
+//  синтез замолкают) + пауза разовых mp3-выстрелов; при возврате на
+//  вкладку AudioSys.resume() продолжает контекст с того же места.
 // ============================================================
 window.AudioSys = (function () {
   var ctx = null, master = null, hum = null, started = false;
@@ -152,6 +156,42 @@ window.AudioSys = (function () {
     }
   }
   function getVolume() { return sfxVolume; }
+
+  // ---- пауза при переключении вкладки браузера ----
+  // suspend останавливает ветер, гул и синтез (позиция не теряется), разовые
+  // mp3-выстрелы тоже ставятся на паузу (следующий выстрел перемотает голос
+  // в начало). resume продолжает контекст с того же места.
+  function pause() {
+    if (ctx && ctx.state === 'running' && ctx.suspend) {
+      try {
+        var pr = ctx.suspend();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (e) {}
+    }
+    for (var k in gunPool) {
+      var p = gunPool[k];
+      if (!p) continue;
+      for (var i = 0; i < p.voices.length; i++) {
+        var v = p.voices[i];
+        if (!v.paused) { try { v.pause(); } catch (e2) {} }
+      }
+    }
+  }
+  function resume() {
+    if (ctx && ctx.state === 'suspended' && ctx.resume) {
+      try {
+        var pr = ctx.resume();
+        if (pr && pr.catch) pr.catch(function () {});
+      } catch (e) {}
+    }
+  }
+  function ctxState() { return ctx ? ctx.state : null; }
+
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) pause(); else resume();
+    });
+  }
 
   // ---- громкость генератора гула (зависит только от здоровья игрока) ----
   // Здоровье 100% -> 0 (гула нет); получил урон -> тихий гул; чем больше
@@ -325,6 +365,7 @@ window.AudioSys = (function () {
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
     swap: swap, pickup: pickup, rescue: rescue, missionFail: missionFail,
     setVolume: setVolume, getVolume: getVolume,
+    pause: pause, resume: resume, ctxState: ctxState,
     setPlayerHealth: setPlayerHealth,
     humState: humState, gunsState: gunsState
   };

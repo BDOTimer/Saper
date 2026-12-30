@@ -6,6 +6,9 @@
 //  с file:// (fetch/XHR к локальным mp3 там запрещён).
 //  Автозапуск: пробуем сразу при загрузке; если браузер блокирует
 //  autoplay — стартуем по первому жесту (клик «ИГРАТЬ» и т.п.).
+//  При переключении вкладки браузера (visibilitychange → document.hidden)
+//  играющий трек встаёт на паузу, при возврате продолжается с того же
+//  места (если музыка была на паузе/не запущена — не трогаем).
 // ============================================================
 window.MusicPlayer = (function () {
   var cfg = null;
@@ -22,6 +25,7 @@ window.MusicPlayer = (function () {
   var fadeDur = 1.5;
   var fadeTimer = null, fadeT = 0;
   var gestureHooked = false;
+  var pausedByHide = false; // музыка встала на паузу из-за скрытой вкладки
 
   function readCfg() {
     var c = (window.CFG && window.CFG.music) || {};
@@ -172,6 +176,7 @@ window.MusicPlayer = (function () {
     }
     started = false;
     curIdx = -1; lastIdx = -1; queue = []; failed = {}; gestureHooked = false;
+    pausedByHide = false;
   }
 
   function setVolume(v) {
@@ -206,6 +211,25 @@ window.MusicPlayer = (function () {
       pendingQueue: queue.slice(),
       played: playedLog.slice()
     };
+  }
+
+  // Переключение вкладки/сворачивание браузера: на скрытой вкладке играющий
+  // трек встаёт на паузу, при возврате продолжается с того же места. Если
+  // музыка уже была на паузе (autoplay/вручную) или не запущена — не трогаем.
+  function onVisibilityChange() {
+    if (!audio) return;
+    if (document.hidden) {
+      if (!audio.paused && !audio.ended) {
+        pausedByHide = true;
+        pause();
+      }
+    } else if (pausedByHide) {
+      pausedByHide = false;
+      if (audio.paused) tryPlay();
+    }
+  }
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    document.addEventListener('visibilitychange', onVisibilityChange);
   }
 
   init();
