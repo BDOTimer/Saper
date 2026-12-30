@@ -281,15 +281,18 @@ window.ChildMission = (function () {
     let meshes = 0, verts = 0, tris = 0, nan = 0;
     const box = new T.Box3();
     for (let i = 0; i < tpl.length; i++) {
-      for (let j = 0; j < tpl[i].buckets.length; j++) {
-        const b = tpl[i].buckets[j];
+      const pd = tpl[i];
+      for (let j = 0; j < pd.buckets.length; j++) {
+        const b = pd.buckets[j];
         meshes++;
         verts += b.geo.attributes.position.count;
         tris += b.geo.attributes.position.count / 3;
         const pa = b.geo.attributes.position.array;
         for (let k = 0; k < pa.length; k++) if (!isFinite(pa[k])) nan++;
         if (b.geo.boundingBox) {
-          box.union(b.geo.boundingBox);
+          const bb = b.geo.boundingBox;
+          box.expandByPoint(new T.Vector3(bb.min.x + pd.x, bb.min.y + pd.y, bb.min.z + pd.z));
+          box.expandByPoint(new T.Vector3(bb.max.x + pd.x, bb.max.y + pd.y, bb.max.z + pd.z));
         }
       }
     }
@@ -780,7 +783,7 @@ window.ChildMission = (function () {
       // ----- HUD миссии и подсказка -----
       const H = window.HUD;
       if (!H) return;
-      if (!active) this._promptKey = '';
+      if (!active) { this._promptKey = ''; this._hudKey = ''; }
       if (st === 'active') {
         const mode = near ? 'near' : 'active';
         const key = mode + '|' + Math.round(dist);

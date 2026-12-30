@@ -53,7 +53,21 @@ window.HUD = (function () {
       volMusic: $('volMusic'),
       volSfx: $('volSfx'),
       volMusicVal: $('volMusicVal'),
-      volSfxVal: $('volSfxVal')
+      volSfxVal: $('volSfxVal'),
+      missionPanel: $('missionPanel'),
+      msText: $('msText'),
+      msSub: $('msSub'),
+      interactPrompt: $('interactPrompt'),
+      interactText: $('interactText'),
+      missionBody: $('missionBody'),
+      missionText: $('missionText'),
+      missionKills: $('missionKills'),
+      missionTime: $('missionTime'),
+      missionSeed: $('missionSeed'),
+      missionHint: $('missionHint'),
+      btnMissionContinue: $('btnMissionContinue'),
+      btnMissionRetry: $('btnMissionRetry'),
+      btnMissionNew: $('btnMissionNew')
     };
     els.play.addEventListener('click', function () { if (hooks.onPlay) hooks.onPlay(); });
     els.apply.addEventListener('click', function () {
@@ -69,6 +83,9 @@ window.HUD = (function () {
     }
     els.respawn.addEventListener('click', function () { if (hooks.onRespawn) hooks.onRespawn(); });
     els.newWorld.addEventListener('click', function () { if (hooks.onNewWorld) hooks.onNewWorld(); });
+    els.btnMissionContinue.addEventListener('click', function () { if (hooks.onMissionContinue) hooks.onMissionContinue(); });
+    els.btnMissionRetry.addEventListener('click', function () { if (hooks.onMissionRetry) hooks.onMissionRetry(); });
+    els.btnMissionNew.addEventListener('click', function () { if (hooks.onMissionNew) hooks.onMissionNew(); });
     els.volMusic.addEventListener('input', function () { onVolumeSlider('music'); });
     els.volSfx.addEventListener('input', function () { onVolumeSlider('sfx'); });
   }
@@ -100,8 +117,13 @@ window.HUD = (function () {
     els.progressWrap.classList.remove('hidden');
     els.menuBody.classList.add('hidden');
     els.deathBody.classList.add('hidden');
+    els.missionBody.classList.add('hidden');
+    els.title.className = '';
+    els.title.textContent = 'ГОРОД РУИН';
     els.combatHud.classList.add('hidden');
     els.cross.classList.add('hidden');
+    prompt(null);
+    missionSet('off');
   }
   function progress(label, f) {
     els.progressLabel.textContent = label + '… ' + Math.round(f * 100) + '%';
@@ -112,22 +134,29 @@ window.HUD = (function () {
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.add('hidden');
     els.deathBody.classList.add('hidden');
+    els.missionBody.classList.add('hidden');
     els.menuBody.classList.remove('hidden');
+    els.title.className = '';
     els.title.textContent = mode === 'pause' ? 'ПАУЗА' : 'ГОРОД РУИН';
     els.combatHud.classList.add('hidden');
     els.cross.classList.add('hidden');
+    prompt(null);
   }
   function showDeath(player) {
     menuVisible = true;
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.add('hidden');
     els.menuBody.classList.add('hidden');
+    els.missionBody.classList.add('hidden');
     els.deathBody.classList.remove('hidden');
+    els.title.className = '';
     els.title.textContent = 'ВЫ ПОГИБЛИ';
     els.deathKills.textContent = player ? player.kills : 0;
     els.deathSeed.textContent = els.seed.value;
     els.combatHud.classList.add('hidden');
     els.cross.classList.add('hidden');
+    prompt(null);
+    missionSet('off');
   }
   function hideMenu() {
     menuVisible = false;
@@ -154,6 +183,66 @@ window.HUD = (function () {
     toastTimer = setTimeout(function () { els.toast.style.opacity = '0'; }, 2800);
   }
   function isVisible() { return menuVisible; }
+
+  // ---------------- миссия «Спасти ребёнка» ----------------
+
+  // подсказка «нажмите E» в центре экрана (text = null — скрыть)
+  function prompt(text) {
+    if (!text) { els.interactPrompt.classList.add('hidden'); return; }
+    els.interactText.textContent = text;
+    els.interactPrompt.classList.remove('hidden');
+  }
+  // панель задания: state = 'active' | 'near' | 'rescued' | 'failed' | 'off'
+  function missionSet(state, text, sub) {
+    if (!state || state === 'off') { els.missionPanel.classList.add('hidden'); return; }
+    els.missionPanel.classList.remove('hidden', 'near', 'done', 'failed');
+    if (state === 'near') els.missionPanel.classList.add('near');
+    else if (state === 'rescued') els.missionPanel.classList.add('done');
+    else if (state === 'failed') els.missionPanel.classList.add('failed');
+    els.msText.textContent = text || '';
+    els.msSub.textContent = sub || '';
+    els.msSub.style.display = sub ? '' : 'none';
+  }
+  // красная вспышка (промах/трагедия) — переиспользует виньетку урона
+  var rfTimer = null;
+  function redFlash() {
+    els.dmgVignette.classList.add('show');
+    if (rfTimer) clearTimeout(rfTimer);
+    rfTimer = setTimeout(function () { els.dmgVignette.classList.remove('show'); }, 520);
+  }
+  function fmtTime(t) {
+    t = Math.max(0, Math.floor(t));
+    var m = Math.floor(t / 60), s = t % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  // экран итога миссии: ok=true — спасён, false — провалена
+  function showMissionEnd(ok, info) {
+    info = info || {};
+    menuVisible = true;
+    els.overlay.classList.remove('hidden');
+    els.progressWrap.classList.add('hidden');
+    els.menuBody.classList.add('hidden');
+    els.deathBody.classList.add('hidden');
+    els.missionBody.classList.remove('hidden');
+    els.title.textContent = ok ? 'РЕБЁНОК СПАСЁН' : 'МИССИЯ ПРОВАЛЕНА';
+    els.title.className = ok ? 'win' : 'fail';
+    els.missionText.textContent = ok
+      ? 'Вы нашли ребёнка в руинах и вывели его в безопасное место. Он крепко прижимает плюшевого мишку и улыбается — теперь всё будет хорошо.'
+      : 'Ребёнок пострадал от вашего выстрела. В следующий раз убедитесь, что перед вами не беззащитный малыш в жёлтом плаще.';
+    els.missionKills.textContent = info.kills !== undefined ? info.kills : 0;
+    els.missionTime.textContent = fmtTime(info.time || 0);
+    els.missionSeed.textContent = info.seed !== undefined ? String(info.seed) : '—';
+    els.btnMissionContinue.classList.toggle('hidden', !ok);
+    els.btnMissionRetry.classList.toggle('hidden', ok);
+    els.btnMissionNew.classList.remove('hidden');
+    els.missionHint.textContent = ok
+      ? 'Можно продолжить зачистку города или начать новый мир. Ребёнок в безопасности.'
+      : '«Попробовать снова» перезапустит тот же мир (тот же seed) — ребёнок будет на том же месте. «Новый мир» создаст другую карту.';
+    els.combatHud.classList.add('hidden');
+    els.cross.classList.add('hidden');
+    prompt(null);
+    missionSet('off');
+  }
 
   // ---------------- боевой HUD ----------------
 
@@ -210,6 +299,8 @@ window.HUD = (function () {
     toast: toast, isVisible: isVisible,
     setHealth: setHealth, setAmmo: setAmmo, setWeapon: setWeapon,
     setStats: setStats, hitmarker: hitmarker, damageFlash: damageFlash,
-    killFeed: killFeed, setVolumes: setVolumes
+    killFeed: killFeed, setVolumes: setVolumes,
+    prompt: prompt, missionSet: missionSet, redFlash: redFlash,
+    showMissionEnd: showMissionEnd
   };
 })();

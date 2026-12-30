@@ -3,12 +3,14 @@
 //  перегенерация мира (R / меню), debug-панель (F3), инфо-панель (F4),
 //  LOD-culling травы.
 //  Боевой цикл: Combat (лучи/VFX) + EnemyManager (ИИ врагов).
+//  Миссия «Спасти ребёнка»: ChildMission (клавиша E — спасти,
+//  попадание по ребёнку — провал).
 // ============================================================
 (function () {
   var T = window.THREE, CFG = window.CFG;
   var app = document.getElementById('app');
   var renderer, scene, camera, clock;
-  var world = null, player = null;
+  var world = null, player = null, child = null;
   var combat = null, enemies = null;
   var debugOn = false;
   var infoOn = false, infoT = 0;
@@ -39,6 +41,7 @@
   }
 
   async function buildWorld(s) {
+    if (child) { child.dispose(); child = null; window.__CHILD = null; }
     if (world) { world.dispose(); world = null; }
     if (enemies) { enemies.dispose(); enemies = null; }
     if (combat) { combat.dispose(); combat = null; }
@@ -76,6 +79,18 @@
       window.HUD.toast('Ошибка спавна врагов: ' + e.message);
     }
 
+    // ---------- миссия «Спасти ребёнка» ----------
+    try {
+      if (window.ChildMission) {
+        child = new window.ChildMission(world, combat, player, scene, enemies);
+        window.__CHILD = child;
+        combat.bind(player, enemies, child);
+      }
+    } catch (e) {
+      console.error(e);
+      window.HUD.toast('Ошибка миссии: ' + e.message);
+    }
+
     window.__W = world;
     window.__P = player;
     player.reset();
@@ -87,6 +102,14 @@
   function regen(s) {
     seed = (s >>> 0) || window.RNG.randomSeed();
     buildWorld(seed);
+  }
+
+  // захват мыши для игры (без необработанного отказа, если браузер не дал pointer lock)
+  function lockPointer() {
+    try {
+      var pr = renderer.domElement.requestPointerLock();
+      if (pr && pr.catch) pr.catch(function () {});
+    } catch (e) {}
   }
 
   function cullGrass() {
@@ -119,6 +142,9 @@
       infoT = 1;
       window.HUD.info(infoOn);
     }
+    if (e.code === 'KeyE' && world && child && player && !window.HUD.isVisible() && player.alive) {
+      child.tryInteract();
+    }
     if (e.code === 'KeyR' && world && !window.HUD.isVisible()) {
       regen(window.RNG.randomSeed());
     }
@@ -131,6 +157,7 @@
       player.update(dt);
       // ИИ врагов работает только в игре; анимации смерти — всегда
       enemies.update(dt, !window.HUD.isVisible() && player.alive);
+      if (child) child.update(dt, !window.HUD.isVisible() && player.alive);
       combat.update(dt);
       world.light.update(t, player.pos);
       if (window.AudioSys) {
@@ -246,7 +273,7 @@
       window.AudioSys.init();
       if (window.MusicPlayer) window.MusicPlayer.start();
       window.HUD.hideMenu();
-      renderer.domElement.requestPointerLock();
+      lockPointer();
     },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
@@ -262,10 +289,17 @@
         player.respawn();
         if (window.MusicPlayer) window.MusicPlayer.start();
         window.HUD.hideMenu();
-        renderer.domElement.requestPointerLock();
+        lockPointer();
       }
     },
-    onNewWorld: function () { regen(window.RNG.randomSeed()); }
+    onNewWorld: function () { regen(window.RNG.randomSeed()); },
+    onMissionContinue: function () {
+      if (child) child.continueAfterWin();
+      window.HUD.hideMenu();
+      lockPointer();
+    },
+    onMissionRetry: function () { regen(seed); },
+    onMissionNew: function () { regen(window.RNG.randomSeed()); }
   });
   window.HUD.setSeed(seed);
   window.HUD.setMapSize(CFG.map.size);
@@ -276,7 +310,7 @@
   // повторный вход по клику, если pointer lock снялся кликом мимо меню
   renderer.domElement.addEventListener('click', function () {
     if (world && !window.HUD.isVisible() && document.pointerLockElement !== renderer.domElement) {
-      renderer.domElement.requestPointerLock();
+      lockPointer();
     }
   });
   document.addEventListener('pointerlockchange', function () {
