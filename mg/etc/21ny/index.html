@@ -940,6 +940,11 @@ const ORN_PULSE=`
   vOrnC=aColor;vOrnP=p;
   float s=1.+uPulse*(p*.34+uBeat*.1);
 `;
+/* Зеркальный GGX-блик (roughness .045) от точечного света звезды даёт HDR-пики в сотни и тысячи
+   (вплоть до Inf в half-float). UnrealBloomPass превращает такой одиночный пиксель в блочный «квадрат»,
+   который вспыхивает на мгновение при проходе отражения (автоповорот + пульсация шаров).
+   Ограничиваем HDR на выходе материалов: блики остаются, но не «перегорают» bloom. */
+const HDR_CLAMP_GLSL='outgoingLight=min(outgoingLight,vec3(12.0));';
 const ornMat=new THREE.MeshPhysicalMaterial({
   color:0xffffff,metalness:1,roughness:.045,
   clearcoat:1,clearcoatRoughness:.05,
@@ -951,7 +956,8 @@ ornMat.onBeforeCompile=sh=>{
     '#include <begin_vertex>\n'+ORN_PULSE+'transformed*=s;');
   sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uPulse,uBeat;\n'+sh.fragmentShader
     .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb*=mix(vec3(1.),vOrnC,.88);')
-    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vOrnC*(.16+vOrnP*2.4*uPulse+uBeat*.9);');
+    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vOrnC*(.16+vOrnP*2.4*uPulse+uBeat*.9);')
+    .replace('#include <opaque_fragment>',HDR_CLAMP_GLSL+'\n#include <opaque_fragment>');
 };
 ornMat.customProgramCacheKey=()=>'mirror-orn';
 const capMat=new THREE.MeshStandardMaterial({color:0xd9a441,metalness:1,roughness:.28,envMapIntensity:1.2});
@@ -960,7 +966,8 @@ capMat.onBeforeCompile=sh=>{
   sh.vertexShader=ORN_VERT_DECL+sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n'+ORN_PULSE+'transformed=transformed*s+vec3(0.,(s-1.)*.98,0.);');
   sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uBeat;\n'+sh.fragmentShader
-    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.,.8,.4)*(vOrnP*.3+uBeat*.25);');
+    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.,.8,.4)*(vOrnP*.3+uBeat*.25);')
+    .replace('#include <opaque_fragment>',HDR_CLAMP_GLSL+'\n#include <opaque_fragment>');
 };
 capMat.customProgramCacheKey=()=>'mirror-cap';
 const ornGeo=new THREE.SphereGeometry(1,32,22);
@@ -1249,6 +1256,12 @@ composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
 bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),VIS.bloom,.55,.72);
 composer.addPass(bloomPass);
+/* предохранитель: на входе bloom ничего ярче 16 — иначе низкие мипы (1/16–1/32) дают квадратные пятна */
+{
+  const m=bloomPass.materialHighPassFilter,needle='vec4 texel = texture2D( tDiffuse, vUv );';
+  if(m.fragmentShader.includes(needle))m.fragmentShader=m.fragmentShader.replace(needle,needle+'\n\t\t\ttexel.rgb=min(texel.rgb,vec3(16.0));');
+}
+
 composer.addPass(new OutputPass());
 fxaaPass=new ShaderPass(FXAAShader);composer.addPass(fxaaPass);
 gradePass=new ShaderPass({
