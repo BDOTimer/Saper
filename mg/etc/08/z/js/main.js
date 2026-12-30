@@ -92,6 +92,13 @@
       if (window.ChildMission) {
         child = new window.ChildMission(world, combat, player, scene, enemies);
         window.__CHILD = child;
+        // охрана заложника — 4 врага кольцом вокруг ребёнка (до привязки combat)
+        try {
+          enemies.spawnChildGuards(child);
+        } catch (e3) {
+          console.error(e3);
+          window.HUD.toast('Ошибка охраны ребёнка: ' + e3.message);
+        }
         combat.bind(player, enemies, child);
       }
     } catch (e) {

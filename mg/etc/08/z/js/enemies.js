@@ -756,6 +756,90 @@ window.EnemyManager = class EnemyManager {
     return null;
   }
 
+  // Охрана заложника: guards врагов (CFG.mission.guards) кольцом вокруг
+  // ребёнка на расстоянии guardMinDist..guardMaxDist м. Вызывается после
+  // размещения ребёнка (его _spotFree про охрану ещё не знает). Сектор u
+  // задаёт угол охранника, радиус и разброс — из своего ГПСЧ от seed;
+  // занятые места (коллайдеры, прочие враги, спавн игрока) пропускаются,
+  // запасной вариант — спираль от кольца наружу.
+  spawnChildGuards(child) {
+    if (!child || !child.pos) return 0;
+    const M = window.CFG.mission;
+    const count = Math.max(0, M.guards | 0);
+    if (count <= 0) return 0;
+    const W = this.world;
+    const P = child.pos;
+    const Ec = window.CFG.combat.enemies;
+    const rng = window.RNG.mulberry32(window.RNG.hashCombine(W.seed, 0x6A4D, 0x51));
+    const types = ['shotgun', 'rifle', 'pistol'];
+    const weights = [Ec.types.shotgun.weight, Ec.types.rifle.weight, Ec.types.pistol.weight];
+    const wSum = weights[0] + weights[1] + weights[2];
+    const minR = M.guardMinDist, maxR = M.guardMaxDist;
+    const S = window.CFG.spawn;
+    const minSpawn = Ec.spawnMinDist;
+    const half = window.CFG.map.size / 2 - 1.5;
+    const gapGuard = 1.8;       // м между охранниками
+    const gapOther = 2.4;       // м до прочих врагов
+    const golden = 2.399963229728653;
+    const placed = [];
+    let added = 0;
+    for (let u = 0; u < count; u++) {
+      const baseA = (u / count) * Math.PI * 2 + rng() * 0.7;
+      const sector = Math.PI / count;
+      let spot = null;
+      for (let a = 0; a < 64 && !spot; a++) {
+        let ang, r;
+        if (a < 40) {
+          ang = baseA + (rng() * 2 - 1) * sector * 1.35;
+          r = minR + (maxR - minR) * rng();
+        } else {
+          const k = a - 40;
+          ang = baseA + k * golden;
+          r = maxR + 0.6 + (k % 5) * 1.1;
+        }
+        const x = P.x + Math.cos(ang) * r;
+        const z = P.z + Math.sin(ang) * r;
+        if (Math.abs(x) > half || Math.abs(z) > half) continue;
+        if (Math.hypot(x - S.x, z - S.z) < minSpawn) continue;
+        const y = W.heightAt(x, z);
+        if (!isFinite(y)) continue;
+        let close = false;
+        for (let k = 0; k < placed.length; k++) {
+          if (Math.hypot(x - placed[k].x, z - placed[k].z) < gapGuard) { close = true; break; }
+        }
+        if (close) continue;
+        for (let k = 0; k < this.list.length; k++) {
+          const o = this.list[k];
+          if (o.dead) continue;
+          if (Math.hypot(x - o.pos.x, z - o.pos.z) < gapOther) { close = true; break; }
+        }
+        if (close) continue;
+        const tb = { x0: x - 0.45, x1: x + 0.45, z0: z - 0.45, z1: z + 0.45, y0: y + 0.03, y1: y + 1.75 };
+        if (this._boxBlocked(tb)) continue;
+        spot = { x: x, z: z, y: y };
+      }
+      if (!spot) continue;
+      const tr = rng() * wSum;
+      let type = types[2], ta = 0;
+      for (let ti = 0; ti < types.length; ti++) {
+        ta += weights[ti];
+        if (tr < ta) { type = types[ti]; break; }
+      }
+      let dx = spot.x - P.x, dz = spot.z - P.z;
+      const dl = Math.hypot(dx, dz) || 1;
+      dx /= dl; dz /= dl;
+      const e = new Enemy(this, type, spot.x, spot.z, rng, { x: spot.x, z: spot.z, dx: dx, dz: dz });
+      e.pos.y = spot.y;
+      e.guard = true;
+      this.list.push(e);
+      this.spawnedByType[e.type]++;
+      placed.push(spot);
+      added++;
+    }
+    window.HUD.setStats(this.kills, this.aliveCount());
+    return added;
+  }
+
   aliveCount() {
     let n = 0;
     for (let i = 0; i < this.list.length; i++) if (!this.list[i].dead) n++;
