@@ -412,6 +412,7 @@ body.playing .eq i{animation-play-state:running}
       <label class="switch"><input type="checkbox" id="tRotate" checked><span class="knob"></span><span class="sw-name">Автовращение</span></label>
       <label class="ctl" style="--ac:#b6ff3d"><span class="ctl-top"><span class="ctl-name">Скорость вращения</span><output id="vRot">1.00</output></span>
         <input type="range" id="sRot" min="0" max="2" step="0.05" value="0.5"></label>
+      <label class="switch"><input type="checkbox" id="tPodium" checked><span class="knob"></span><span class="sw-name">Подиум всегда слева</span></label>
       <label class="select-row"><span class="ctl-name">Качество</span><span class="select"><select id="selQuality">
         <option value="auto">Авто</option><option value="high">Высокое</option><option value="med">Среднее</option><option value="low">Низкое</option>
       </select></span></label>
@@ -537,11 +538,11 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const coarse=matchMedia('(pointer: coarse)').matches;
 
 const THEMES={
-  polar:{pal:['#ff3b5c','#ffc24b','#4cc9ff','#ff4fd8','#3dffb0','#b6ff3d','#ff8a3d','#8f7bff'],anchors:['#3dffb0','#4cc9ff','#ff4fd8'],aur:['#2bffb2','#7a5cff']},
-  carnival:{pal:['#ff2e63','#ffe14b','#2effd5','#ff6bff','#6b9bff','#a5ff4b','#ff9a3d','#4bd0ff'],anchors:['#ffe14b','#ff2e63','#2effd5'],aur:['#ff6bff','#2effd5']},
-  gold:{pal:['#ffc24b','#ff9a3d','#ffdf8a','#ff6b5c','#ffe9c9','#e8b4ff','#ffd23d','#ff8a6b'],anchors:['#ffc24b','#ff6b5c','#ffdf8a'],aur:['#ffb84b','#ff5c8a']}
+  polar:{pal:['#ff3b5c','#ffc24b','#4cc9ff','#ff4fd8','#3dffb0','#b6ff3d','#ff8a3d','#8f7bff'],anchors:['#3dffb0','#4cc9ff','#ff4fd8'],aur:['#2bffb2','#7a5cff'],ring:['#ff8a3d','#ff3b5c']},
+  carnival:{pal:['#ff2e63','#ffe14b','#2effd5','#ff6bff','#6b9bff','#a5ff4b','#ff9a3d','#4bd0ff'],anchors:['#ffe14b','#ff2e63','#2effd5'],aur:['#ff6bff','#2effd5'],ring:['#6b9bff','#ff9a3d']},
+  gold:{pal:['#ffc24b','#ff9a3d','#ffdf8a','#ff6b5c','#ffe9c9','#e8b4ff','#ffd23d','#ff8a6b'],anchors:['#ffc24b','#ff6b5c','#ffdf8a'],aur:['#ffb84b','#ff5c8a'],ring:['#e8b4ff','#ff9a3d']}
 };
-const VIS_DEFAULT={brightness:.25,bloom:1,garland:1,pulse:1,waveAmp:1,aurora:1,snow:coarse?1100:1600,fog:1,bars:true,rotate:!reduced,rotSpeed:.5,theme:'polar',quality:'auto'};
+const VIS_DEFAULT={brightness:.08,bloom:0.1,garland:2,pulse:2,waveAmp:2,aurora:2,snow:coarse?1100:3200,fog:0.7,bars:true,rotate:!reduced,rotSpeed:1.0,theme:'polar',quality:'auto',podFollow:true};
 let VIS={...VIS_DEFAULT};
 const PSTATE={volume:.8,muted:false,shuffle:false,repeat:'off'};
 try{
@@ -604,11 +605,13 @@ const U={
   uAurora:{value:1},uPulse:{value:1},uGarland:{value:1},uBars:{value:1},uPx:{value:1},
   uPalA:{value:new THREE.Color()},uPalB:{value:new THREE.Color()},uPalC:{value:new THREE.Color()},
   uAurA:{value:new THREE.Color()},uAurB:{value:new THREE.Color()},
+  uFlashC:{value:new THREE.Color('#ffffff')},uFlash:{value:0},uHat:{value:0},uSwell:{value:0},uBeatN:{value:0},
+  uPalD:{value:new THREE.Color()},uPalE:{value:new THREE.Color()},
   uMoonDir:{value:new THREE.Vector3(-.42,.5,-.76).normalize()}
 };
 const GLSL_HEAD=`
-uniform float uTime,uLive,uBeat,uBass,uMid,uTreble,uEnergy,uFogD,uAurora,uPulse,uGarland,uBars,uPx,uWaveAmp;
-uniform vec3 uFogC,uPalA,uPalB,uPalC,uAurA,uAurB,uMoonDir;
+uniform float uTime,uLive,uBeat,uBass,uMid,uTreble,uEnergy,uFogD,uAurora,uPulse,uGarland,uBars,uPx,uWaveAmp,uFlash,uHat,uSwell,uBeatN;
+uniform vec3 uFogC,uPalA,uPalB,uPalC,uPalD,uPalE,uAurA,uAurB,uFlashC,uMoonDir;
 uniform vec4 uWaves[${MAXW}];
 uniform sampler2D uAudioTex;
 `;
@@ -622,10 +625,10 @@ float noise3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(mix(hash31(i),hash31(i+vec3(1.,0.,0.)),f.x),mix(hash31(i+vec3(0.,1.,0.)),hash31(i+vec3(1.,1.,0.)),f.x),f.y),
              mix(mix(hash31(i+vec3(0.,0.,1.)),hash31(i+vec3(1.,0.,1.)),f.x),mix(hash31(i+vec3(0.,1.,1.)),hash31(i+vec3(1.,1.,1.)),f.x),f.y),f.z);}
 float fbm3(vec3 p){float a=.5,s=0.;for(int i=0;i<3;i++){s+=a*noise3(p);p=p*2.03+vec3(1.7,9.2,4.1);a*=.5;}return s;}
-vec3 palMix(float t){t=fract(t);
-  vec3 c=mix(uPalA,uPalB,smoothstep(0.,.33,t));
-  c=mix(c,uPalC,smoothstep(.33,.66,t));
-  c=mix(c,uPalA,smoothstep(.66,1.,t));return c;}
+vec3 palMix(float t){t=fract(t);float s=t*5.;float i=floor(s);float f=smoothstep(0.,1.,fract(s));
+  vec3 a=i<1.?uPalA:i<2.?uPalB:i<3.?uPalC:i<4.?uPalD:uPalE;
+  vec3 b=i<1.?uPalB:i<2.?uPalC:i<3.?uPalD:i<4.?uPalE:uPalA;
+  return mix(a,b,f);}
 vec3 applyFog(vec3 c,vec3 w){float d=length(w-cameraPosition);float f=1.-exp(-d*d*uFogD*uFogD);return mix(c,uFogC,clamp(f,0.,1.));}
 float bandAt(float b){return texture2D(uAudioTex,vec2(clamp(b,.01,.99),.5)).r;}
 `;
@@ -707,10 +710,12 @@ void main(){
   float band=smoothstep(.03,.16,el)*(1.-smoothstep(.42,.8,el));
   float curtain=fbm3(vec3(az*2.2+uTime*.03,el*3.-uTime*.05,1.7));
   float rays=pow(fbm3(vec3(az*9.+uTime*.02,el*.8,4.2)),1.5);
-  float a=band*smoothstep(.32,.72,curtain)*.7*uAurora;
+  float a=band*smoothstep(.32,.72,curtain)*uAurora*(.7+uSwell*.8+uFlash*.35);
   vec3 ac=mix(uAurA,uAurB,smoothstep(.08,.55,el));
   ac=mix(ac,uAurB,pow(curtain,3.)*.5);
+  ac=mix(ac,uFlashC,uBeat*.45);
   col+=ac*a*(rays*.95+.35)*1.5;
+  col+=uFlashC*band*uFlash*.06*smoothstep(.0,.4,el);
   float md=dot(d,uMoonDir);
   col+=vec3(.92,.96,1.)*smoothstep(.9993,.9997,md)*2.4;
   col+=vec3(.25,.35,.6)*pow(max(md,0.),180.)*.55;
@@ -729,17 +734,17 @@ void main(){
   col=mix(col,vec3(.88,.93,1.),smoothstep(.45,.9,noise3(vec3(vW.xz*1.4,7.)))*.4);
   vec2 cell=floor(vW.xz*4.);float h=hash12(cell);
   float tw=sin(uTime*(2.+h*4.)+h*80.)*.5+.5;
-  col+=vec3(1.)*step(.86,h)*pow(tw,6.)*1.7*(1.-smoothstep(4.,22.,r));
+  col+=mix(vec3(1.),uFlashC,.4)*step(.86,h)*pow(tw,6.)*1.7*(1.-smoothstep(4.,22.,r));
   col*=mix(.32,1.,smoothstep(1.1,3.6,r));
   float ang=atan(vW.z,vW.x);float u=ang/6.2831853+.5;
   col+=uAurA*.05*(.5+.5*sin(ang*2.+uTime*.2))*uAurora*(1.-smoothstep(8.,30.,r));
   /* разноцветное кольцо спектра с аурой */
   float amp=bandAt(u);
   amp=mix(.12+.08*sin(u*40.+uTime*2.),amp,uLive);
-  vec3 rc=palMix(u+uTime*.02);
+  vec3 rc=mix(palMix(u+uTime*.02),uFlashC,uBeat*.5);
   float core=exp(-pow((r-6.2)/.30,2.));
   float halo=exp(-pow((r-6.2)/1.25,2.));
-  col+=rc*(core*(.35+amp*3.2)+halo*(.10+amp*.9))*uBars;
+  col+=rc*(core*(.35+amp*3.2+uFlash*.35)+halo*(.10+amp*.9+uFlash*.1))*uBars;
   /* цветные волны, разбегающиеся от ёлки в такт */
   for(int i=0;i<${MAXW};i++){
     vec4 w=uWaves[i];
@@ -747,9 +752,9 @@ void main(){
     float d=r-w.x;
     float wc=exp(-d*d*7.5);
     float wg=exp(-d*d*.5);
-    vec3 wcol=palMix(w.z);
-    col+=wcol*(wc*1.35+wg*.42)*w.y*uWaveAmp;
-    col+=vec3(1.)*wc*w.y*.22*uWaveAmp;
+    vec3 wcol=mix(palMix(w.z),uFlashC,.45);
+    col+=wcol*(wc*1.4+wg*.24)*w.y*uWaveAmp;
+    col+=vec3(1.)*wc*w.y*.1*uWaveAmp;
   }
   col+=vec3(1.,.85,.55)*exp(-r*r*.14)*.08;
   gl_FragColor=vec4(applyFog(col,vW),1.);
@@ -767,8 +772,8 @@ void main(){
   amp=mix(.10+.06*sin(u*40.+uTime*2.),amp,uLive);
   float band=exp(-pow((r-6.2)/.85,2.));
   float inner=exp(-pow((r-5.3)/.5,2.))*.35;
-  vec3 c=palMix(u+uTime*.02);
-  float a=(band*(.05+amp*.95+uBeat*.18)+inner*(.04+amp*.3))*uBars;
+  vec3 c=mix(palMix(u+uTime*.02),uFlashC,uBeat*.55);
+  float a=(band*(.05+amp*.95+uBeat*.18+uFlash*.3)+inner*(.04+amp*.3))*uBars;
   gl_FragColor=vec4(c*a*1.7,a);
 }`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
 aura.rotation.x=-Math.PI/2;aura.position.y=.05;aura.frustumCulled=false;scene.add(aura);
@@ -930,43 +935,43 @@ for(let k=0;k<ORN_N;k++){
 }
 const ORN_VERT_DECL=`
 attribute vec3 aColor;attribute float aPhase,aBand;
-uniform float uTime,uLive,uBeat,uPulse;uniform sampler2D uAudioTex;
+uniform float uTime,uLive,uBeat,uPulse,uFlash,uHat;uniform vec3 uFlashC;uniform sampler2D uAudioTex;
 varying vec3 vOrnC;varying float vOrnP;
 `;
 const ORN_PULSE=`
   float band=texture2D(uAudioTex,vec2(clamp(aBand,.01,.99),.5)).r;
   float idle=.5+.5*sin(uTime*1.4+aPhase*6.2831);
   float p=mix(idle*.22,band,uLive);
-  vOrnC=aColor;vOrnP=p;
+  vOrnC=mix(aColor,uFlashC,uFlash*.35);vOrnP=p+uFlash*.35+uHat*.25;
   float s=1.+uPulse*(p*.34+uBeat*.1);
 `;
 /* Зеркальный GGX-блик (roughness .045) от точечного света звезды даёт HDR-пики в сотни и тысячи
    (вплоть до Inf в half-float). UnrealBloomPass превращает такой одиночный пиксель в блочный «квадрат»,
    который вспыхивает на мгновение при проходе отражения (автоповорот + пульсация шаров).
    Ограничиваем HDR на выходе материалов: блики остаются, но не «перегорают» bloom. */
-const HDR_CLAMP_GLSL='outgoingLight=min(outgoingLight,vec3(12.0));';
+const HDR_CLAMP_GLSL='outgoingLight=min(outgoingLight,vec3(6.0));';
 const ornMat=new THREE.MeshPhysicalMaterial({
   color:0xffffff,metalness:1,roughness:.045,
   clearcoat:1,clearcoatRoughness:.05,
   envMapIntensity:1.6,iridescence:.18,iridescenceIOR:1.3
 });
 ornMat.onBeforeCompile=sh=>{
-  Object.assign(sh.uniforms,{uTime:U.uTime,uLive:U.uLive,uBeat:U.uBeat,uPulse:U.uPulse,uAudioTex:U.uAudioTex});
+  Object.assign(sh.uniforms,{uTime:U.uTime,uLive:U.uLive,uBeat:U.uBeat,uPulse:U.uPulse,uAudioTex:U.uAudioTex,uFlash:U.uFlash,uHat:U.uHat,uFlashC:U.uFlashC});
   sh.vertexShader=ORN_VERT_DECL+sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n'+ORN_PULSE+'transformed*=s;');
-  sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uPulse,uBeat;\n'+sh.fragmentShader
+  sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uPulse,uBeat,uFlash,uHat;\n'+sh.fragmentShader
     .replace('#include <color_fragment>','#include <color_fragment>\n diffuseColor.rgb*=mix(vec3(1.),vOrnC,.88);')
-    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vOrnC*(.16+vOrnP*2.4*uPulse+uBeat*.9);')
+    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vOrnC*(.16+vOrnP*2.4*uPulse+uBeat*.9+uFlash*.6+uHat*.4);')
     .replace('#include <opaque_fragment>',HDR_CLAMP_GLSL+'\n#include <opaque_fragment>');
 };
 ornMat.customProgramCacheKey=()=>'mirror-orn';
 const capMat=new THREE.MeshStandardMaterial({color:0xd9a441,metalness:1,roughness:.28,envMapIntensity:1.2});
 capMat.onBeforeCompile=sh=>{
-  Object.assign(sh.uniforms,{uTime:U.uTime,uLive:U.uLive,uBeat:U.uBeat,uPulse:U.uPulse,uAudioTex:U.uAudioTex});
+  Object.assign(sh.uniforms,{uTime:U.uTime,uLive:U.uLive,uBeat:U.uBeat,uPulse:U.uPulse,uAudioTex:U.uAudioTex,uFlash:U.uFlash,uHat:U.uHat,uFlashC:U.uFlashC});
   sh.vertexShader=ORN_VERT_DECL+sh.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n'+ORN_PULSE+'transformed=transformed*s+vec3(0.,(s-1.)*.98,0.);');
-  sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uBeat;\n'+sh.fragmentShader
-    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=vec3(1.,.8,.4)*(vOrnP*.3+uBeat*.25);')
+  sh.fragmentShader='varying vec3 vOrnC;varying float vOrnP;uniform float uBeat,uFlash,uHat;uniform vec3 uFlashC;\n'+sh.fragmentShader
+    .replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n totalEmissiveRadiance+=mix(vec3(1.,.8,.4),uFlashC,.5)*(vOrnP*.3+uBeat*.25+uFlash*.6+uHat*.3);')
     .replace('#include <opaque_fragment>',HDR_CLAMP_GLSL+'\n#include <opaque_fragment>');
 };
 capMat.customProgramCacheKey=()=>'mirror-cap';
@@ -1015,9 +1020,9 @@ void main(){
   float idle=.5+.5*sin(uTime*1.3+aPhase*6.2831);
   float p=mix(idle*.3,band,uLive);
   float tw=.35+.65*pow(.5+.5*sin(uTime*(2.2+aPhase*3.)+aPhase*40.),3.);
-  float glow=mix(idle*.4,.3+p*1.8*uPulse+uBeat*.7,aOrn);
+  float glow=mix(idle*.4,.3+p*1.8*uPulse+uBeat*.7+uFlash*.8+uHat*.8,aOrn);
   vA=tw*glow;
-  vC=mix(aColor,vec3(1.),.35);
+  vC=mix(mix(aColor,uFlashC,.3),vec3(1.),.35+uFlash*.25);
   vec4 mv=modelViewMatrix*vec4(position,1.);
   float dist=max(-mv.z,.1);
   vA*=exp(-dist*dist*uFogD*uFogD*.7);
@@ -1060,8 +1065,8 @@ varying vec3 vC;varying float vA;
 void main(){
   float chase=.34+.5*pow(.5+.5*sin(aT*80.-uTime*4.),2.);
   float b=chase*uGarland;
-  vC=palMix(fract(aT*3.+uTime*.02));
-  vA=b;
+  vC=mix(palMix(fract(aT*3.+uTime*.02)),uFlashC,uFlash*.4);
+  vA=b*(1.+uFlash*.7+uHat*.5);
   vec4 mv=modelViewMatrix*vec4(position,1.);
   float dist=max(-mv.z,.1);
   vA*=exp(-dist*dist*uFogD*uFogD*.7);
@@ -1091,7 +1096,7 @@ void main(){
   vec3 gold=vec3(1.,.78,.36);
   float F=pow(1.-max(dot(N,V),0.),2.);
   float brush=noise2(vW.xy*22.);
-  vec3 col=gold*(1.9+uEnergy*2.2+uBeat*1.6)+vec3(1.,.95,.8)*F*1.2+gold*brush*.3;
+  vec3 g=mix(gold,uFlashC,uFlash*.55);vec3 col=g*(1.9+uEnergy*2.2+uBeat*1.6+uFlash*1.2)+vec3(1.,.95,.8)*F*1.2+g*brush*.3;
   gl_FragColor=vec4(col,1.);
 }`);
 const star=new THREE.Mesh(starGeo,starMat);star.position.set(0,8.05,0);star.scale.setScalar(.95);tree.add(star);
@@ -1100,10 +1105,10 @@ varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix
 varying vec2 vUv;
 void main(){
   vec2 q=vUv-.5;float r=length(q)*2.;float ang=atan(q.y,q.x);
-  float ray=pow(max(sin(ang*7.+uTime*.5),0.),8.)+pow(max(sin(ang*11.-uTime*.34+1.7),0.),12.)*.7;
+  float ray=pow(max(sin(ang*7.+uTime*.5+uBeatN*.9),0.),8.)+pow(max(sin(ang*11.-uTime*.34+1.7-uBeatN*.6),0.),12.)*.7;
   float glow=exp(-r*3.4);
-  float a=(ray*exp(-r*2.2)*.7+glow*.9)*(.55+uEnergy*.9+uBeat*.6);
-  vec3 col=mix(vec3(1.,.85,.5),vec3(1.),glow);
+  float a=(ray*exp(-r*2.2)*.7+glow*.9)*(.55+uEnergy*.9+uBeat*.6+uFlash*.8);
+  vec3 col=mix(mix(uFlashC,vec3(1.,.9,.6),.4),vec3(1.),glow);
   gl_FragColor=vec4(col*a*1.8,a);
 }`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
 rays.position.copy(star.position);rays.frustumCulled=false;tree.add(rays);
@@ -1185,9 +1190,9 @@ void main(){
 }`,`
 varying float vA,vY,vT;
 void main(){
-  vec3 col=palMix(vT+uTime*.02);
+  vec3 col=mix(palMix(vT+uTime*.02),uFlashC,uFlash*.55);
   col=mix(col,vec3(1.),pow(vY,2.)*vA*.9);
-  vec3 emis=col*(.3+vA*3.1);
+  vec3 emis=col*(.3+vA*3.1+uFlash*.3);
   gl_FragColor=vec4(emis,1.);
 }`),BAR_N);
 bars.frustumCulled=false;
@@ -1227,7 +1232,7 @@ varying float vA;
 void main(){
   vec2 q=gl_PointCoord-.5;float d=length(q);
   float a=exp(-d*d*10.)*vA*.75;
-  gl_FragColor=vec4(vec3(.9,.95,1.)*a,a);
+  gl_FragColor=vec4(mix(vec3(.9,.95,1.),uFlashC,uFlash*.5)*a,a);
 }`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
 snow.frustumCulled=false;scene.add(snow);
 
@@ -1236,6 +1241,7 @@ let lastTheme=null;
 function applyTheme(name){
   const th=THEMES[name]||THEMES.polar;
   U.uPalA.value.set(th.anchors[0]);U.uPalB.value.set(th.anchors[1]);U.uPalC.value.set(th.anchors[2]);
+  U.uPalD.value.set(th.ring[0]);U.uPalE.value.set(th.ring[1]);applyThemeFX(th);
   U.uAurA.value.set(th.aur[0]);U.uAurB.value.set(th.aur[1]);
   if(name===lastTheme)return;
   lastTheme=name;
@@ -1251,27 +1257,349 @@ function applyTheme(name){
   bakeEnvironment(th);
 }
 
+/* ============================== BEAT FX: вспышки, аура, лучи, сканеры ============================== */
+/* палитра вспышек: «мешок» без повторов — соседние доли всегда разного цвета */
+const flashPal=[],rimTargets=[new THREE.Color(),new THREE.Color()],scanTargets=[new THREE.Color(),new THREE.Color(),new THREE.Color()];
+let flashBag=[],flashTarget=new THREE.Color('#ffffff');
+function nextFlashColors(){
+  if(!flashBag.length){flashBag=flashPal.map((_,i)=>i);for(let i=flashBag.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[flashBag[i],flashBag[j]]=[flashBag[j],flashBag[i]];}}
+  const i=flashBag.pop(),n=flashPal.length;
+  flashTarget.set(flashPal[i]);
+  rimTargets[0].set(flashPal[(i+2)%n]);rimTargets[1].set(flashPal[(i+5)%n]);
+  scanTargets.forEach((t,k)=>t.set(flashPal[(i+1+k*3)%n]));
+}
+function applyThemeFX(th){flashPal.length=0;flashPal.push(...th.pal);flashBag=[];}
+/* цветные сканеры вокруг ёлки (цветные блики на зеркальных шарах и танцорах) + мягкий передний свет */
+const scanners=[];for(let i=0;i<3;i++){const L=new THREE.PointLight(0xffffff,5,11,2);scene.add(L);scanners.push(L);}
+const fillLight=new THREE.PointLight(0xffe3c4,22,18,2);fillLight.position.set(-3.5,5.5,8.5);scene.add(fillLight);
+/* веер лучей из звезды */
+const beamsGeo=(()=>{const parts=[];for(let i=0;i<10;i++){const g=new THREE.PlaneGeometry(.55,5.4);g.translate(0,3.1,0);g.rotateX(-.5);g.rotateY(i/10*Math.PI*2);parts.push(g);}return mergeGeometries(parts);})();
+const beams=new THREE.Mesh(beamsGeo,makeMat(`
+varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vUv;
+void main(){
+  float along=vUv.y,across=abs(vUv.x-.5)*2.;
+  float a=(1.-along)*(1.-along)*smoothstep(1.,.1,across)*(.04+uFlash*.45)*smoothstep(.0,.05,along);
+  vec3 c=mix(uFlashC,vec3(1.,.95,.85),.4*(1.-along));
+  gl_FragColor=vec4(c*a*1.6,a);
+}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
+beams.position.set(0,8.05,0);beams.frustumCulled=false;scene.add(beams);
+/* ударная волна от звезды на каждую долю */
+const shock=new THREE.Mesh(new THREE.RingGeometry(.7,1,48),makeMat(`
+varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vP;
+void main(){
+  float r=length(vP);float a=exp(-pow((r-.85)/.07,2.))*uFlash*uFlash*.55;
+  gl_FragColor=vec4(uFlashC*a*1.5,a);
+}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
+shock.frustumCulled=false;scene.add(shock);
+/* аура ёлки: светящийся ореол по силуэту, дышит с энергией и вспыхивает с битом */
+const shell=new THREE.Mesh(new THREE.SphereGeometry(4.9,40,28),makeMat(`
+varying vec3 vN,vW;void main(){vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}`,`
+varying vec3 vN,vW;
+void main(){
+  vec3 V=normalize(cameraPosition-vW);float f=pow(1.-abs(dot(normalize(vN),V)),2.8);
+  float a=f*(.03+uSwell*.08+uFlash*.1);
+  gl_FragColor=vec4(mix(uAurA,uFlashC,.7)*a*1.2,a);
+}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+shell.scale.set(1,1.12,1);shell.position.y=3.9;shell.frustumCulled=false;scene.add(shell);
+/* три прожекторных луча из-под ёлки */
+const coneGeo=new THREE.CylinderGeometry(1.5,.1,16,16,1,true);coneGeo.translate(0,8,0);
+const cones=[];
+for(let i=0;i<3;i++){
+  const c=new THREE.Mesh(coneGeo,makeMat(`
+varying vec2 vUv;varying vec3 vN,vW;void main(){vUv=uv;vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}`,`
+varying vec2 vUv;varying vec3 vN,vW;uniform vec3 uCone;
+void main(){
+  vec3 V=normalize(cameraPosition-vW);float ndv=abs(dot(normalize(vN),V));
+  float a=pow(1.-vUv.y,2.2)*pow(ndv,1.8)*(.006+uFlash*.05);
+  gl_FragColor=vec4(uCone*a*1.4,a);
+}`,{uCone:{value:new THREE.Color('#ffffff')}},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
+  c.position.set(Math.cos(i/3*6.283+.5)*3.3,0,Math.sin(i/3*6.283+.5)*3.3);c.frustumCulled=false;scene.add(c);cones.push(c);
+}
+
+/* ============================== ТАНЦОРЫ (в такт музыке) ============================== *//* ================= DANCERS: procedural kid models + beat-synced dance ================= */
+const D_CLAMP=(v,a,b)=>Math.max(a,Math.min(b,v));
+function dCanvas(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;draw(c.getContext('2d'),w,h);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;}
+function dStripes(a,b,n=5){return dCanvas(64,256,(g,w,h)=>{g.fillStyle=a;g.fillRect(0,0,w,h);g.fillStyle=b;const hh=h/n;for(let i=0;i<n;i+=2)g.fillRect(0,i*hh,w,hh);});}
+function dZig(a,b){return dCanvas(256,256,(g,w,h)=>{g.fillStyle=a;g.fillRect(0,0,w,h);g.strokeStyle=b;g.lineWidth=14;g.lineJoin='round';for(const y of [h*.2,h*.5,h*.8]){g.beginPath();let k=0;for(let x=-16;x<=w+16;x+=32){const yy=y+(k++%2?18:-18);x===-16?g.moveTo(x,yy):g.lineTo(x,yy);}g.stroke();}});}
+function dDots(a,b,r=7,n=5){return dCanvas(128,128,(g,w,h)=>{g.fillStyle=a;g.fillRect(0,0,w,h);g.fillStyle=b;for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=(i+(j%2?.5:0))*w/n,y=j*h/n;g.beginPath();g.arc(x,y,r,0,6.283);g.fill();}});}
+function dSnow(a,b){return dCanvas(128,128,(g,w,h)=>{g.fillStyle=a;g.fillRect(0,0,w,h);g.strokeStyle=b;g.lineWidth=3;g.lineCap='round';for(const [cx,cy] of [[w*.25,h*.28],[w*.75,h*.72]]){for(let i=0;i<6;i++){const an=i/6*6.283;g.beginPath();g.moveTo(cx,cy);g.lineTo(cx+Math.cos(an)*15,cy+Math.sin(an)*15);g.stroke();g.beginPath();g.arc(cx,cy,3,0,6.283);g.fillStyle=b;g.fill();}}});}
+const dMat=(c,o)=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.72,metalness:0},o||{}));
+function limbGeo(r,L){const g=new THREE.CapsuleGeometry(r,Math.max(.02,L-2*r),6,14);g.translate(0,-L/2,0);return g;}
+function lathe(pts){return new THREE.LatheGeometry(pts.map(p=>new THREE.Vector2(p[0],p[1])),32);}
+
+/* ---------- model ---------- */
+function buildKid(o){
+  const R=o.R,mat=(c,x)=>dMat(c,x);
+  const skin=mat(o.skin,{roughness:.5});
+  const root=new THREE.Group();
+  const hips=new THREE.Group();hips.position.y=o.hipsY;root.add(hips);
+  const chest=new THREE.Group();chest.position.y=o.chestY-o.hipsY;hips.add(chest);
+  const head=new THREE.Group();head.position.y=o.headY-o.chestY;chest.add(head);
+  const add=(parent,geo,material,pos=[0,0,0])=>{const m=new THREE.Mesh(geo,material);m.position.set(...pos);parent.add(m);return m;};
+  /* torso */
+  const torsoMat=mat('#ffffff',{map:o.pattern,roughness:.78});
+  const torso=add(hips,lathe(o.torso.map(p=>[p[0],p[1]-o.hipsY])),torsoMat);torso.material.side=THREE.DoubleSide;
+  if(o.hem){const hem=add(hips,new THREE.TorusGeometry(o.hem,.045,10,40),mat(o.fur,{roughness:.95}),[0,o.torso[0][1]-o.hipsY,0]);hem.rotation.x=Math.PI/2;}
+  /* neck + head */
+  add(chest,new THREE.CylinderGeometry(o.neckR,o.neckR*1.1,.28,14),skin,[0,o.headY-o.chestY-.1,0]);
+  const hc=[0,R*.85,0];
+  const headMesh=add(head,new THREE.SphereGeometry(R,28,20),skin,hc);headMesh.scale.set(1,1.04,.98);
+  /* face */
+  const eyeM=mat('#2a1a22',{roughness:.25}),hiM=new THREE.MeshBasicMaterial({color:'#ffffff'});
+  for(const s of [-1,1]){
+    add(head,new THREE.SphereGeometry(R*.17,14,12),eyeM,[s*R*.36,hc[1]+R*.02,R*.9]);
+    add(head,new THREE.SphereGeometry(R*.055,8,6),hiM,[s*R*.36+R*.05,hc[1]+R*.02+R*.06,R*.9+R*.14]);
+    const br=add(head,new THREE.BoxGeometry(.11,.024,.03),mat(o.hair),[s*R*.36,hc[1]+R*.33,R*.9]);br.rotation.z=s*.2;
+    add(head,new THREE.SphereGeometry(R*.17,10,8),mat('#ff8fa3',{transparent:true,opacity:.55}),[s*R*.55,hc[1]-R*.27,R*.72]).scale.set(1,.65,.45);
+    add(head,new THREE.SphereGeometry(.075,10,8),skin,[s*R*.98,hc[1],0]).scale.set(.6,1,.9);
+  }
+  add(head,new THREE.SphereGeometry(R*.1,10,8),mat(o.nose||o.skin),[0,hc[1]-R*.16,R*.97]);
+  const mouth=add(head,new THREE.TorusGeometry(R*.22,R*.05,8,18,Math.PI),mat('#6b1f2a',{roughness:.5}),[0,hc[1]-R*.4,R*.9]);mouth.rotation.z=Math.PI;mouth.rotation.x=-.15;
+  /* hair / hats */
+  const hairM=mat(o.hair,{roughness:.85});
+  add(head,new THREE.SphereGeometry(R*1.07,28,16,0,Math.PI*2,0,Math.PI*(o.hairCap||.5)),hairM,hc);
+  if(o.hairStyle==='pigtails'){
+    const bangs=add(head,new THREE.SphereGeometry(R*1.08,20,10,Math.PI*.16,Math.PI*.68,Math.PI*.2,Math.PI*.22),hairM,hc);
+    add(head,new THREE.SphereGeometry(R*1.08,24,12,Math.PI,Math.PI,Math.PI*.3,Math.PI*.36),hairM,hc);
+  }else{
+    add(head,new THREE.SphereGeometry(R*1.06,20,10,Math.PI*.2,Math.PI*.6,Math.PI*.3,Math.PI*.12),hairM,hc);
+    add(head,new THREE.SphereGeometry(R*1.06,20,10,Math.PI,Math.PI,Math.PI*.42,Math.PI*.25),hairM,hc);
+    const hat=add(head,new THREE.SphereGeometry(R*1.12,28,16,0,Math.PI*2,0,Math.PI*.52),mat('#ffffff',{map:o.hatTex,roughness:.9}),hc);hat.scale.set(1,.98,1);
+    const rim=add(head,new THREE.TorusGeometry(R*1.0,.075,10,40),mat(o.hatRim,{roughness:.95}),[0,hc[1]-R*.03,0]);rim.rotation.x=Math.PI/2;rim.scale.set(1.05,1.05,.9);
+    const pom=add(head,new THREE.SphereGeometry(.15,14,12),mat(o.hatRim,{roughness:1}),[0,hc[1]+R*1.1,0]);
+  }
+  /* scarf */
+  const scarfM=mat('#ffffff',{map:o.scarfTex,roughness:.9});
+  const ring=add(chest,new THREE.TorusGeometry(o.neckR*1.5,.075,10,28),scarfM,[0,o.headY-o.chestY-.17,0]);ring.rotation.x=Math.PI/2;
+  const tails=[];
+  for(const [x,z,len] of [[-.13,.17,.5],[.05,.2,.38]]){
+    const piv=new THREE.Group();piv.position.set(x,o.headY-o.chestY-.2,z);chest.add(piv);
+    add(piv,new THREE.BoxGeometry(.15,len,.05),scarfM,[0,-len/2,0]);
+    tails.push(piv);
+  }
+  /* arms */
+  const sleeve=mat(o.sleeve,{roughness:.78}),mitten=mat(o.mittens,{roughness:.85});
+  const arms={};
+  for(const s of [-1,1]){
+    const key=s<0?'R':'L';
+    const sh=new THREE.Group();sh.position.set(s*o.shoulderX,o.shoulderY-o.chestY,0);chest.add(sh);
+    add(sh,limbGeo(o.armR,o.upperArm),sleeve);
+    const el=new THREE.Group();el.position.y=-o.upperArm;sh.add(el);
+    add(el,limbGeo(o.armR*.88,o.foreArm),sleeve);
+    add(el,new THREE.TorusGeometry(o.armR*.92,.035,8,22),mat(o.fur,{roughness:.95}),[0,-o.foreArm+.03,0]).rotation.x=Math.PI/2;
+    const hand=add(el,new THREE.SphereGeometry(o.handR,16,12),mitten,[0,-o.foreArm-o.handR*.5,.02]);hand.scale.set(.9,1.05,.75);
+    add(el,new THREE.SphereGeometry(o.handR*.45,10,8),mitten,[s*o.handR*.85,-o.foreArm-o.handR*.45,.06]);
+    arms[key]={sh,el};
+  }
+  /* legs */
+  const legM=mat(o.legs,{roughness:.75}),bootM=mat(o.boots,{roughness:.45}),furM=mat(o.fur,{roughness:.95});
+  const legs={};
+  for(const s of [-1,1]){
+    const key=s<0?'R':'L';
+    const hip=new THREE.Group();hip.position.set(s*o.hipX,0,0);hips.add(hip);
+    add(hip,limbGeo(o.legR,o.thigh),legM);
+    const knee=new THREE.Group();knee.position.y=-o.thigh;hip.add(knee);
+    add(knee,limbGeo(o.legR*.88,o.shin),legM);
+    const foot=new THREE.Group();foot.position.y=-o.shin;knee.add(foot);
+    add(foot,new THREE.CylinderGeometry(o.legR*.95,o.legR*1.05,.22,14),bootM,[0,.06,0]);
+    const b=add(foot,new THREE.SphereGeometry(o.legR*1.08,18,12),bootM,[0,0,o.legR*.55]);b.scale.set(1,.62,1.55);
+    add(foot,new THREE.TorusGeometry(o.legR*1.02,.045,8,22),furM,[0,.16,0]).rotation.x=Math.PI/2;
+    legs[key]={hip,knee,foot};
+  }
+  /* pigtails (girl) with swing pivots */
+  const pigs=[];
+  if(o.hairStyle==='pigtails'){
+    for(const s of [-1,1]){
+      const piv=new THREE.Group();piv.position.set(s*R*.92,hc[1]+R*.15,-R*.35);head.add(piv);
+      piv.rotation.z=s*.45;piv.rotation.x=-.25;
+      add(piv,new THREE.SphereGeometry(R*.2,12,10),mat(o.bow),[0,0,0]);
+      add(piv,new THREE.SphereGeometry(R*.34,16,12),hairM,[0,-R*.38,.03]).scale.set(1,1.2,1);
+      add(piv,new THREE.SphereGeometry(R*.27,14,10),hairM,[0,-R*.82,.07]).scale.set(1,1.25,1);
+      add(piv,new THREE.SphereGeometry(R*.16,12,8),hairM,[0,-R*1.16,.1]);
+      for(const q of [-1,1]){const w=add(piv,new THREE.SphereGeometry(R*.26,12,8),mat(o.bow,{roughness:.5}),[q*R*.28,.02,R*.12]);w.scale.set(1,.5,.35);w.rotation.z=q*.5;}
+      add(piv,new THREE.SphereGeometry(R*.12,10,8),mat(o.bow,{roughness:.5}),[0,.02,R*.18]);
+      pigs.push(piv);
+    }
+  }
+  return {root,hips,chest,head,arms,legs,tails,pigs,hipsY:o.hipsY,o};
+}
+
+/* ---------- dance ---------- */
+const P0=()=>({root:[0,0,0,0,0],hips:[0,0,0],chest:[0,0,0],head:[0,0,0],shL:[0,0,.14],elL:[-.3,0,0],shR:[0,0,-.14],elR:[-.3,0,0],hipL:[0,0,0],kneeL:[0,0,0],footL:[0,0,0],hipR:[0,0,0],kneeR:[0,0,0],footR:[0,0,0]});
+const lerp=(a,b,k)=>a+(b-a)*k;
+function lerpPose(p,q,k){for(const j in p)for(let i=0;i<p[j].length;i++)p[j][i]=lerp(p[j][i],q[j][i],k);return p;}
+function groove(p,c){
+  const b=c.b,sw=c.sw,a=c.amp;
+  const knee=.42*(1-b)*a+.05;
+  p.kneeL[0]=p.kneeR[0]=knee;p.hipL[0]=p.hipR[0]=-knee*.5;
+  p.root[3]=.16*b*a-.045*a;p.root[0]=.07*sw*a;
+  p.root[2]=.07*sw*a;p.hips[2]=.13*sw*a;p.chest[2]=-.09*sw*a;p.head[2]=-.08*sw*a;
+  p.chest[0]=.08*a+.05*(1-b)*a;p.head[0]=.14*(1-b)*a;
+  p.chest[1]=.14*sw*a;p.hips[1]=-.1*sw*a;p.hipL[2]=.09*sw*a;p.hipR[2]=.09*sw*a;
+  for(const f of ['footL','footR'])p[f][0]=knee*.5-.05*a;
+}
+const MOVES={
+  pump(p,c){const k=1-c.b;for(const [sh,el,s] of [['shL','elL',1],['shR','elR',-1]]){p[sh][2]=s*(2.45+.15*k);p[sh][0]=-.35*k;p[el][0]=-1.5-.9*k;}p.head[0]-=.18*c.amp;p.chest[0]-=.1*c.amp;},
+  disco(p,c){const sw=c.sw,a=c.amp,k=1-c.b;p.shL[2]=1.25+.95*sw;p.shR[2]=-1.25+.95*sw;p.shL[0]=p.shR[0]=-.35;p.elL[0]=-(.55+.75*Math.max(0,-sw)*k);p.elR[0]=-(.55+.75*Math.max(0,sw)*k);p.head[2]=.22*sw*a;p.head[0]=-.08*a;p.chest[1]=.3*sw*a;p.root[0]=.12*sw*a;},
+  twist(p,c){const w=Math.sin(c.ph*12.566)*c.amp;p.shL[0]=p.shR[0]=-.55;p.shL[2]=1.15;p.shR[2]=-1.15;p.elL[0]=p.elR[0]=-1.85;p.chest[1]=.42*w;p.hips[1]=-.28*w;p.head[1]=.3*w;p.kneeL[0]+=.25*Math.max(0,w);p.kneeR[0]+=.25*Math.max(0,-w);p.hipL[2]+=.12*w;p.hipR[2]-=.12*w;},
+  swing(p,c){const w=Math.sin(c.ph*6.283)*c.amp;p.shL[0]=-.85*w;p.shR[0]=.85*w;p.shL[2]=.35;p.shR[2]=-.35;p.elL[0]=-(.45+.5*Math.max(0,w));p.elR[0]=-(.45+.5*Math.max(0,-w));p.chest[1]=-.25*w;},
+  clap(p,c){const k=1-c.b,a=c.amp;for(const [sh,el,s] of [['shL','elL',-1],['shR','elR',1]]){p[sh][0]=-1.25-.15*k;p[sh][1]=s*(.35+.5*k);p[sh][2]=s*.3;p[el][0]=-1.55;}p.head[0]=.2*k*a;p.chest[0]=.12*a;},
+  hop(p,c){if(c.k%2===0){const h=Math.sin(Math.PI*c.ph)**1.2*c.amp;p.root[3]+=.55*h;p.kneeL[0]=p.kneeR[0]=.05;p.hipL[0]=p.hipR[0]=-.25*h;p.root[3]-=.03*h;for(const [sh,el,s] of [['shL','elL',1],['shR','elR',-1]]){p[sh][2]=s*2.5;p[el][0]=-.5-.5*h;}}else{p.shL[2]=.9;p.shR[2]=-.9;p.elL[0]=p.elR[0]=-1.2;}},
+  kick(p,c){const q=Math.sin(Math.PI*c.ph)**1.3*c.amp;p.hipR[0]=-1.25*q;p.kneeR[0]=.08;p.footR[0]=-.35*q;p.kneeL[0]+=.25*(1-c.b)*q;p.shL[2]=1.9;p.elL[0]=-.9;p.shR[0]=.55*q;p.shR[2]=-.7;p.elR[0]=-1.1;p.chest[0]-=.18*q;p.head[0]-=.12*q;},
+  sway(p,c){const sw=c.sw,a=c.amp;for(const [sh,el,s] of [['shL','elL',1],['shR','elR',-1]]){p[sh][0]=.1;p[sh][1]=-s*.7;p[sh][2]=s*.8;p[el][0]=-2.15;}p.hips[2]=.2*sw*a;p.root[0]=.1*sw*a;p.head[2]=.2*sw*a;p.head[0]=-.08*a;},
+  twirl(p,c){const e=c.barPh<.5?2*c.barPh*c.barPh:1-((-2*c.barPh+2)**2)/2;p.root[4]=6.283*e;for(const [sh,el,s] of [['shL','elL',1],['shR','elR',-1]]){p[sh][2]=s*1.7;p[el][0]=-1.0;}p.root[0]=0;},
+};
+function idlePose(p,t){for(const [sh,el,s] of [['shL','elL',1],['shR','elR',-1]]){p[sh][2]=s*(.2+.05*Math.sin(t*1.3));p[el][0]=-.35-.08*Math.sin(t*1.3);}p.chest[0]=.02+.03*Math.sin(t*1.3);p.head[0]=.02*Math.sin(t*1.1);p.head[1]=.12*Math.sin(t*.7);p.root[3]=.01*Math.sin(t*1.3);}
+class Dancer{
+  constructor(k,pos,o){
+    this.k=k;this.o=o;this.root=k.root;this.root.position.copy(pos);this.home=pos.clone();this.yaw=0;this.baseY=0;
+    this.pose=P0();this.cur=MOVES[o.moves[0]];this.mi=0;this.lastSpin=0;this.pig=k.pigs.map(()=>({a:0,v:0}));this.tail=k.tails.map(()=>({a:0,v:0}));this.lastY=0;this.vy=0;this.lastX=0;this.vx=0;
+  }
+  newMove(n=1){const m=this.o.moves;if(m.length<2)return;this.mi=(this.mi+(n%2?1:2))%m.length;this.cur=MOVES[m[this.mi]];}
+  update(dt,c,camPos){
+    const r=this.root,k=this.k,p=P0();
+    const live=c.live,a=(.55+.45*c.energy)*live*(this.o.amp||1);
+    if(a>.02){
+      const cc={ph:c.ph,b:(1-Math.cos(c.ph*6.283))/2,sw:Math.sin(Math.PI*(c.beat+c.ph)),amp:a,energy:c.energy,k:c.beat,barPh:c.barPh};
+      groove(p,cc);this.cur(p,cc);
+      idlePose(this._tmp||(this._tmp=P0()),c.t);lerpPose(p,this._tmp,1-a);
+    }else idlePose(p,c.t);
+    const kk=1-Math.exp(-dt*(a>.02?26:8));lerpPose(this.pose,p,kk);const q=this.pose;
+    /* facing + twirl: the spin is fed into the facing yaw (accumulating, no snap-back at the end of a bar) */
+    const spin=q.root[4];let dS=spin-this.lastSpin;this.lastSpin=spin;
+    const ty=Math.atan2(camPos.x-this.home.x,camPos.z-this.home.z);
+    if(dS>.001||dS<-1.5){if(dS<-1.5)this.lastSpin=0;else this.yaw=ty+spin;}
+    else{let d=ty-this.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));this.yaw+=d*(1-Math.exp(-dt*4));}
+    r.rotation.set(0,this.yaw,q.root[2]);
+    r.position.set(this.home.x+q.root[0]*Math.cos(this.yaw),this.baseY+q.root[3],this.home.z-q.root[0]*Math.sin(this.yaw));
+    k.hips.rotation.set(...q.hips);k.chest.rotation.set(...q.chest);
+    k.head.rotation.set(q.head[0],q.head[1],q.head[2]+q.root[2]*.5);
+    for(const key of ['L','R']){const A=k.arms[key];A.sh.rotation.set(...q['sh'+key]);A.el.rotation.set(...q['el'+key]);
+      const L=k.legs[key];L.hip.rotation.set(...q['hip'+key]);L.knee.rotation.set(...q['knee'+key]);L.foot.rotation.set(...q['foot'+key]);}
+    /* secondary motion: pigtails & scarf tails follow vertical velocity */
+    this.vy+=(q.root[3]-this.lastY)/Math.max(dt,1e-3);this.vy*=.5;this.lastY=q.root[3];
+    this.vx+=(q.root[0]-this.lastX)/Math.max(dt,1e-3);this.vx*=.5;this.lastX=q.root[0];
+    const f=(s,tgt,om,dt)=>{const acc=-om*om*(s.a-tgt)-2*.28*om*s.v;s.v+=acc*dt;s.a+=s.v*dt;};
+    this.pig.forEach((s,i)=>{f(s,D_CLAMP(-this.vy*.5+(i?1:-1)*this.vx*.15,-.7,.7),7+i,dt);k.pigs[i].rotation.x=-.25+s.a;k.pigs[i].rotation.z=(i?1:-1)*.45+s.a*.5;});
+    this.tail.forEach((s,i)=>{f(s,D_CLAMP(-this.vy*.35+this.vx*.2,-.6,.6),6+i,dt);k.tails[i].rotation.x=s.a;k.tails[i].rotation.z=s.a*.6*(i?-1:1);});
+  }
+}
+
+/* ---------- presets ---------- */
+function makeDancerSpecs(){
+  const skin='#f7cba9';
+  const boy={H:3.2,R:.46,hipsY:1.35,chestY:1.95,headY:2.45,thigh:.62,shin:.62,shoulderX:.47,shoulderY:2.3,upperArm:.55,foreArm:.5,armR:.135,handR:.145,hipX:.2,legR:.175,neckR:.13,
+    torso:[[.33,1.2],[.37,1.4],[.36,1.62],[.42,1.9],[.43,2.12],[.36,2.3],[.18,2.42],[.15,2.46]],
+    skin,hair:'#3d2619',hairStyle:'beanie',hatTex:dStripes('#d92b3a','#f4f1ec',6),hatRim:'#f4f1ec',pattern:dZig('#2a9fb0','#f4f1ec'),sleeve:'#2a9fb0',mittens:'#d92b3a',legs:'#263a68',boots:'#3b2a24',fur:'#f4f1ec',scarfTex:dStripes('#ffc24b','#d92b3a',6),
+    moves:['pump','swing','twist','hop','kick','clap','disco'],amp:1};
+  const girl={H:2.75,R:.42,hipsY:1.15,chestY:1.66,headY:2.1,thigh:.53,shin:.53,shoulderX:.42,shoulderY:2.02,upperArm:.48,foreArm:.44,armR:.12,handR:.13,hipX:.18,legR:.15,neckR:.12,
+    torso:[[.68,.98],[.6,1.1],[.46,1.25],[.36,1.45],[.38,1.62],[.42,1.78],[.34,1.98],[.15,2.08]],hem:.68,
+    skin,hair:'#6a3b22',hairStyle:'pigtails',hairCap:.5,bow:'#e8364a',pattern:dDots('#f25aa8','#fff6f8',6,5),sleeve:'#f25aa8',mittens:'#fff6f8',legs:'#f3eef5',boots:'#c42b40',fur:'#fff6f8',scarfTex:dSnow('#ffffff','#f25aa8'),
+    moves:['disco','sway','twirl','clap','pump','kick','twist'],amp:.9};
+  return {boy,girl};
+}
+
+/* ============================== ПОДИУМ ============================== */
+/* круглый приподнятый подиум слева от ёлки. По умолчанию «привязан» к ракурсу камеры — всегда остаётся
+   слева на экране и не облетает ёлку при автоповороте; вокруг своей оси не вращается.
+   Ставится снаружи кольца спектра, чтобы не задевать бары и подарки. Пульсирует светом в такт. */
+const POD_R=2.3,POD_H=.55,POD_D=8.9;
+const POD_LOCAL=[new THREE.Vector3(.95,0,-.25),new THREE.Vector3(-.85,0,.4)];
+const stage=new THREE.Group();scene.add(stage);
+const podTopMat=makeMat(`
+varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vUv;
+void main(){
+  vec2 q=vUv-.5;float r=length(q)*2.;float ang=atan(q.y,q.x);
+  vec3 col=vec3(.02,.035,.07)+vec3(.03,.05,.1)*(1.-r);
+  /* светящиеся концентрические кольца */
+  float rings=exp(-pow((r-.38)/.025,2.))+exp(-pow((r-.66)/.025,2.))+exp(-pow((r-.93)/.03,2.));
+  col+=uFlashC*rings*(.35+uFlash*1.1+uBeat*.3);
+  /* 16 цветных спиц */
+  float s=abs(fract(ang*16./6.2831853+.5)-.5);float spoke=smoothstep(.05,.0,s)*step(.3,r)*step(r,.97);
+  col+=palMix(ang/6.2831853+.5)*spoke*(.25+uFlash*.5);
+  /* ударная волна по полу подиума на каждую долю */
+  float wave=exp(-pow((r-(1.-uFlash)*1.15)/.1,2.))*uFlash*uFlash*.8;
+  col+=uFlashC*wave;
+  col+=uFlashC*exp(-r*r*8.)*(.25+uBeat*.6);
+  col+=vec3(.08,.1,.16)*uEnergy*.3;
+  gl_FragColor=vec4(col,1.);
+}`);
+const podBody=new THREE.Mesh(new THREE.CylinderGeometry(POD_R,POD_R+.1,POD_H,72,1),[
+  new THREE.MeshStandardMaterial({color:0x0e1730,metalness:.55,roughness:.3}),podTopMat,new THREE.MeshStandardMaterial({color:0x060a16})]);
+podBody.position.y=POD_H/2;stage.add(podBody);
+/* LED-кромка сверху и тонкое кольцо у основания */
+const POD_RIM_VS=`void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+const podRim=new THREE.Mesh(new THREE.TorusGeometry(POD_R,.045,10,96),makeMat(POD_RIM_VS,`
+void main(){float a=.4+uFlash*.6;gl_FragColor=vec4(uFlashC*(.6+uFlash*1.8+uBeat*.4),a);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+podRim.rotation.x=Math.PI/2;podRim.position.y=POD_H;stage.add(podRim);
+const podRim2=new THREE.Mesh(new THREE.TorusGeometry(POD_R+.1,.03,8,96),makeMat(POD_RIM_VS,`
+void main(){gl_FragColor=vec4(mix(uPalB,uFlashC,.5)*(.25+uFlash*.5),.35);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+podRim2.rotation.x=Math.PI/2;podRim2.position.y=.05;stage.add(podRim2);
+/* источник света над подиумом: подсвечивает танцоров цветом вспышки */
+const podLight=new THREE.PointLight(0xffffff,2,14,2);podLight.position.set(0,POD_H+4.2,0);stage.add(podLight);
+let stageAz=0,stageInit=false;
+function stageUpdate(dt){
+  const tgt=controls.target,az=Math.atan2(camera.position.x-tgt.x,camera.position.z-tgt.z);
+  if(!stageInit){stageAz=az;stageInit=true;}
+  let d=az-stageAz;d=Math.atan2(Math.sin(d),Math.cos(d));
+  if(VIS.podFollow)stageAz+=d*(1-Math.exp(-dt*5));
+  stage.position.set(-Math.cos(stageAz)*POD_D,0,Math.sin(stageAz)*POD_D);stage.rotation.y=stageAz;
+  podLight.color.lerp(flashTarget,1-Math.exp(-dt*10));podLight.intensity=2+U.uFlash.value*11+U.uBeat.value*2.5;
+}
+const ds=makeDancerSpecs();
+ds.boy.amp=reduced?.55:1;ds.girl.amp=reduced?.5:.9;
+const kBoy=buildKid(ds.boy),kGirl=buildKid(ds.girl);
+kBoy.root.scale.setScalar(1.15);kGirl.root.scale.setScalar(1.15);
+scene.add(kBoy.root,kGirl.root);
+const dancers=[new Dancer(kBoy,new THREE.Vector3(),ds.boy),new Dancer(kGirl,new THREE.Vector3(),ds.girl)];
+dancers.forEach(d=>d.baseY=POD_H);
+/* мягкая «тень» под ногами (на полу подиума) */
+const shadowMat=makeMat(`
+varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vUv;
+void main(){float d=length(vUv-.5)*2.;float a=(1.-smoothstep(.2,1.,d))*.5;gl_FragColor=vec4(vec3(.02,.03,.06)*a,a);}`,{},{transparent:true,depthWrite:false});
+const shadows=dancers.map(()=>{const m=new THREE.Mesh(new THREE.CircleGeometry(1,28),shadowMat);m.rotation.x=-Math.PI/2;m.scale.set(1.2,.9,1);scene.add(m);return m;});
+/* бит-часы: фаза внутри доли; подстраиваются под детектор бита, а при его пропуске идут по последнему темпу */
+const DC={ph:0,beat:0,interval:.435,last:0,barPh:0};
+function danceBeat(){
+  const now=performance.now();
+  if(DC.last){const iv=(now-DC.last)/1000;if(iv>.2&&iv<1.5)DC.interval+=(iv-DC.interval)*.3;}
+  DC.last=now;DC.beat++;DC.ph=0;
+  dancers.forEach(d=>{if(DC.beat%4===0)d.newMove();});
+}
+function danceUpdate(dt,t){
+  stageUpdate(dt);
+  const cy=Math.cos(stageAz),sy=Math.sin(stageAz);
+  dancers.forEach((d,i)=>{const o=POD_LOCAL[i];d.home.set(o.x*cy+o.z*sy+stage.position.x,0,-o.x*sy+o.z*cy+stage.position.z);});
+  DC.ph+=dt/DC.interval;if(DC.ph>=1){DC.ph-=1;DC.beat++;}
+  DC.barPh=(DC.beat%4+DC.ph)/4;
+  const c={ph:DC.ph,beat:DC.beat,live:U.uLive.value,energy:bands.energy,t,barPh:DC.barPh};
+  dancers.forEach((d,i)=>{d.update(dt,c,camera.position);const r=d.root;const k=Math.max(.55,1-(r.position.y-POD_H)*.45),s=shadows[i];s.position.set(r.position.x,POD_H+.02,r.position.z);s.scale.set(1.2*k,.9*k,1.2*k);});
+}
 /* ============================== POST ============================== */
 composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
-bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),VIS.bloom,.55,.72);
+bloomPass=new UnrealBloomPass(new THREE.Vector2(innerWidth,innerHeight),VIS.bloom,.55,.95);
 composer.addPass(bloomPass);
 /* предохранитель: на входе bloom ничего ярче 16 — иначе низкие мипы (1/16–1/32) дают квадратные пятна */
 {
   const m=bloomPass.materialHighPassFilter,needle='vec4 texel = texture2D( tDiffuse, vUv );';
-  if(m.fragmentShader.includes(needle))m.fragmentShader=m.fragmentShader.replace(needle,needle+'\n\t\t\ttexel.rgb=min(texel.rgb,vec3(16.0));');
+  if(m.fragmentShader.includes(needle))m.fragmentShader=m.fragmentShader.replace(needle,needle+'\n\t\t\ttexel.rgb=min(texel.rgb,vec3(12.0));');
 }
 
 composer.addPass(new OutputPass());
 fxaaPass=new ShaderPass(FXAAShader);composer.addPass(fxaaPass);
 gradePass=new ShaderPass({
-  uniforms:{tDiffuse:{value:null},uTime:{value:0}},
+  uniforms:{tDiffuse:{value:null},uTime:{value:0},uFlash:{value:0},uFlashC:{value:new THREE.Color()}},
   vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`
-  uniform sampler2D tDiffuse;uniform float uTime;varying vec2 vUv;
+  uniform sampler2D tDiffuse;uniform float uTime,uFlash;uniform vec3 uFlashC;varying vec2 vUv;
   float hash12(vec2 p){vec3 p3=fract(vec3(p.xyx)*.1031);p3+=dot(p3,p3.yzx+33.33);return fract((p3.x+p3.y)*p3.z);}
   void main(){
-    vec2 uv=vUv;float ca=.0012;
+    vec2 uv=vUv;float ca=.0012+uFlash*.0011;
     vec3 col;
     col.r=texture2D(tDiffuse,uv+vec2(ca,0.)).r;
     col.g=texture2D(tDiffuse,uv).g;
@@ -1279,6 +1607,7 @@ gradePass=new ShaderPass({
     float vig=1.-smoothstep(.45,1.25,length(uv-.5)*1.6);
     col*=mix(.7,1.,vig);
     col+=(hash12(uv*vec2(1920.,1080.)+fract(uTime)*7.)-.5)*.028;
+    col+=uFlashC*uFlash*.03;
     gl_FragColor=vec4(col,1.);
   }`
 });
@@ -1341,9 +1670,11 @@ function applyVolume(){
 function toggleMute(){PSTATE.muted=!PSTATE.muted;applyVolume();}
 
 /* ---- ритм + волны ---- */
+/* «хэты» — быстрые вспышки на высоких частотах (искры, гирлянда, колпачки) */
+function triggerHat(s=1){if(hatCool>0)return;hatCool=.07;U.uHat.value=Math.max(U.uHat.value,s*.9);}
 const slots=new Float32Array(128);
 const bands={bass:0,mid:0,treble:0,energy:0};
-let bassSlow=0,beat=0,beatCool=0,liveTarget=0;
+let bassSlow=0,beat=0,beatCool=0,liveTarget=0,hatCool=0,tSlow=0;
 let prevFreq=null,fluxAvg=0;
 const beatTimes=[];let lastBeatAt=0,bpmShown='';
 const waves=[];let waveHue=0;
@@ -1355,6 +1686,8 @@ function spawnWave(s){
 function triggerBeat(s=1,force=false){
   if(!force&&beatCool>0)return;
   beat=Math.max(beat,s);beatCool=.15;
+  /* цвет следующей вспышки + короткий импульс для света/лучей/ауры */
+  U.uFlash.value=Math.max(U.uFlash.value,clamp(.45+.45*s,0,1.1));U.uBeatN.value=(U.uBeatN.value+1)%32;nextFlashColors();danceBeat();
   spawnWave(s);
   const now=performance.now();
   beatTimes.push(now);if(beatTimes.length>10)beatTimes.shift();
@@ -1372,7 +1705,7 @@ function analyse(dt){
   const active=(mode==='demo'&&demo)||(!audio.paused&&!audio.ended&&audio.readyState>2);
   liveTarget=active?1:0;
   U.uLive.value+=(liveTarget-U.uLive.value)*(1-Math.exp(-dt*3));
-  beatCool-=dt;
+  beatCool-=dt;hatCool-=dt;
   if(analyser&&active){
     analyser.getByteFrequencyData(freqRaw);
     if(!prevFreq)prevFreq=new Uint8Array(freqRaw.length);
@@ -1389,12 +1722,15 @@ function analyse(dt){
     bands.treble+=(tT-bands.treble)*(tT>bands.treble?kA:kR);
     bands.energy=bands.bass*.5+bands.mid*.35+bands.treble*.15;
     bassSlow+=(bT-bassSlow)*(1-Math.exp(-dt*1.1));
+    tSlow+=(tT-tSlow)*(1-Math.exp(-dt*1.5));
     if(mode==='demo'&&demo){
-      while(demo.beats.length&&demo.beats[0]<=actx.currentTime+.004){demo.beats.shift();triggerBeat(1,true);}
+      while(demo.beats.length&&demo.beats[0].t<=actx.currentTime+.004){const b=demo.beats.shift();triggerBeat(b.s,true);}
+      while(demo.hats.length&&demo.hats[0]<=actx.currentTime+.004){demo.hats.shift();triggerHat(1);}
     }else{
       const bassOn=bT>bassSlow*1.28+.05&&bT>.15;
       const fluxOn=flux>fluxAvg*1.65+.012&&flux>.02;
-      if(bassOn||fluxOn)triggerBeat(1);
+      if(bassOn||fluxOn)triggerBeat(clamp(.5+bT*.8+(fluxOn?.25:0),.5,1.3));
+      if(tT>tSlow*1.35+.05&&tT>.14)triggerHat(.5+tT*.5);
     }
     for(let i=0;i<128;i++){
       const bin=2+Math.floor(Math.pow(i/127,1.9)*640);
@@ -1407,6 +1743,9 @@ function analyse(dt){
     bands.bass*=Math.exp(-dt*3);bands.mid*=Math.exp(-dt*3);bands.treble*=Math.exp(-dt*3);bands.energy*=Math.exp(-dt*3);
   }
   beat*=Math.exp(-dt*6.5);
+  U.uFlash.value*=Math.exp(-dt*14);U.uHat.value*=Math.exp(-dt*16);
+  U.uFlashC.value.lerp(flashTarget,1-Math.exp(-dt*16));
+  U.uSwell.value+=(bands.energy-U.uSwell.value)*(1-Math.exp(-dt*4));
   /* волны разбегаются и гаснут */
   for(let i=waves.length-1;i>=0;i--){
     const w=waves[i];
@@ -1482,14 +1821,14 @@ function startDemo(){
   const roots=[36,36,36,36,41,36,43,43,36,36,36,36,41,36,43,36];
   const chords={36:[60,64,67],41:[65,69,72],43:[67,71,74]};
   const tempo=138,stepDur=60/tempo/2;
-  const beats=[];
+  const beats=[],hats=[];
   let step=0,nextT=actx.currentTime+.1;
   const startedAt=nextT;
   const timer=setInterval(()=>{
     while(nextT<actx.currentTime+.35){
       const bar=Math.floor(step/8)%16,inBar=step%8;
       if(melMap[step%128]){const[m,l]=melMap[step%128];bell(m,nextT,l*stepDur);}
-      if(inBar%2===0){kick(nextT);beats.push(nextT);}else noise(nextT,.04,'highpass',7000,1,.1);
+      if(inBar%2===0){kick(nextT);beats.push({t:nextT,s:inBar===0?(bar%4===0?1.25:1.05):.85});}else{noise(nextT,.04,'highpass',7000,1,.1);hats.push(nextT);}
       noise(nextT,inBar%2===0?.08:.05,'bandpass',8200,2,inBar%2===0?.16:.08);
       if(inBar%2===0)bass(nextT,roots[bar]+(inBar===2||inBar===6?12:0));
       if(inBar===0)pad(nextT,chords[roots[bar]],stepDur*8);
@@ -1497,7 +1836,7 @@ function startDemo(){
     }
     if(beats.length>256)beats.splice(0,beats.length-256);
   },90);
-  demo={master,timer,startedAt,beats};
+  demo={master,timer,startedAt,beats,hats};
   mode='demo';currentIndex=-1;
   beatTimes.length=0;bpmShown='138 BPM';$('bpmRead').textContent='138 BPM';
   setBadge('demo');setPlayingUI(true);
@@ -1883,6 +2222,7 @@ SLIDERS.forEach(([id,key,f])=>{
 });
 $('tBars').addEventListener('change',e=>{VIS.bars=e.target.checked;applyVis();saveVis();});
 $('tRotate').addEventListener('change',e=>{VIS.rotate=e.target.checked;applyVis();saveVis();});
+$('tPodium').addEventListener('change',e=>{VIS.podFollow=e.target.checked;saveVis();});
 $('selTheme').addEventListener('change',e=>{VIS.theme=e.target.value;applyVis();saveVis();});
 $('selQuality').addEventListener('change',e=>{VIS.quality=e.target.value;applyVis();onResize();saveVis();});
 function syncVizUI(){
@@ -1890,7 +2230,7 @@ function syncVizUI(){
     const inp=$('s'+id);inp.value=VIS[key];$('v'+id).textContent=f(VIS[key]);
     inp.style.setProperty('--p',((inp.value-inp.min)/(inp.max-inp.min)*100)+'%');
   });
-  $('tBars').checked=VIS.bars;$('tRotate').checked=VIS.rotate;
+  $('tBars').checked=VIS.bars;$('tRotate').checked=VIS.rotate;$('tPodium').checked=VIS.podFollow;
   $('selTheme').value=VIS.theme;$('selQuality').value=VIS.quality;
 }
 $('vizReset').onclick=()=>{VIS={...VIS_DEFAULT};syncVizUI();applyVis();onResize();saveVis();toast('Режиссура сброшена · яркость 0.25','info',2200);};
@@ -2005,12 +2345,22 @@ function loop(){
   star.rotation.y+=dt*.45;star.rotation.z=Math.sin(t*.7)*.08;
   star.position.y=8.05+Math.sin(t*1.1)*.05;
   starLight.position.copy(star.position);
-  starLight.intensity=26+beat*50+bands.energy*20;
-  rimA.intensity=7+beat*22+bands.energy*6;
-  rimB.intensity=7+beat*22+bands.energy*6;
+  /* свет и цвет в такт: звезда, кромки, сканеры, лучи, аура */
+  const fl=U.uFlash.value,kk=1-Math.exp(-dt*8);
+  starLight.color.lerp(flashTarget,kk);rimA.color.lerp(rimTargets[0],kk);rimB.color.lerp(rimTargets[1],kk);
+  starLight.intensity=26+beat*50+bands.energy*20+fl*20;
+  rimA.intensity=7+beat*22+bands.energy*6+fl*8;rimB.intensity=7+beat*22+bands.energy*6+fl*8;
+  scanners.forEach((L,i)=>{const a=t*.55+i/3*6.283;L.position.set(Math.cos(a)*4.6,2.6+Math.sin(t*.8+i*2)*1.6,Math.sin(a)*4.6);L.color.lerp(scanTargets[i],kk);L.intensity=4+fl*10+beat*4;});
   rays.position.copy(star.position);
   rays.quaternion.copy(camera.quaternion);
-  const rs=1+beat*.35+bands.energy*.15;rays.scale.set(rs,rs,rs);
+  const rs=(1+beat*.35+bands.energy*.15)*(1+fl*.25);rays.scale.set(rs,rs,rs);
+  beams.position.copy(star.position);beams.rotation.y+=dt*(.3+fl*1.2);beams.rotation.z=Math.sin(t*.5)*.1;
+  shock.position.copy(star.position);shock.quaternion.copy(camera.quaternion);const sk=1-fl;shock.scale.setScalar(.7+3.8*sk*sk);shock.visible=fl>.02;
+  cones.forEach((c,i)=>{c.rotation.set(Math.sin(t*.4+i*2.1)*.22,0,Math.cos(t*.33+i*1.7)*.22);c.material.uniforms.uCone.value.lerp(scanTargets[(i+1)%3],kk);});
+  bloomPass.strength=VIS.bloom*(1+fl*.03);
+  renderer.toneMappingExposure=Math.max(0,VIS.brightness*3.6);
+  gradePass.uniforms.uFlash.value=fl;gradePass.uniforms.uFlashC.value.copy(U.uFlashC.value);
+  danceUpdate(dt,t);
   gradePass.uniforms.uTime.value=t;
   rootStyle.setProperty('--beat',beat.toFixed(3));
   if(liveTarget===0&&lastBeatAt&&performance.now()-lastBeatAt>3000&&bpmShown!=='— BPM'){
