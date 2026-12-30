@@ -340,7 +340,7 @@ window.HUD = (function () {
       el._infoTimer = null;
       el.classList.add('hidden');
       el.classList.remove('fade');
-    }, 1200);
+    }, 600);
     return true;
   }
   // SPACE: убрать верхнюю видимую инфопанель; true — если что-то закрыли
