@@ -38,6 +38,7 @@ window.Player = (function () {
     this.maxHealth = 100;
     this.health = this.maxHealth;
     this.alive = true;
+    this.invulnerable = false; // особый режим (панель F5 / F6): урон не наносится
     this.kills = 0;
     var wc = this.cfg.combat;
     this.slots = ['shotgun', 'rifle', 'assault', 'pistol', 'knife'];
@@ -393,6 +394,7 @@ window.Player = (function () {
 
   Player.prototype.takeDamage = function (percent, fromPos) {
     if (!this.alive) return;
+    if (this.invulnerable) return; // особый режим «неуязвимость» (панель F5 / F6)
     this.health -= this.maxHealth * (percent / 100);
     window.AudioSys.hurt();
     if (this.health <= 0) {

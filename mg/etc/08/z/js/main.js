@@ -5,6 +5,8 @@
 //  Боевой цикл: Combat (лучи/VFX) + EnemyManager (ИИ врагов).
 //  Миссия «Спасти ребёнка»: ChildMission (клавиша E — спасти,
 //  попадание по ребёнку — провал).
+//  Особые режимы (панель F5): неуязвимость (F6), детектор цели —
+//  компас-стрелка на ребёнка (F7); брифинг штаба в начале игры.
 // ============================================================
 (function () {
   var T = window.THREE, CFG = window.CFG;
@@ -14,8 +16,11 @@
   var combat = null, enemies = null;
   var debugOn = false;
   var infoOn = false, infoT = 0;
+  var cheatInvuln = false, cheatDetector = false, cheatOpen = false;
+  var briefingPending = false;
   var frames = 0, fps = 0, fpsT = 0, fpsCnt = 0, statT = 0;
   var lastCalls = 0, lastTris = 0;
+  window.__CHEATS = { invuln: false, detector: false, panel: false };
 
   var params = new URLSearchParams(location.search);
   var seed = (parseInt(params.get('seed'), 10) || CFG.seed) >>> 0;
@@ -62,6 +67,7 @@
         getWorld: function () { return world; }
       });
     }
+    player.invulnerable = cheatInvuln; // режимы F5 сохраняются между мирами
 
     // ---------- боевые системы ----------
     combat = new window.Combat(world, scene);
@@ -96,6 +102,7 @@
     player.reset();
     window.HUD.setSeed(s);
     window.HUD.showMenu('start');
+    briefingPending = true; // брифинг штаба покажется, когда игрок начнёт игру
     window.HUD.toast('Мир сгенерирован · врагов: ' + enemies.list.length + ' · seed ' + s);
   }
 
@@ -110,6 +117,34 @@
       var pr = renderer.domElement.requestPointerLock();
       if (pr && pr.catch) pr.catch(function () {});
     } catch (e) {}
+  }
+
+  // ---------- особые режимы (панель F5) ----------
+  function setInvuln(on) {
+    cheatInvuln = !!on;
+    if (player) player.invulnerable = cheatInvuln;
+    window.__CHEATS.invuln = cheatInvuln;
+    window.HUD.cheatState('invuln', cheatInvuln);
+    window.HUD.toast('Неуязвимость: ' + (cheatInvuln ? 'ВКЛ' : 'выкл'));
+  }
+  function setDetector(on) {
+    cheatDetector = !!on;
+    window.__CHEATS.detector = cheatDetector;
+    window.HUD.cheatState('detector', cheatDetector);
+    if (!cheatDetector) window.HUD.detector(false);
+    window.HUD.toast('Детектор цели: ' + (cheatDetector ? 'ВКЛ' : 'выкл'));
+  }
+  function toggleCheatPanel() {
+    cheatOpen = !cheatOpen;
+    window.__CHEATS.panel = cheatOpen;
+    window.HUD.cheatPanel(cheatOpen);
+  }
+  // инфопанель штаба — один раз в начале игры (после старта/регена мира)
+  function startBriefing() {
+    if (!briefingPending) return;
+    briefingPending = false;
+    var ms = (CFG.mission && CFG.mission.briefingMs !== undefined) ? CFG.mission.briefingMs : 14000;
+    window.HUD.showBriefing(ms);
   }
 
   function cullGrass() {
@@ -142,6 +177,18 @@
       infoT = 1;
       window.HUD.info(infoOn);
     }
+    if (e.code === 'F5') {
+      e.preventDefault();
+      toggleCheatPanel();
+    }
+    if (e.code === 'F6') {
+      e.preventDefault();
+      setInvuln(!cheatInvuln);
+    }
+    if (e.code === 'F7') {
+      e.preventDefault();
+      setDetector(!cheatDetector);
+    }
     if (e.code === 'KeyE' && world && child && player && !window.HUD.isVisible() && player.alive) {
       child.tryInteract();
     }
@@ -158,6 +205,21 @@
       // ИИ врагов работает только в игре; анимации смерти — всегда
       enemies.update(dt, !window.HUD.isVisible() && player.alive);
       if (child) child.update(dt, !window.HUD.isVisible() && player.alive);
+      // детектор цели (F7): компас-стрелка на ребёнка
+      if (cheatDetector) {
+        if (child && !child.hidden && child.state === 'active' && !window.HUD.isVisible()) {
+          var cdx = child.pos.x - player.pos.x, cdz = child.pos.z - player.pos.z;
+          var cdist = Math.sqrt(cdx * cdx + cdz * cdz);
+          var cYaw = camera.rotation.y;
+          // азимут цели относительно взгляда: 0° — прямо по взгляду, +90° — справа
+          var cRel = Math.atan2(cdx, -cdz) + cYaw;
+          window.HUD.detectorUpdate(cYaw * 180 / Math.PI, cRel * 180 / Math.PI,
+            cdist, cdist <= child.interactDist + 0.05);
+          window.HUD.detector(true);
+        } else {
+          window.HUD.detector(false);
+        }
+      }
       combat.update(dt);
       world.light.update(t, player.pos);
       if (window.AudioSys) {
@@ -274,7 +336,10 @@
       if (window.MusicPlayer) window.MusicPlayer.start();
       window.HUD.hideMenu();
       lockPointer();
+      startBriefing();
     },
+    onInvulnToggle: function () { setInvuln(!cheatInvuln); },
+    onDetectorToggle: function () { setDetector(!cheatDetector); },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
     onSeed: function (s) { regen(s); },
@@ -290,6 +355,7 @@
         if (window.MusicPlayer) window.MusicPlayer.start();
         window.HUD.hideMenu();
         lockPointer();
+        startBriefing();
       }
     },
     onNewWorld: function () { regen(window.RNG.randomSeed()); },

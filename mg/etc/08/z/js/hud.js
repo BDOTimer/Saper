@@ -3,6 +3,8 @@
 //  seed, прицел, debug-панель (F3), инфо-панель (F4), тосты + БОЕВОЙ HUD:
 //  здоровье, оружие/патроны, счёт убийств, хитмаркер, виньетка
 //  урона с направлением на стрелка, лента убийств, экран смерти.
+//  Особые режимы (F5): неуязвимость, компас-детектор цели (F7),
+//  инфопанель-брифинг штаба в начале игры.
 // ============================================================
 window.HUD = (function () {
   var els = {};
@@ -13,6 +15,8 @@ window.HUD = (function () {
   var toastTimer = null;
   var hmTimer = null;
   var dmgTimer = null;
+  var brShowTimer = null;
+  var brFadeTimer = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -67,8 +71,20 @@ window.HUD = (function () {
       missionHint: $('missionHint'),
       btnMissionContinue: $('btnMissionContinue'),
       btnMissionRetry: $('btnMissionRetry'),
-      btnMissionNew: $('btnMissionNew')
+      btnMissionNew: $('btnMissionNew'),
+      cheatPanel: $('cheatPanel'),
+      cpInvuln: $('cpInvuln'),
+      cpDetector: $('cpDetector'),
+      cpInvulnState: $('cpInvulnState'),
+      cpDetectorState: $('cpDetectorState'),
+      briefing: $('briefing'),
+      compass: $('targetCompass'),
+      tcDial: $('tcDial'),
+      tcNeedle: $('tcNeedle'),
+      tcDist: $('tcDist')
     };
+    els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
+    els.cpDetector.addEventListener('click', function () { if (hooks.onDetectorToggle) hooks.onDetectorToggle(); });
     els.play.addEventListener('click', function () { if (hooks.onPlay) hooks.onPlay(); });
     els.apply.addEventListener('click', function () {
       var v = parseInt(els.seed.value, 10);
@@ -124,6 +140,7 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
+    hideBriefing();
   }
   function progress(label, f) {
     els.progressLabel.textContent = label + '… ' + Math.round(f * 100) + '%';
@@ -141,6 +158,7 @@ window.HUD = (function () {
     els.combatHud.classList.add('hidden');
     els.cross.classList.add('hidden');
     prompt(null);
+    hideBriefing();
   }
   function showDeath(player) {
     menuVisible = true;
@@ -157,6 +175,7 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
+    hideBriefing();
   }
   function hideMenu() {
     menuVisible = false;
@@ -242,6 +261,65 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
+    hideBriefing();
+  }
+
+  // ---------------- особые режимы (панель F5) ----------------
+
+  // показать/скрыть панель переключателей (F5)
+  function cheatPanel(on) {
+    els.cheatPanel.classList.toggle('hidden', !on);
+  }
+  // состояние переключателя: name = 'invuln' | 'detector'
+  function cheatState(name, on) {
+    on = !!on;
+    if (name === 'invuln') {
+      els.cpInvuln.classList.toggle('on', on);
+      els.cpInvulnState.textContent = on ? 'ВКЛ' : 'выкл';
+    } else {
+      els.cpDetector.classList.toggle('on', on);
+      els.cpDetectorState.textContent = on ? 'ВКЛ' : 'выкл';
+    }
+  }
+
+  // компас-детектор цели (F7): on — показать/скрыть; update — обновить
+  // yawDeg (курс взгляда, поворот розы), relDeg (угол на цель от взгляда,
+  // по часовой), dist (м), near (ребёнок в радиусе действия E)
+  function detector(on) {
+    els.compass.classList.toggle('hidden', !on);
+  }
+  function detectorUpdate(yawDeg, relDeg, dist, near) {
+    els.tcDial.style.transform = 'rotate(' + yawDeg.toFixed(1) + 'deg)';
+    els.tcNeedle.style.transform = 'rotate(' + relDeg.toFixed(1) + 'deg)';
+    els.tcDist.textContent = Math.max(0, Math.round(dist)) + ' м';
+    els.compass.classList.toggle('near', !!near);
+  }
+
+  // ---------------- брифинг штаба в начале игры ----------------
+
+  function hideBriefing() {
+    if (brShowTimer) { clearTimeout(brShowTimer); brShowTimer = null; }
+    if (brFadeTimer) { clearTimeout(brFadeTimer); brFadeTimer = null; }
+    els.briefing.classList.add('hidden');
+    els.briefing.classList.remove('show', 'fade');
+  }
+  // инфопанель «загорается» (мерцание) и через ms гаснет
+  function showBriefing(ms) {
+    hideBriefing();
+    els.briefing.classList.remove('hidden');
+    void els.briefing.offsetWidth; // reflow для перезапуска анимации загорания
+    els.briefing.classList.add('show');
+    var hold = (ms === undefined ? 14000 : ms);
+    brShowTimer = setTimeout(function () {
+      brShowTimer = null;
+      els.briefing.classList.remove('show');
+      els.briefing.classList.add('fade');
+      brFadeTimer = setTimeout(function () {
+        brFadeTimer = null;
+        els.briefing.classList.add('hidden');
+        els.briefing.classList.remove('fade');
+      }, 1200);
+    }, hold);
   }
 
   // ---------------- боевой HUD ----------------
@@ -301,6 +379,9 @@ window.HUD = (function () {
     setStats: setStats, hitmarker: hitmarker, damageFlash: damageFlash,
     killFeed: killFeed, setVolumes: setVolumes,
     prompt: prompt, missionSet: missionSet, redFlash: redFlash,
-    showMissionEnd: showMissionEnd
+    showMissionEnd: showMissionEnd,
+    cheatPanel: cheatPanel, cheatState: cheatState,
+    detector: detector, detectorUpdate: detectorUpdate,
+    showBriefing: showBriefing, hideBriefing: hideBriefing
   };
 })();
