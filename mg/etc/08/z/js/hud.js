@@ -3,8 +3,9 @@
 //  seed, прицел, debug-панель (F3), инфо-панель (F4), тосты + БОЕВОЙ HUD:
 //  здоровье, оружие/патроны, счёт убийств, хитмаркер, виньетка
 //  урона с направлением на стрелка, лента убийств, экран смерти.
-//  Особые режимы (F5): неуязвимость, компас-детектор цели (F7),
-//  инфопанель-брифинг штаба в начале игры.
+//  Особые режимы (F5): неуязвимость, компас-детектор цели (F7).
+//  Инфопанели (класс .infoPanel, брифинг штаба) не гаснут сами по таймеру —
+//  их закрывает игрок клавишей SPACE (HUD.dismissInfo).
 // ============================================================
 window.HUD = (function () {
   var els = {};
@@ -15,8 +16,6 @@ window.HUD = (function () {
   var toastTimer = null;
   var hmTimer = null;
   var dmgTimer = null;
-  var brShowTimer = null;
-  var brFadeTimer = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -145,7 +144,7 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
-    hideBriefing();
+    hideInfoPanels();
   }
   function progress(label, f) {
     els.progressLabel.textContent = label + '… ' + Math.round(f * 100) + '%';
@@ -163,7 +162,7 @@ window.HUD = (function () {
     els.combatHud.classList.add('hidden');
     els.cross.classList.add('hidden');
     prompt(null);
-    hideBriefing();
+    hideInfoPanels();
   }
   function showDeath(player) {
     menuVisible = true;
@@ -180,7 +179,7 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
-    hideBriefing();
+    hideInfoPanels();
   }
   function hideMenu() {
     menuVisible = false;
@@ -266,7 +265,7 @@ window.HUD = (function () {
     els.cross.classList.add('hidden');
     prompt(null);
     missionSet('off');
-    hideBriefing();
+    hideInfoPanels();
   }
 
   // ---------------- особые режимы (панель F5) ----------------
@@ -306,32 +305,54 @@ window.HUD = (function () {
     els.compass.classList.toggle('near', !!near);
   }
 
-  // ---------------- брифинг штаба в начале игры ----------------
+  // ---------------- инфопанели (универсальное правило) ----------------
+  // Любая инфопанель (класс .infoPanel, например брифинг штаба) НЕ
+  // закрывается сама по таймеру: она держится на экране, пока игрок не
+  // нажмёт SPACE (HUD.dismissInfo) или не откроется экран меню/итога.
+  // Показ — мерцание «загорания» (show → brOn), закрытие — плавное
+  // гашение (fade → brOff, затем hidden).
 
-  function hideBriefing() {
-    if (brShowTimer) { clearTimeout(brShowTimer); brShowTimer = null; }
-    if (brFadeTimer) { clearTimeout(brFadeTimer); brFadeTimer = null; }
-    els.briefing.classList.add('hidden');
-    els.briefing.classList.remove('show', 'fade');
+  function infoPanels() { return document.querySelectorAll('.infoPanel'); }
+  function hideInfoPanel(el) {
+    if (!el) return;
+    if (el._infoTimer) { clearTimeout(el._infoTimer); el._infoTimer = null; }
+    el.classList.add('hidden');
+    el.classList.remove('show', 'fade');
   }
-  // инфопанель «загорается» (мерцание) и через ms гаснет
-  function showBriefing(ms) {
-    hideBriefing();
-    els.briefing.classList.remove('hidden');
-    void els.briefing.offsetWidth; // reflow для перезапуска анимации загорания
-    els.briefing.classList.add('show');
-    var hold = (ms === undefined ? 14000 : ms);
-    brShowTimer = setTimeout(function () {
-      brShowTimer = null;
-      els.briefing.classList.remove('show');
-      els.briefing.classList.add('fade');
-      brFadeTimer = setTimeout(function () {
-        brFadeTimer = null;
-        els.briefing.classList.add('hidden');
-        els.briefing.classList.remove('fade');
-      }, 1200);
-    }, hold);
+  function hideInfoPanels() {
+    var list = infoPanels();
+    for (var i = 0; i < list.length; i++) hideInfoPanel(list[i]);
   }
+  function showInfoPanel(el) {
+    if (!el) return;
+    hideInfoPanel(el);
+    el.classList.remove('hidden');
+    void el.offsetWidth; // reflow для перезапуска анимации загорания
+    el.classList.add('show');
+  }
+  // плавно погасить панель; true — если она была видна и начала гаснуть
+  function fadeInfoPanel(el) {
+    if (!el || el.classList.contains('hidden') || el.classList.contains('fade')) return false;
+    if (el._infoTimer) { clearTimeout(el._infoTimer); el._infoTimer = null; }
+    el.classList.remove('show');
+    el.classList.add('fade');
+    el._infoTimer = setTimeout(function () {
+      el._infoTimer = null;
+      el.classList.add('hidden');
+      el.classList.remove('fade');
+    }, 1200);
+    return true;
+  }
+  // SPACE: убрать верхнюю видимую инфопанель; true — если что-то закрыли
+  function dismissInfo() {
+    var list = infoPanels();
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (fadeInfoPanel(list[i])) return true;
+    }
+    return false;
+  }
+  function hideBriefing() { hideInfoPanel(els.briefing); }
+  function showBriefing() { showInfoPanel(els.briefing); }
 
   // ---------------- боевой HUD ----------------
 
@@ -393,6 +414,8 @@ window.HUD = (function () {
     showMissionEnd: showMissionEnd,
     cheatPanel: cheatPanel, cheatState: cheatState, gameTest: gameTest,
     detector: detector, detectorUpdate: detectorUpdate,
-    showBriefing: showBriefing, hideBriefing: hideBriefing
+    showBriefing: showBriefing, hideBriefing: hideBriefing,
+    showInfoPanel: showInfoPanel, hideInfoPanel: hideInfoPanel,
+    hideInfoPanels: hideInfoPanels, dismissInfo: dismissInfo
   };
 })();

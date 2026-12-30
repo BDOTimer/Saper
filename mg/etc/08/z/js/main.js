@@ -6,7 +6,8 @@
 //  Миссия «Спасти ребёнка»: ChildMission (клавиша E — спасти,
 //  попадание по ребёнку — провал).
 //  Особые режимы (панель F5): неуязвимость (F6), детектор цели —
-//  компас-стрелка на ребёнка (F7); брифинг штаба в начале игры.
+//  компас-стрелка на ребёнка (F7). Инфопанели (брифинг штаба в начале
+//  игры) не закрываются сами — их снимает SPACE (HUD.dismissInfo).
 // ============================================================
 (function () {
   var T = window.THREE, CFG = window.CFG;
@@ -154,12 +155,12 @@
     window.__CHEATS.panel = cheatOpen;
     window.HUD.cheatPanel(cheatOpen);
   }
-  // инфопанель штаба — один раз в начале игры (после старта/регена мира)
+  // инфопанель штаба — один раз в начале игры (после старта/регена мира);
+  // не закрывается сама: её убирает игрок клавишей SPACE (HUD.dismissInfo)
   function startBriefing() {
     if (!briefingPending) return;
     briefingPending = false;
-    var ms = (CFG.mission && CFG.mission.briefingMs !== undefined) ? CFG.mission.briefingMs : 14000;
-    window.HUD.showBriefing(ms);
+    window.HUD.showBriefing();
   }
 
   function cullGrass() {
@@ -179,6 +180,16 @@
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
   });
+
+  // SPACE — универсальное закрытие любой инфопанели (класс .infoPanel):
+  // фаза захвата, чтобы в этом же нажатии не сработал прыжок игрока
+  window.addEventListener('keydown', function (e) {
+    if (e.code !== 'Space' || !window.HUD || !window.HUD.dismissInfo) return;
+    if (window.HUD.dismissInfo()) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
 
   window.addEventListener('keydown', function (e) {
     if (e.code === 'F3') {
