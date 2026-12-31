@@ -294,6 +294,10 @@ window.City = (function () {
       var Htot = nStoreys * fh;
       var wallMat = pickWallMat(rr);
       var roofQuads = 0;             // уложенные сегменты скатов (0 — крыши нет)
+      var rb = RNG.rngAt(seed, px, pz, 'wallBreach');
+      var breachMax = nStoreys >= 3 ? 6 : 4;
+      var breachCount = 0;
+      var breachList = [];
 
       // стены: 0: -Z, 1: +Z (ax 'x'), 2: -X, 3: +X (ax 'z')
       // по всей внешней ширине (включая углы t×t), чтобы на углах не было щелей
@@ -323,6 +327,87 @@ window.City = (function () {
         var off = wl.out * (across * 0.72 + 0.2);
         if (wl.ax === 'x') moundAt(a, wl.line + off, alongLen, across, sy, heightAt(a, wl.line + off));
         else moundAt(wl.line + off, a, across, alongLen, sy, heightAt(wl.line + off, a));
+      }
+      function addBreachTooth(wl, matKey, poly) {
+        SINK.prism(matKey, wl.ax, wl.line, t, poly);
+        var aMin = poly[0][0], aMax = poly[0][0], yMin = poly[0][1], yMax = poly[0][1];
+        for (var i = 1; i < poly.length; i++) {
+          if (poly[i][0] < aMin) aMin = poly[i][0];
+          if (poly[i][0] > aMax) aMax = poly[i][0];
+          if (poly[i][1] < yMin) yMin = poly[i][1];
+          if (poly[i][1] > yMax) yMax = poly[i][1];
+        }
+        var box = wl.ax === 'x'
+          ? { x0: aMin, y0: yMin, z0: wl.line - t / 2, x1: aMax, y1: yMax, z1: wl.line + t / 2 }
+          : { x0: wl.line - t / 2, y0: yMin, z0: aMin, x1: wl.line + t / 2, y1: yMax, z1: aMax };
+        addCollider(box, LAYERS.BUILDING, { noCover: true });
+      }
+      function buildBreach(wl, matKey, bfl, topB, yFl, wj, flr) {
+        var x0 = bfl.oL, x1 = bfl.oR, bw = x1 - x0;
+        var yLo = yFl + RNG.range(rb, 0.58, 0.86);
+        var yHi = Math.min(yFl + RNG.range(rb, 2.30, 2.54), topB - 0.20);
+        if (bw < 0.9 || yHi - yLo < 1.15) return false;
+        wallSolid(wl, matKey, x0, x1, yFl, yLo, t, null);
+        wallSolid(wl, matKey, x0, x1, yHi, topB, t, null);
+
+        var minSide = yLo + 0.58, maxSide = yHi - 0.58, spanS = maxSide - minSide;
+        if (spanS > 0) {
+          for (var side = 0; side < 2; side++) {
+            var sc = (spanS > 0.52 && rb() < 0.7) ? 2 : 1;
+            for (var sk = 0; sk < sc; sk++) {
+              var syc, shh;
+              if (sc === 2) {
+                shh = RNG.range(rb, 0.07, 0.11);
+                syc = sk === 0
+                  ? minSide + spanS * RNG.range(rb, 0.05, 0.20)
+                  : maxSide - spanS * RNG.range(rb, 0.05, 0.20);
+              } else {
+                shh = RNG.range(rb, 0.10, 0.19);
+                syc = RNG.range(rb, minSide, maxSide);
+              }
+              var sya = Math.max(yLo + 0.04, syc - shh), syb = Math.min(yHi - 0.04, syc + shh);
+              if (syb - sya < 0.10) continue;
+              var sdep = RNG.range(rb, 0.10, Math.min(0.36, bw * 0.24));
+              var sapy = Math.min(syb - 0.03, Math.max(sya + 0.03, (sya + syb) * 0.5 + RNG.range(rb, -0.07, 0.07)));
+              if (side === 0) addBreachTooth(wl, matKey, [[x0, sya], [x0 + sdep, sapy], [x0, syb]]);
+              else addBreachTooth(wl, matKey, [[x1, sya], [x1 - sdep, sapy], [x1, syb]]);
+            }
+          }
+        }
+
+        var bc = 1 + (rb() < 0.55 ? 1 : 0);
+        for (var btk = 0; btk < bc; btk++) {
+          var bsl = bw / bc, bs0 = x0 + bsl * btk;
+          var btw = bsl * RNG.range(rb, 0.46, 0.76);
+          var btc = bs0 + bsl * RNG.range(rb, 0.25, 0.75) + RNG.range(rb, -bsl * 0.08, bsl * 0.08);
+          btc = Math.min(bs0 + bsl - btw / 2 - 0.04, Math.max(bs0 + btw / 2 + 0.04, btc));
+          var bxa = btc - btw / 2, bxb = btc + btw / 2;
+          var bdep = RNG.range(rb, 0.12, 0.34);
+          var bax = Math.min(bxb - 0.04, Math.max(bxa + 0.04, btc + RNG.range(rb, -btw * 0.22, btw * 0.22)));
+          addBreachTooth(wl, matKey, [[bxa, yLo], [bxb, yLo], [bax, yLo + bdep]]);
+        }
+
+        var tc = 1 + (rb() < 0.55 ? 1 : 0);
+        for (var ttk = 0; ttk < tc; ttk++) {
+          var tsl = bw / tc, ts0 = x0 + tsl * ttk;
+          var ttw = tsl * RNG.range(rb, 0.42, 0.74);
+          var ttc = ts0 + tsl * RNG.range(rb, 0.25, 0.75) + RNG.range(rb, -tsl * 0.08, tsl * 0.08);
+          ttc = Math.min(ts0 + tsl - ttw / 2 - 0.04, Math.max(ts0 + ttw / 2 + 0.04, ttc));
+          var txa = ttc - ttw / 2, txb = ttc + ttw / 2;
+          var tdep = RNG.range(rb, 0.14, 0.38);
+          var tax = Math.min(txb - 0.04, Math.max(txa + 0.04, ttc + RNG.range(rb, -ttw * 0.22, ttw * 0.22)));
+          addBreachTooth(wl, matKey, [[txa, yHi], [tax, yHi - tdep], [txb, yHi]]);
+        }
+
+        var am = (x0 + x1) / 2;
+        breachList.push({
+          wall: wj, floor: flr, ax: wl.ax, out: wl.out,
+          x: wl.ax === 'x' ? am : wl.line,
+          z: wl.ax === 'x' ? wl.line : am,
+          y0: yLo, y1: yHi, y: (yLo + yHi) / 2,
+          a0: x0, a1: x1
+        });
+        return true;
       }
 
       // ----- разметка стен: простенки и пролёты с проёмами (геометрия — по этажам ниже) -----
@@ -557,6 +642,20 @@ window.City = (function () {
         for (var wj = 0; wj < 4; wj++) {
           var wlj = walls[wj], lay = layout[wj];
           var segsJ = wallTop[wj][flr];
+          var breachBi = -1;
+          if (flr >= 1 && breachCount < breachMax) {
+            var candB = [];
+            for (var cbi = 0; cbi < lay.bays.length; cbi++) {
+              if (!aliveBay[wj][cbi]) continue;
+              var cbf = lay.bays[cbi].floors[flr];
+              if (!cbf || cbf.cut < yFl + 2.72) continue;
+              if (lineSlabFrac(slabRects[flr], wlj, cbf.oL, cbf.oR) < 0.5) continue;
+              candB.push(cbi);
+            }
+            if (candB.length) {
+              if (breachCount === 0 || rb() < 0.42) breachBi = candB[(rb() * candB.length) | 0];
+            }
+          }
           for (var pi2 = 0; pi2 < lay.piers.length; pi2++) {
             var pr = lay.piers[pi2];
             if (!alivePier[wj][pi2]) continue;
@@ -573,6 +672,11 @@ window.City = (function () {
             if (!bfl || bfl.cut <= yFl + 0.02) { aliveBay[wj][bi] = false; continue; }
             if (flr > 0 && lineSlabFrac(slabRects[flr], wlj, bfl.oL, bfl.oR) < 0.5) { aliveBay[wj][bi] = false; continue; }
             var topB = Math.min(yCeil, bfl.cut);
+            if (bi === breachBi && topB >= yFl + 2.72 && buildBreach(wlj, wallMat, bfl, topB, yFl, wj, flr)) {
+              segsJ.push({ a0: bfl.oL, a1: bfl.oR, top: topB });
+              breachCount++;
+              continue;
+            }
             if (bfl.kind === 'blind') {
               wallSolid(wlj, wallMat, bfl.oL, bfl.oR, yFl, topB, t, null);
               if (bfl.graf) addGraffiti(wlj, bfl.bayMid, yFl + 1.3, bfl.gw, bfl.gh, wlj.line, t);
@@ -789,6 +893,7 @@ window.City = (function () {
         x: px, z: pz, w: w, d: d, dmg: dmg, y: yBase, y0: Y0,
         floors: nStoreys, storeys: nStoreys, attic: hasAttic, roofSegs: roofQuads,
         top: roofTopY, levels: nLevels,
+        breaches: breachCount, breachList: breachList,
         stairX0: px - dir0 * RUN / 2, stairDir: dir0, stairSide: side0
       });
     }
