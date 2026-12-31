@@ -18,7 +18,7 @@
 //  вкладку AudioSys.resume() продолжает контекст с того же места.
 // ============================================================
 window.AudioSys = (function () {
-  var ctx = null, master = null, hum = null, started = false;
+  var ctx = null, master = null, hum = null, started = false, wantRunning = true, resumeTimer = null, resumePending = false;
 
   // ---- настройки из CFG.audio (audio.js подключается после config.js) ----
   var cfgA = (window.CFG && window.CFG.audio) || {};
@@ -43,6 +43,12 @@ window.AudioSys = (function () {
   };
   var gunVoiceCount = Math.max(1, gunCfg.voices | 0 || 5);
   var gunPool = {};          // key -> { voices:[Audio], next, failed, played, last }
+  var gunGestureHooked = false;
+
+  function poolAllFailed(p) {
+    for (var i = 0; i < p.voices.length; i++) if (!p.voices[i]._failed) return false;
+    return true;
+  }
 
   function ensureGunPool(key) {
     if (!gunEnabled || !gunFiles[key]) return null;
@@ -53,28 +59,100 @@ window.AudioSys = (function () {
       var a = new window.Audio();
       a.preload = 'auto';
       a.src = gunDir + gunFiles[key];
-      (function (pool) {
-        a.addEventListener('error', function () { pool.failed = true; });
-      })(p);
+      (function (voice, pool) {
+        voice.addEventListener('error', function () {
+          voice._failed = true;
+          pool.failed = poolAllFailed(pool);
+        });
+      })(a, p);
       p.voices.push(a);
     }
     gunPool[key] = p;
     return p;
   }
 
+  // Создаём пулы заранее (в жесте «ИГРАТЬ»), чтобы mp3 успели загрузиться
+  // до первых выстрелов, а не догоняли воспроизведение уже в бою.
+  function preloadGuns() {
+    if (!gunEnabled) return;
+    for (var k in gunFiles) ensureGunPool(k);
+  }
+
+  // Разблокировка HTMLAudio в жесте пользователя (Safari/iOS и строгие
+  // autoplay-политики): короткий беззвучный play/pause для каждого голоса.
+  function unlockGuns() {
+    for (var k in gunPool) {
+      var p = gunPool[k];
+      if (!p) continue;
+      for (var i = 0; i < p.voices.length; i++) {
+        (function (v) {
+          if (!v.paused || v._failed || v._unlocking) return;
+          v._unlocking = true;
+          v.muted = true;
+          var pr = null;
+          try { pr = v.play(); } catch (e) { v.muted = false; v._unlocking = false; return; }
+          if (pr && pr.then) {
+            pr.then(function () {
+              v._unlocking = false;
+              if (!v.muted) return; // голос уже задействован настоящим выстрелом
+              v.muted = false;
+              try { v.pause(); v.currentTime = 0; } catch (e) {}
+            }, function () {
+              v.muted = false;
+              v._unlocking = false;
+            });
+          } else {
+            v.muted = false;
+            v._unlocking = false;
+            try { v.pause(); v.currentTime = 0; } catch (e) {}
+          }
+        })(p.voices[i]);
+      }
+    }
+  }
+
+  function hookGunGesture() {
+    if (gunGestureHooked) return;
+    gunGestureHooked = true;
+    var h = function () {
+      window.removeEventListener('pointerdown', h, true);
+      window.removeEventListener('keydown', h, true);
+      gunGestureHooked = false;
+      unlockGuns();
+      ensureRunning();
+    };
+    window.addEventListener('pointerdown', h, true);
+    window.addEventListener('keydown', h, true);
+  }
+
   // true — звук запущен из файла; false — файла нет/ошибка → процедурный синтез
-  function playGun(key, gain) {
+  function playGun(key, gain, fallback) {
     var p = ensureGunPool(key);
     if (!p || p.failed) return false;
-    var v = p.voices[p.next];
-    p.next = (p.next + 1) % p.voices.length;
+    var v = null, tries = 0;
+    while (tries < p.voices.length) {
+      var cand = p.voices[p.next];
+      p.next = (p.next + 1) % p.voices.length;
+      tries++;
+      if (!cand._failed) { v = cand; break; }
+    }
+    if (!v) { p.failed = true; return false; }
     try { v.pause(); v.currentTime = 0; } catch (e) {}
+    v.muted = false;
     v.volume = Math.max(0, Math.min(1, (gain === undefined ? 1 : gain) * sfxVolume));
     var pr = null;
-    try { pr = v.play(); } catch (e) { return false; }
+    try { pr = v.play(); } catch (e) { hookGunGesture(); return false; }
     if (pr && pr.catch) {
       pr.catch(function (err) {
-        if (err && err.name === 'NotSupportedError') p.failed = true;
+        var name = err && err.name;
+        if (name === 'NotSupportedError') {
+          v._failed = true;
+          p.failed = poolAllFailed(p);
+          if (fallback) fallback();
+        } else if (name === 'NotAllowedError') {
+          hookGunGesture();
+          if (fallback) fallback();
+        }
       });
     }
     p.played++;
@@ -102,9 +180,10 @@ window.AudioSys = (function () {
   }
 
   function init() {
-    if (started) return;
+    if (started) { ensureRunning(); return; }
+    started = true;
+    preloadGuns();
     try {
-      started = true;
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
@@ -139,6 +218,8 @@ window.AudioSys = (function () {
       lfo.connect(lg); lg.connect(wg.gain);
       lfo.start();
     } catch (e) { ctx = null; hum = null; }
+    ensureRunning();
+    unlockGuns();
   }
 
   function clamp01(v) { v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
@@ -161,11 +242,58 @@ window.AudioSys = (function () {
   // suspend останавливает ветер, гул и синтез (позиция не теряется), разовые
   // mp3-выстрелы тоже ставятся на паузу (следующий выстрел перемотает голос
   // в начало). resume продолжает контекст с того же места.
+  function scheduleResume() {
+    if (resumeTimer) return;
+    var stable = 0, tries = 0;
+    resumeTimer = setInterval(function () {
+      tries++;
+      if (!wantRunning || !ctx || ctx.state === 'closed' || tries > 100) {
+        clearInterval(resumeTimer); resumeTimer = null; return;
+      }
+      if (ctx.state === 'running') {
+        if (++stable >= 8) { clearInterval(resumeTimer); resumeTimer = null; }
+        return;
+      }
+      stable = 0;
+      doResume();
+    }, 40);
+  }
+  function doResume(force) {
+    if (!ctx || ctx.state === 'closed' || !ctx.resume) return;
+    if (resumePending && !force) return;
+    resumePending = true;
+    try {
+      var pr = ctx.resume();
+      if (pr && pr.then) {
+        pr.then(function () {
+          resumePending = false;
+          if (wantRunning && ctx && ctx.state !== 'running' && ctx.state !== 'closed') scheduleResume();
+        }, function () {
+          resumePending = false;
+          if (wantRunning) scheduleResume();
+        });
+      } else {
+        resumePending = false;
+        if (pr && pr.catch) pr.catch(function () {});
+      }
+    } catch (e) { resumePending = false; }
+  }
+  function ensureRunning() {
+    wantRunning = true;
+    if (!ctx || ctx.state === 'closed') return;
+    doResume(true);
+    scheduleResume();
+  }
   function pause() {
+    wantRunning = false;
     if (ctx && ctx.state === 'running' && ctx.suspend) {
       try {
         var pr = ctx.suspend();
-        if (pr && pr.catch) pr.catch(function () {});
+        if (pr && pr.then) {
+          pr.then(function () {
+            if (wantRunning) { doResume(true); scheduleResume(); }
+          }, function () {});
+        } else if (pr && pr.catch) pr.catch(function () {});
       } catch (e) {}
     }
     for (var k in gunPool) {
@@ -177,20 +305,23 @@ window.AudioSys = (function () {
       }
     }
   }
-  function resume() {
-    if (ctx && ctx.state === 'suspended' && ctx.resume) {
-      try {
-        var pr = ctx.resume();
-        if (pr && pr.catch) pr.catch(function () {});
-      } catch (e) {}
-    }
-  }
+  function resume() { ensureRunning(); }
   function ctxState() { return ctx ? ctx.state : null; }
 
   if (typeof document !== 'undefined' && document.addEventListener) {
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) pause(); else resume();
     });
+  }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    var unlockOnGesture = function () {
+      if (wantRunning && ctx && ctx.state !== 'closed') {
+        doResume(true);
+        scheduleResume();
+      }
+    };
+    window.addEventListener('pointerdown', unlockOnGesture, true);
+    window.addEventListener('keydown', unlockOnGesture, true);
   }
 
   // ---- громкость генератора гула (зависит только от здоровья игрока) ----
@@ -270,14 +401,9 @@ window.AudioSys = (function () {
     o.start(); o.stop(ctx.currentTime + dur + 0.02);
   }
 
-  // kind: rifle | assault | pistol | shotgun; gain 0..1 (дистанция)
-  function shot(kind, gain) {
-    var g = Math.max(0.1, Math.min(1, gain === undefined ? 1 : gain));
-    // импульс fresnel-ободка на оружии при выстреле (в т.ч. если звук ещё не запущен)
-    if (window.GunMats && window.GunMats.pulse) window.GunMats.pulse(0.5 + 0.4 * g);
-    // озвучка из mp3/guns/ (если файл недоступен — процедурный синтез ниже)
-    if (playGun(kind, g)) return;
+  function synthShot(kind, g) {
     if (!ctx) return;
+    if (ctx.state === 'suspended') doResume();
     if (kind === 'shotgun') {
       noiseBurst(0.26, 620, 0.6, 0.55 * g);
       noiseBurst(0.08, 1600, 1, 0.2 * g);
@@ -294,6 +420,16 @@ window.AudioSys = (function () {
       noiseBurst(0.05, 3800, 2, 0.14 * g);
       osc('square', 210, 70, 0.09, 0.22 * g);
     }
+  }
+
+  // kind: rifle | assault | pistol | shotgun; gain 0..1 (дистанция)
+  function shot(kind, gain) {
+    var g = Math.max(0.1, Math.min(1, gain === undefined ? 1 : gain));
+    // импульс fresnel-ободка на оружии при выстреле (в т.ч. если звук ещё не запущен)
+    if (window.GunMats && window.GunMats.pulse) window.GunMats.pulse(0.5 + 0.4 * g);
+    // озвучка из mp3/guns/; если браузер заблокировал файл — процедурный синтез
+    if (playGun(kind, g, function () { synthShot(kind, g); })) return;
+    synthShot(kind, g);
   }
 
   function enemyShot(kind, gain) {
@@ -329,11 +465,14 @@ window.AudioSys = (function () {
   }
 
   // щелчок пустого магазина (empty-patron.mp3; фолбэк — сухой клик)
-  function empty() {
-    if (playGun('empty', 1)) return;
+  function synthEmpty() {
     if (!ctx) return;
     noiseBurst(0.025, 2600, 3, 0.16);
     osc('square', 640, 220, 0.03, 0.05);
+  }
+  function empty() {
+    if (playGun('empty', 1, synthEmpty)) return;
+    synthEmpty();
   }
 
   function knife() { noiseBurst(0.15, 950, 2.5, 0.16); }
