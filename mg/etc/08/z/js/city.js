@@ -193,6 +193,21 @@ window.City = (function () {
     return out;
   }
 
+  // Отсечение выпуклого полигона [[a,y],...] горизонтальной прямой y >= yMin
+  function clipBottom(poly, yMin) {
+    var out = [];
+    for (var i = 0; i < poly.length; i++) {
+      var A = poly[i], B = poly[(i + 1) % poly.length];
+      var ain = A[1] >= yMin, bin = B[1] >= yMin;
+      if (ain) out.push(A);
+      if (ain !== bin) {
+        var t = (yMin - A[1]) / (B[1] - A[1]);
+        out.push([A[0] + (B[0] - A[0]) * t, yMin]);
+      }
+    }
+    return out;
+  }
+
   async function build(ctx, prog) {
     var T = ctx.T, CFG = ctx.CFG, noise = ctx.noise, grp = ctx.props;
     var claims = ctx.claims, addCollider = ctx.addCollider, heightAt = ctx.heightAt;
@@ -298,6 +313,9 @@ window.City = (function () {
       var breachMax = nStoreys >= 3 ? 6 : 4;
       var breachCount = 0;
       var breachList = [];
+      var rsl = RNG.rngAt(seed, px, pz, 'atticSlits');
+      var atticSlitCount = 0;
+      var atticSlitList = [];
 
       // стены: 0: -Z, 1: +Z (ax 'x'), 2: -X, 3: +X (ax 'z')
       // по всей внешней ширине (включая углы t×t), чтобы на углах не было щелей
@@ -408,6 +426,54 @@ window.City = (function () {
           a0: x0, a1: x1
         });
         return true;
+      }
+      function atticSlitDims(topCap) {
+        var top = RNG.range(rsl, 1.80, Math.min(1.86, topCap));
+        var lo = Math.min(RNG.range(rsl, 1.24, 1.34), top - 0.48);
+        return { y0: lo, y1: top };
+      }
+      function addSlitTooth(wl, matKey, line, thick, poly) {
+        SINK.prism(matKey, wl.ax, line, thick, poly);
+        var aMin = poly[0][0], aMax = poly[0][0], yMin = poly[0][1], yMax = poly[0][1];
+        for (var i = 1; i < poly.length; i++) {
+          if (poly[i][0] < aMin) aMin = poly[i][0];
+          if (poly[i][0] > aMax) aMax = poly[i][0];
+          if (poly[i][1] < yMin) yMin = poly[i][1];
+          if (poly[i][1] > yMax) yMax = poly[i][1];
+        }
+        var box = wl.ax === 'x'
+          ? { x0: aMin, y0: yMin, z0: line - thick / 2, x1: aMax, y1: yMax, z1: line + thick / 2 }
+          : { x0: line - thick / 2, y0: yMin, z0: aMin, x1: line + thick / 2, y1: yMax, z1: aMax };
+        addCollider(box, LAYERS.BUILDING, { noCover: true });
+      }
+      function atticSlitTeeth(wl, matKey, line, thick, a0, a1, yLo, yHi) {
+        var w = a1 - a0, h = yHi - yLo;
+        if (w < 0.56 || h < 0.42) return;
+        var cnt = h >= 0.54 && rsl() < 0.55 ? 2 : 1;
+        for (var side = 0; side < 2; side++) {
+          for (var k = 0; k < cnt; k++) {
+            var th = RNG.range(rsl, 0.055, 0.085);
+            var yc = cnt === 1
+              ? yLo + h * RNG.range(rsl, 0.38, 0.62)
+              : yLo + h * (k === 0 ? RNG.range(rsl, 0.20, 0.34) : RNG.range(rsl, 0.66, 0.80));
+            var ya = Math.max(yLo + 0.035, yc - th), yb = Math.min(yHi - 0.035, yc + th);
+            if (yb - ya < 0.075) continue;
+            var dep = RNG.range(rsl, 0.06, Math.min(0.115, w * 0.15));
+            var ym = (ya + yb) * 0.5;
+            if (side === 0) addSlitTooth(wl, matKey, line, thick, [[a0, ya], [a0 + dep, ym], [a0, yb]]);
+            else addSlitTooth(wl, matKey, line, thick, [[a1, ya], [a1, yb], [a1 - dep, ym]]);
+          }
+        }
+      }
+      function registerAtticSlit(wl, wallIdx, kind, line, a0, a1, y0, y1) {
+        var am = (a0 + a1) * 0.5;
+        atticSlitCount++;
+        atticSlitList.push({
+          wall: wallIdx, kind: kind, ax: wl.ax, out: wl.out,
+          x: wl.ax === 'x' ? am : line,
+          z: wl.ax === 'x' ? line : am,
+          y0: y0, y1: y1, y: (y0 + y1) * 0.5, a0: a0, a1: a1
+        });
       }
 
       // ----- разметка стен: простенки и пролёты с проёмами (геометрия — по этажам ниже) -----
@@ -756,18 +822,59 @@ window.City = (function () {
             var poly = [[ga0, Ytop], [ga1, Ytop], [ga1, Ytop + HK - GABLE_DROP], [gam, Yridge], [ga0, Ytop + HK - GABLE_DROP]];
             poly = clipTop(poly, cutG);
             if (poly.length >= 3) {
-              SINK.prism(wallMat, wlG.ax, lineG, tA, poly);
-              gableCut[gw] = cutG;
-              // коллайдер — по высоте карниза (выше всё равно не пройти)
               var cbh = Math.min(HK, cutG - Ytop);
-              if (cbh > 0.1) {
-                if (wlG.ax === 'x') addCollider({ x0: ga0, y0: Ytop, z0: lineG - tA / 2, x1: ga1, y1: Ytop + cbh, z1: lineG + tA / 2 }, LAYERS.BUILDING, null);
-                else addCollider({ x0: lineG - tA / 2, y0: Ytop, z0: ga0, x1: lineG + tA / 2, y1: Ytop + cbh, z1: ga1 }, LAYERS.BUILDING, null);
+              var gHasSlit = false, gsX0 = 0, gsX1 = 0, gsY0 = 0, gsY1 = 0;
+              if (cutG - Ytop >= 1.98 && ga1 - ga0 >= 2.2) {
+                var gd = atticSlitDims(Math.min(HK - GABLE_DROP - 0.02, cutG - Ytop - 0.18));
+                var gsw = RNG.range(rsl, 0.78, 0.94);
+                var gsc = gam + RNG.range(rsl, -0.22, 0.22);
+                gsX0 = Math.max(ga0 + 0.4, gsc - gsw / 2);
+                gsX1 = Math.min(ga1 - 0.4, gsc + gsw / 2);
+                if (gsX1 - gsX0 >= 0.6) {
+                  gHasSlit = true;
+                  gsY0 = Ytop + gd.y0;
+                  gsY1 = Ytop + gd.y1;
+                }
               }
+              if (gHasSlit) {
+                SINK.prism(wallMat, wlG.ax, lineG, tA, clipTop(poly, gsY0));
+                var gTopPoly = clipBottom(poly, gsY1);
+                if (gTopPoly.length >= 3) SINK.prism(wallMat, wlG.ax, lineG, tA, gTopPoly);
+                wBox(wlG, wallMat, ga0, gsX0, gsY0, gsY1, tA, lineG, null);
+                wBox(wlG, wallMat, gsX1, ga1, gsY0, gsY1, tA, lineG, null);
+                if (cbh > 0.1) {
+                  var gCol = function (xa, xb, ya, yb) {
+                    if (xb - xa < 0.02 || yb - ya < 0.02) return;
+                    if (wlG.ax === 'x') addCollider({ x0: xa, y0: ya, z0: lineG - tA / 2, x1: xb, y1: yb, z1: lineG + tA / 2 }, LAYERS.BUILDING, null);
+                    else addCollider({ x0: lineG - tA / 2, y0: ya, z0: xa, x1: lineG + tA / 2, y1: yb, z1: xb }, LAYERS.BUILDING, null);
+                  };
+                  gCol(ga0, ga1, Ytop, gsY0);
+                  gCol(ga0, gsX0, gsY0, gsY1);
+                  gCol(gsX1, ga1, gsY0, gsY1);
+                  gCol(ga0, ga1, gsY1, Ytop + cbh);
+                }
+                atticSlitTeeth(wlG, wallMat, lineG, tA, gsX0, gsX1, gsY0, gsY1);
+                registerAtticSlit(wlG, ridgeAlongX ? 2 + gw : gw, 'gable', lineG, gsX0, gsX1, gsY0, gsY1);
+              } else {
+                SINK.prism(wallMat, wlG.ax, lineG, tA, poly);
+                // коллайдер — по высоте карниза (выше всё равно не пройти)
+                if (cbh > 0.1) {
+                  if (wlG.ax === 'x') addCollider({ x0: ga0, y0: Ytop, z0: lineG - tA / 2, x1: ga1, y1: Ytop + cbh, z1: lineG + tA / 2 }, LAYERS.BUILDING, null);
+                  else addCollider({ x0: lineG - tA / 2, y0: Ytop, z0: ga0, x1: lineG + tA / 2, y1: Ytop + cbh, z1: ga1 }, LAYERS.BUILDING, null);
+                }
+              }
+              gableCut[gw] = cutG;
               // графити на целых фронтонах
               if (gfrac >= 0.72 && rr() < 0.6) {
                 var gpw = Math.min(2.4, shortSpan - 1.0), gph = Math.min(1.15, gpw * 0.48);
-                addGraffiti(wlG, gam, Ytop + HK * 0.52, gpw, gph, wlG.line, t);
+                var gcx = gam;
+                if (gHasSlit) {
+                  var gsm = (gsX0 + gsX1) * 0.5;
+                  var gdir = gsm > gam + 0.02 ? -1 : 1;
+                  gcx = gsm + gdir * ((gsX1 - gsX0) / 2 + gpw / 2 + 0.28);
+                  gcx = Math.max(ga0 + gpw / 2 + 0.2, Math.min(ga1 - gpw / 2 - 0.2, gcx));
+                }
+                addGraffiti(wlG, gcx, Ytop + HK * 0.52, gpw, gph, wlG.line, t);
               }
             }
           }
@@ -854,6 +961,7 @@ window.City = (function () {
             var profE = ew3 === 0 ? profE0 : profE1;
             var lineE = wlE.line + wlE.out * (t - tA) / 2;
             var mmE = modsE[ew3];
+            var emB = [];
             for (var e3 = 0; e3 < mmE.length; e3++) {
               var me = mmE[e3];
               var eFrac = profE(((me.a0 + me.a1) / 2 - wlE.a0) / wlE.L);
@@ -866,8 +974,43 @@ window.City = (function () {
                   if (hi > lo) covLen += hi - lo;
                 }
                 if (covLen > 0.02) eH = HK;
-                if (eH >= 0.25) wBox(wlE, wallMat, me.a0, me.a1, Ytop, Ytop + eH, tA, lineE, null);
               }
+              emB.push({ me: me, eH: eH });
+            }
+            var slitPick = [];
+            for (var st = 0; st < 2; st++) {
+              var targetA = wlE.a0 + wlE.L * (st === 0 ? 0.30 : 0.70);
+              var bestI = -1, bestD = 1e9;
+              for (var eb = 0; eb < emB.length; eb++) {
+                var em = emB[eb];
+                if (slitPick[eb] !== undefined || !em.me.ok || em.eH < 2.00) continue;
+                var mc = (em.me.a0 + em.me.a1) / 2;
+                var dd = Math.abs(mc - targetA);
+                if (dd < bestD) { bestD = dd; bestI = eb; }
+              }
+              if (bestI >= 0) slitPick[bestI] = targetA;
+            }
+            for (var e3b = 0; e3b < emB.length; e3b++) {
+              var meB = emB[e3b].me, eH2 = emB[e3b].eH;
+              if (!meB.ok || eH2 < 0.25) continue;
+              if (slitPick[e3b] !== undefined) {
+                var ld = atticSlitDims(Math.min(HK - 0.16, eH2 - 0.16));
+                var lsw = RNG.range(rsl, 0.76, 0.92);
+                var lsc = slitPick[e3b] + RNG.range(rsl, -0.16, 0.16);
+                var lsA0 = Math.max(meB.a0 + 0.35, lsc - lsw / 2);
+                var lsA1 = Math.min(meB.a1 - 0.35, lsc + lsw / 2);
+                if (lsA1 - lsA0 >= 0.62) {
+                  var lsY0 = Ytop + ld.y0, lsY1 = Ytop + ld.y1;
+                  wBox(wlE, wallMat, meB.a0, lsA0, Ytop, Ytop + eH2, tA, lineE, null);
+                  wBox(wlE, wallMat, lsA1, meB.a1, Ytop, Ytop + eH2, tA, lineE, null);
+                  wBox(wlE, wallMat, lsA0, lsA1, Ytop, lsY0, tA, lineE, null);
+                  wBox(wlE, wallMat, lsA0, lsA1, lsY1, Ytop + eH2, tA, lineE, null);
+                  atticSlitTeeth(wlE, wallMat, lineE, tA, lsA0, lsA1, lsY0, lsY1);
+                  registerAtticSlit(wlE, ridgeAlongX ? ew3 : 2 + ew3, 'eaves', lineE, lsA0, lsA1, lsY0, lsY1);
+                  continue;
+                }
+              }
+              wBox(wlE, wallMat, meB.a0, meB.a1, Ytop, Ytop + eH2, tA, lineE, null);
             }
           }
         }
@@ -894,6 +1037,7 @@ window.City = (function () {
         floors: nStoreys, storeys: nStoreys, attic: hasAttic, roofSegs: roofQuads,
         top: roofTopY, levels: nLevels,
         breaches: breachCount, breachList: breachList,
+        atticSlits: atticSlitCount, atticSlitList: atticSlitList,
         stairX0: px - dir0 * RUN / 2, stairDir: dir0, stairSide: side0
       });
     }

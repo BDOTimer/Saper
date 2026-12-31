@@ -835,7 +835,7 @@ window.EnemyWeapon = class EnemyWeapon {
   _singleShot(ctx) {
     const muzzle = this._aim(ctx, this.spec.spreadDeg, this._dir);
     ctx.combat.flash(muzzle, 0.45);
-    window.AudioSys.shot(this.type, this._gain(ctx, muzzle));
+    window.AudioSys.enemyShot(this.type, this._gain(ctx, muzzle));
     this._kick();
     const hit = ctx.combat.resolveShot(muzzle, this._dir, this.spec.range, this.enemy);
     this._finishShot(ctx, muzzle, hit, this.spec.range);
@@ -845,7 +845,7 @@ window.EnemyWeapon = class EnemyWeapon {
     const muzzle = this._aim(ctx, this.spec.spreadDeg, this._dir);
     const base = new THREE.Vector3().copy(this._dir);
     ctx.combat.flash(muzzle, 0.6);
-    window.AudioSys.shot('shotgun', this._gain(ctx, muzzle));
+    window.AudioSys.enemyShot('shotgun', this._gain(ctx, muzzle));
     this._kick();
     let playerHit = false, fx = 0;
     for (let i = 0; i < pellets; i++) {

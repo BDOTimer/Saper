@@ -236,7 +236,7 @@ window.AudioSys = (function () {
     };
   }
 
-  function noiseBurst(dur, freq, q, gain) {
+  function noiseBurst(dur, freq, q, gain, dest) {
     if (!ctx) return;
     var n = (ctx.sampleRate * dur) | 0;
     var b = ctx.createBuffer(1, n, ctx.sampleRate);
@@ -249,7 +249,7 @@ window.AudioSys = (function () {
     f.frequency.value = freq * (0.85 + Math.random() * 0.3);
     f.Q.value = q;
     var g = ctx.createGain(); g.gain.value = gain;
-    s.connect(f); f.connect(g); g.connect(master);
+    s.connect(f); f.connect(g); g.connect(dest || master);
     s.start();
   }
 
@@ -257,7 +257,7 @@ window.AudioSys = (function () {
   function land() { noiseBurst(0.16, 240, 1, 0.3); }
 
   // ---------- боевые звуки (процедурные, WebAudio) ----------
-  function osc(type, f0, f1, dur, gain) {
+  function osc(type, f0, f1, dur, gain, dest) {
     if (!ctx) return;
     var o = ctx.createOscillator();
     o.type = type;
@@ -266,7 +266,7 @@ window.AudioSys = (function () {
     var g = ctx.createGain();
     g.gain.setValueAtTime(gain, ctx.currentTime);
     g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + dur);
-    o.connect(g); g.connect(master);
+    o.connect(g); g.connect(dest || master);
     o.start(); o.stop(ctx.currentTime + dur + 0.02);
   }
 
@@ -293,6 +293,30 @@ window.AudioSys = (function () {
       noiseBurst(0.14, 1400, 0.7, 0.5 * g);
       noiseBurst(0.05, 3800, 2, 0.14 * g);
       osc('square', 210, 70, 0.09, 0.22 * g);
+    }
+  }
+
+  function enemyShot(kind, gain) {
+    if (!ctx) return;
+    var g = Math.max(0, Math.min(1, gain === undefined ? 0.35 : gain));
+    var lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = kind === 'shotgun' ? 520 : (kind === 'pistol' ? 900 : (kind === 'assault' ? 780 : 740));
+    lp.Q.value = 0.7;
+    lp.connect(master);
+    var v = 0.4 * g;
+    if (kind === 'shotgun') {
+      noiseBurst(0.26, 330, 0.7, 1.0 * v, lp);
+      osc('sine', 92, 42, 0.24, 0.8 * v, lp);
+    } else if (kind === 'pistol') {
+      noiseBurst(0.09, 1050, 0.9, 1.0 * v, lp);
+      osc('sine', 210, 95, 0.085, 0.55 * v, lp);
+    } else if (kind === 'assault') {
+      noiseBurst(0.10, 880, 0.85, 0.9 * v, lp);
+      osc('sine', 185, 80, 0.075, 0.55 * v, lp);
+    } else {
+      noiseBurst(0.13, 700, 0.8, 0.95 * v, lp);
+      osc('sine', 150, 66, 0.11, 0.6 * v, lp);
     }
   }
 
@@ -361,7 +385,7 @@ window.AudioSys = (function () {
 
   return {
     init: init, step: step, land: land, rumble: rumble, update: update,
-    shot: shot, empty: empty, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
+    shot: shot, enemyShot: enemyShot, empty: empty, knife: knife, knifeHit: knifeHit, hitTick: hitTick,
     kill: kill, hurt: hurt, enemyDown: enemyDown, playerDown: playerDown,
     swap: swap, pickup: pickup, rescue: rescue, missionFail: missionFail,
     setVolume: setVolume, getVolume: getVolume,
