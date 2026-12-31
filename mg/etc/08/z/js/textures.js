@@ -647,7 +647,11 @@ window.Mat = (function () {
         var x = 14 + r() * (s - 28);
         var h = s * (0.55 + r() * 0.45);
         var bend = (r() - 0.5) * 34;
-        g.strokeStyle = 'rgba(' + (120 + r() * 60 | 0) + ',' + (110 + r() * 55 | 0) + ',' + (55 + r() * 35 | 0) + ',' + (0.85 + r() * 0.15) + ')';
+        var brn = r() < 0.35;
+        var cr = brn ? 92 + r() * 22 : 84 + r() * 22;
+        var cg = brn ? 80 + r() * 18 : 92 + r() * 20;
+        var cb = brn ? 64 + r() * 16 : 74 + r() * 18;
+        g.strokeStyle = 'rgba(' + (cr | 0) + ',' + (cg | 0) + ',' + (cb | 0) + ',' + (0.85 + r() * 0.15) + ')';
         g.lineWidth = 2.4 + r() * 2.2;
         g.beginPath(); g.moveTo(x, s);
         g.quadraticCurveTo(x + bend * 0.4, s - h * 0.6, x + bend, s - h);
@@ -826,7 +830,7 @@ window.Mat = (function () {
         var r = window.RNG.mulberry32(seedV);
         g.clearRect(0, 0, s, s);
         g.lineCap = 'round';
-        var hueBase = dry ? 0.078 : 0.27;
+        var hueBase = dry ? 0.08 : 0.2;
         function leaf(x, y, len, wid, ang, lig, hue) {
           g.save();
           g.translate(x, y); g.rotate(ang);
@@ -834,11 +838,11 @@ window.Mat = (function () {
           g.lineWidth = 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(len * 0.22, 0); g.stroke();
           g.translate(len * 0.2, 0);
           var L = len * 0.8, W = wid;
-          var l0 = Math.max(0.08, lig * 0.8), l1 = Math.min(0.7, lig * 1.08);
+          var l0 = Math.max(0.055, lig * 0.52), l1 = Math.min(0.42, lig * 0.8);
           var grd = g.createLinearGradient(0, 0, L, 0);
-          grd.addColorStop(0, hsl(hue, dry ? 0.42 : 0.46, l0));
-          grd.addColorStop(0.55, hsl(hue, dry ? 0.5 : 0.56, l1));
-          grd.addColorStop(1, hsl(hue - 0.015, dry ? 0.44 : 0.5, l0));
+          grd.addColorStop(0, hsl(hue, dry ? 0.24 : 0.16, l0));
+          grd.addColorStop(0.55, hsl(hue, dry ? 0.3 : 0.22, l1));
+          grd.addColorStop(1, hsl(hue - 0.015, dry ? 0.26 : 0.18, l0));
           g.fillStyle = grd;
           g.beginPath(); g.moveTo(0, 0);
           g.bezierCurveTo(L * 0.25, -W, L * 0.72, -W * 0.82, L, 0);
@@ -878,7 +882,7 @@ window.Mat = (function () {
             var la = angBase + (r() < 0.5 ? 1 : -1) * (0.45 + r() * 1.0);
             var llen = s * (0.115 + r() * 0.075), lwid = llen * (0.29 + r() * 0.13);
             var hue = hueBase + (r() - 0.5) * 0.075;
-            if (dry && r() < 0.28) hue = 0.055 + r() * 0.035;
+            if (dry && r() < 0.28) hue = 0.06 + r() * 0.04;
             leaf(px, py, llen, lwid, la, 0.3 + r() * 0.2, hue);
           }
         }

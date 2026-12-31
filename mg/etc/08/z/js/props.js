@@ -242,9 +242,9 @@ window.Props = (function () {
 
     // Варианты ствола с ветвями (слитая геометрия, метрические UV коры).
     // kind: 0 — высокое живое, 1 — раскидистое живое, 2 — сухое, 3 — сухое корявое.
-    function makeTreeGeo(kind, r) {
-      var H = [7.4, 5.8, 5.0, 4.0][kind] * (0.92 + r() * 0.16);
-      var baseR = [0.3, 0.34, 0.25, 0.23][kind] * (0.9 + r() * 0.2);
+    function makeTreeGeo(kind, r, big) {
+      var H = [7.4, 5.8, 5.0, 4.0][kind] * (0.92 + r() * 0.16) * (big ? 1.12 : 1);
+      var baseR = [0.3, 0.34, 0.25, 0.23][kind] * (0.9 + r() * 0.2) * (big ? 1.18 : 1);
       var parts = [], anchors = [];
       var segs = 4;
       var segLen = H * 0.46 / segs;
@@ -261,64 +261,85 @@ window.Props = (function () {
       }
       var dry = kind >= 2;
       var nb = kind === 3 ? 2 : (2 + ((r() * 3) | 0));
+      if (big) nb += 3 + ((r() * 2) | 0);
+      var twigR = big ? 1.28 : 1;
       for (var b = 0; b < nb; b++) {
         var ang = r() * Math.PI * 2;
         var up = 0.35 + r() * 0.55;
         var bl = dry ? 1.2 + r() * 1.6 : 1.6 + r() * 1.9;
-        var sx = px, sy = py - r() * H * 0.12, sz = pz;
+        if (big) bl *= 1.28 + r() * 0.28;
+        var sx = px, sy = py - r() * H * (big ? 0.18 : 0.12), sz = pz;
         var bx = sx + Math.cos(ang) * bl, bz = sz + Math.sin(ang) * bl, by = sy + up * bl;
         parts.push({ x0: sx, y0: sy, z0: sz, x1: bx, y1: by, z1: bz, r0: rad * 0.62, r1: 0.03, radial: 5 });
-        if (r() < 0.5) {
+        if (r() < (big ? 0.85 : 0.5)) {
           var a2 = ang + (r() < 0.5 ? -1 : 1) * (0.5 + r() * 0.6);
-          var l2 = bl * (0.45 + r() * 0.3);
+          var l2 = bl * (0.45 + r() * 0.3 + (big ? 0.1 : 0));
           var ex = bx + Math.cos(a2) * l2, ez = bz + Math.sin(a2) * l2, ey = by + (0.25 + r() * 0.4) * l2;
           parts.push({ x0: bx, y0: by, z0: bz, x1: ex, y1: ey, z1: ez, r0: rad * 0.3, r1: 0.02, radial: 4 });
           bx = ex; by = ey; bz = ez;
+          if (big && r() < 0.6) {
+            var a3 = a2 + (r() < 0.5 ? -1 : 1) * (0.55 + r() * 0.5);
+            var l3 = l2 * (0.5 + r() * 0.25);
+            var fx = bx + Math.cos(a3) * l3, fz = bz + Math.sin(a3) * l3, fy = by + (0.2 + r() * 0.35) * l3;
+            parts.push({ x0: bx, y0: by, z0: bz, x1: fx, y1: fy, z1: fz, r0: rad * 0.16, r1: 0.015, radial: 4 });
+            anchors.push({ x: fx, y: fy, z: fz, r: (dry ? 0.5 + r() * 0.3 : 0.9 + r() * 0.45) * twigR });
+            bx = fx; by = fy; bz = fz;
+          }
         }
-        anchors.push({ x: bx, y: by, z: bz, r: dry ? 0.45 + r() * 0.35 : 0.85 + r() * 0.55 });
+        anchors.push({ x: bx, y: by, z: bz, r: (dry ? 0.45 + r() * 0.35 : 0.85 + r() * 0.55) * twigR });
       }
       if (!dry) {
-        anchors.push({ x: px, y: py + 0.5, z: pz, r: 1.25 + r() * 0.5 });
-        anchors.push({ x: px + (r() - 0.5) * 0.8, y: py + 0.9 + r() * 0.3, z: pz + (r() - 0.5) * 0.8, r: 1.0 + r() * 0.5 });
-        if (kind === 1) anchors.push({ x: -leanX * 3, y: py - 0.3, z: -leanZ * 3, r: 1.0 + r() * 0.4 });
+        anchors.push({ x: px, y: py + 0.5, z: pz, r: (1.25 + r() * 0.5) * twigR });
+        anchors.push({ x: px + (r() - 0.5) * 0.8, y: py + 0.9 + r() * 0.3, z: pz + (r() - 0.5) * 0.8, r: (1.0 + r() * 0.5) * twigR });
+        if (kind === 1) anchors.push({ x: -leanX * 3, y: py - 0.3, z: -leanZ * 3, r: (1.0 + r() * 0.4) * twigR });
+        if (big) {
+          anchors.push({ x: px + (r() - 0.5) * 1.2, y: py + 0.2 + r() * 0.4, z: pz + (r() - 0.5) * 1.2, r: (1.1 + r() * 0.4) * twigR });
+          anchors.push({ x: px + (r() - 0.5) * 1.4, y: py + 1.2 + r() * 0.4, z: pz + (r() - 0.5) * 1.4, r: (1.0 + r() * 0.45) * twigR });
+        }
       } else {
-        anchors.push({ x: px, y: py + 0.25, z: pz, r: 0.55 + r() * 0.3 });
+        anchors.push({ x: px, y: py + 0.25, z: pz, r: (0.55 + r() * 0.3) * twigR });
+        if (big) anchors.push({ x: px + (r() - 0.5) * 1.0, y: py + 0.7 + r() * 0.4, z: pz + (r() - 0.5) * 1.0, r: (0.75 + r() * 0.35) * twigR });
       }
       return { geo: mergeCylinders(parts), anchors: anchors, height: H, baseR: baseR };
     }
     var treeDefs = [];
-    for (var tv = 0; tv < 4; tv++) {
+    for (var tv = 0; tv < 8; tv++) {
       var rt = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0x7EE5 + tv, 0x51));
-      treeDefs.push(makeTreeGeo(tv, rt));
+      treeDefs.push(makeTreeGeo(tv % 4, rt, tv >= 4));
     }
     var trunkItems = [], leafGreenItems = [], leafDryItems = [];
     function leafCardColor(r, dry) {
-      if (dry) return new T.Color().setHSL(0.09 + r() * 0.05, 0.25 + r() * 0.2, 0.72 + r() * 0.18);
-      return new T.Color().setHSL(0.2 + r() * 0.1, 0.2 + r() * 0.25, 0.66 + r() * 0.22);
+      if (dry) return new T.Color().setHSL(0.07 + r() * 0.03, 0.14 + r() * 0.14, 0.4 + r() * 0.14);
+      return new T.Color().setHSL(0.17 + r() * 0.045, 0.08 + r() * 0.12, 0.36 + r() * 0.14);
     }
     function plantTree(x, z, r) {
-      var vIdx = r() < 0.42 ? (2 + ((r() * 2) | 0)) : ((r() * 2) | 0);
+      var bigCrown = r() < 0.2;
+      var kind = r() < 0.42 ? (2 + ((r() * 2) | 0)) : ((r() * 2) | 0);
+      var vIdx = bigCrown ? 4 + kind : kind;
       var def = treeDefs[vIdx];
-      var dry = vIdx >= 2;
+      var dry = kind >= 2;
+      var crownW = bigCrown ? 1.18 + r() * 0.18 : 1;
+      var crownH = bigCrown ? 1.1 + r() * 0.12 : 1;
       var sc = window.RNG.range(r, 0.85, 1.25);
       var yB = heightAt(x, z);
       var ry = r() * 6.28;
       trunkItems.push({ x: x, y: yB - 0.08, z: z, sx: sc, sy: sc, sz: sc, ry: ry, v: vIdx, c: new T.Color(0.82 + r() * 0.18, 0.82 + r() * 0.18, 0.78 + r() * 0.18) });
       boxCollider(x, yB, z, 0.5 * sc + 0.22, def.height * sc * 0.9, 0.5 * sc + 0.22);
-      addShadow(x, z, 1.5 + def.baseR * 3 * sc);
+      addShadow(x, z, (1.5 + def.baseR * 3 * sc) * (bigCrown ? 1.3 : 1));
       var cy = Math.cos(ry), sy = Math.sin(ry);
       for (var ai = 0; ai < def.anchors.length; ai++) {
         var an = def.anchors[ai];
-        var wx = an.x * sc, wy = an.y * sc, wz = an.z * sc;
+        var wx = an.x * sc * crownW, wy = an.y * sc * crownH, wz = an.z * sc * crownW;
         var rx2 = wx * cy + wz * sy, rz2 = -wx * sy + wz * cy;
         var nCards = dry ? (1 + (r() < 0.35 ? 1 : 0)) : 2 + (r() < 0.5 ? 1 : 0);
+        if (bigCrown) nCards += 1;
         for (var ci = 0; ci < nCards; ci++) {
-          var off = an.r * sc * 0.55;
+          var off = an.r * sc * 0.55 * crownW;
           var lx = x + rx2 + (r() - 0.5) * 2 * off;
           var ly = yB + wy + (r() - 0.5) * 1.4 * off;
           var lz = z + rz2 + (r() - 0.5) * 2 * off;
           var q = new T.Quaternion().setFromEuler(new T.Euler((r() - 0.5) * 1.6, r() * 6.28, (r() - 0.5) * 1.6));
-          var cardS = an.r * sc * (1.15 + r() * 0.55);
+          var cardS = an.r * sc * (1.15 + r() * 0.55) * crownW;
           var item = { x: lx, y: ly, z: lz, q: q, sx: cardS, sy: cardS, sz: 1, c: leafCardColor(r, dry) };
           if (dry) leafDryItems.push(item); else leafGreenItems.push(item);
         }
@@ -451,10 +472,14 @@ window.Props = (function () {
           if (veg(x, z) < 0.42) continue;
           if (distRoad(x, z) < 0.8) continue;
           if (claims.hits(x, z, 0.25, true)) continue;
+          var gh = rG(), gs = rG(), gl = rG();
+          var gc = new T.Color();
+          if (gh < 0.34) gc.setHSL(0.07 + gh * 0.12, 0.12 + gs * 0.14, 0.38 + gl * 0.12);
+          else gc.setHSL(0.17 + (gh - 0.34) * 0.08, 0.08 + gs * 0.12, 0.38 + gl * 0.12);
           items.push({
             x: x - gx, y: heightAt(x, z), z: z - gz,
             ry: rG() * 3.14, sx: 0.7 + rG() * 0.9, sy: 0.7 + rG() * 0.8, sz: 1,
-            c: new T.Color().setHSL(0.13 + rG() * 0.05, 0.28 + rG() * 0.2, 0.28 + rG() * 0.14)
+            c: gc
           });
         }
         cellsDone++;

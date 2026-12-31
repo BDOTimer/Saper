@@ -408,11 +408,11 @@ body.playing .eq i{animation-play-state:running}
         <input type="range" id="sFog" min="0" max="2" step="0.05" value="1"></label>
       <label class="switch"><input type="checkbox" id="tBars" checked><span class="knob"></span><span class="sw-name">Кольцо спектра и аура</span></label>
     </div>
-    <div class="group"><div class="group-title">Камера</div>
-      <label class="switch"><input type="checkbox" id="tRotate" checked><span class="knob"></span><span class="sw-name">Автовращение</span></label>
+    <div class="group"><div class="group-title">Сцена и камера</div>
+      <label class="switch"><input type="checkbox" id="tRotate" checked><span class="knob"></span><span class="sw-name">Вращение ёлки и кольца</span></label>
       <label class="ctl" style="--ac:#b6ff3d"><span class="ctl-top"><span class="ctl-name">Скорость вращения</span><output id="vRot">1.00</output></span>
         <input type="range" id="sRot" min="0" max="2" step="0.05" value="0.5"></label>
-      <label class="switch"><input type="checkbox" id="tPodium" checked><span class="knob"></span><span class="sw-name">Подиум всегда слева</span></label>
+      <label class="switch"><input type="checkbox" id="tKids" checked><span class="knob"></span><span class="sw-name">Танцоры с подиумом</span></label>
       <label class="select-row"><span class="ctl-name">Качество</span><span class="select"><select id="selQuality">
         <option value="auto">Авто</option><option value="high">Высокое</option><option value="med">Среднее</option><option value="low">Низкое</option>
       </select></span></label>
@@ -542,7 +542,7 @@ const THEMES={
   carnival:{pal:['#ff2e63','#ffe14b','#2effd5','#ff6bff','#6b9bff','#a5ff4b','#ff9a3d','#4bd0ff'],anchors:['#ffe14b','#ff2e63','#2effd5'],aur:['#ff6bff','#2effd5'],ring:['#6b9bff','#ff9a3d']},
   gold:{pal:['#ffc24b','#ff9a3d','#ffdf8a','#ff6b5c','#ffe9c9','#e8b4ff','#ffd23d','#ff8a6b'],anchors:['#ffc24b','#ff6b5c','#ffdf8a'],aur:['#ffb84b','#ff5c8a'],ring:['#e8b4ff','#ff9a3d']}
 };
-const VIS_DEFAULT={brightness:.08,bloom:0.1,garland:2,pulse:2,waveAmp:2,aurora:2,snow:coarse?1100:3200,fog:0.7,bars:true,rotate:!reduced,rotSpeed:1.0,theme:'polar',quality:'auto',podFollow:true};
+const VIS_DEFAULT={brightness:.25,bloom:1,garland:1,pulse:1,waveAmp:1,aurora:1,snow:coarse?1100:1600,fog:1,bars:true,rotate:!reduced,rotSpeed:.5,theme:'polar',quality:'auto',kids:true};
 let VIS={...VIS_DEFAULT};
 const PSTATE={volume:.8,muted:false,shuffle:false,repeat:'off'};
 try{
@@ -762,7 +762,7 @@ void main(){
 ground.rotation.x=-Math.PI/2;ground.frustumCulled=false;scene.add(ground);
 
 /* аура кольца — мягкое разноцветное свечение над землёй */
-const aura=new THREE.Mesh(new THREE.RingGeometry(4.9,7.9,128,1),makeMat(
+const aura=new THREE.Mesh(new THREE.RingGeometry(4.9,7.5,128,1),makeMat(
 `varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
 `varying vec2 vP;
 void main(){
@@ -1166,7 +1166,7 @@ giftPairs.forEach((pair,i)=>{
   box.position.y=h/2;
   const bow=new THREE.Mesh(bowGeo,makeMat(GIFT_VS,BOW_FS,{uRib:uni.uRib}));
   bow.position.y=h;bow.scale.setScalar(Math.min(1,w*1.4));
-  grp.add(box,bow);scene.add(grp);
+  grp.add(box,bow);tree.add(grp);
 });
 
 /* ============================== SPECTRUM BARS (разноцветные, вращающийся спектр) ============================== */
@@ -1202,7 +1202,7 @@ for(let k=0;k<BAR_N;k++){
   dummy.updateMatrix();bars.setMatrixAt(k,dummy.matrix);barT[k]=t;
 }
 barGeo.setAttribute('aT',new THREE.InstancedBufferAttribute(barT,1));
-scene.add(bars);
+tree.add(bars);
 
 /* ============================== SNOW ============================== */
 const SNOW_MAX=3000;
@@ -1283,7 +1283,7 @@ void main(){
   vec3 c=mix(uFlashC,vec3(1.,.95,.85),.4*(1.-along));
   gl_FragColor=vec4(c*a*1.6,a);
 }`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
-beams.position.set(0,8.05,0);beams.frustumCulled=false;scene.add(beams);
+beams.position.set(0,8.05,0);beams.frustumCulled=false;tree.add(beams);
 /* ударная волна от звезды на каждую долю */
 const shock=new THREE.Mesh(new THREE.RingGeometry(.7,1,48),makeMat(`
 varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
@@ -1302,7 +1302,7 @@ void main(){
   float a=f*(.03+uSwell*.08+uFlash*.1);
   gl_FragColor=vec4(mix(uAurA,uFlashC,.7)*a*1.2,a);
 }`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
-shell.scale.set(1,1.12,1);shell.position.y=3.9;shell.frustumCulled=false;scene.add(shell);
+shell.scale.set(1,1.12,1);shell.position.y=4.3;shell.frustumCulled=false;scene.add(shell);
 /* три прожекторных луча из-под ёлки */
 const coneGeo=new THREE.CylinderGeometry(1.5,.1,16,16,1,true);coneGeo.translate(0,8,0);
 const cones=[];
@@ -1315,7 +1315,7 @@ void main(){
   float a=pow(1.-vUv.y,2.2)*pow(ndv,1.8)*(.006+uFlash*.05);
   gl_FragColor=vec4(uCone*a*1.4,a);
 }`,{uCone:{value:new THREE.Color('#ffffff')}},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide}));
-  c.position.set(Math.cos(i/3*6.283+.5)*3.3,0,Math.sin(i/3*6.283+.5)*3.3);c.frustumCulled=false;scene.add(c);cones.push(c);
+  c.position.set(Math.cos(i/3*6.283+.5)*3.3,0,Math.sin(i/3*6.283+.5)*3.3);c.frustumCulled=false;tree.add(c);cones.push(c);
 }
 
 /* ============================== ТАНЦОРЫ (в такт музыке) ============================== *//* ================= DANCERS: procedural kid models + beat-synced dance ================= */
@@ -1501,67 +1501,110 @@ function makeDancerSpecs(){
   return {boy,girl};
 }
 
-/* ============================== ПОДИУМ ============================== */
-/* круглый приподнятый подиум слева от ёлки. По умолчанию «привязан» к ракурсу камеры — всегда остаётся
-   слева на экране и не облетает ёлку при автоповороте; вокруг своей оси не вращается.
-   Ставится снаружи кольца спектра, чтобы не задевать бары и подарки. Пульсирует светом в такт. */
-const POD_R=2.3,POD_H=.55,POD_D=8.9;
-const POD_LOCAL=[new THREE.Vector3(.95,0,-.25),new THREE.Vector3(-.85,0,.4)];
-const stage=new THREE.Group();scene.add(stage);
+/* ============================== ПОДИУМ ЁЛКИ (круглый, с анимированной аурой) ============================== */
+/* Ёлка с кольцом визуализации стоит на круглом подиуме. Подиум и земля неподвижны — вращается сам центр
+   (группа tree: ёлка, шары, кольцо спектра, подарки, лучи). Аура — вращающиеся веера света, спектр-кольцо,
+   LED-кромка и «юбка» бегущего света вокруг подиума; всё пульсирует в такт. */
+const POD_R=7.6,POD_H=.55;
 const podTopMat=makeMat(`
 varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
 varying vec2 vUv;
 void main(){
-  vec2 q=vUv-.5;float r=length(q)*2.;float ang=atan(q.y,q.x);
-  vec3 col=vec3(.02,.035,.07)+vec3(.03,.05,.1)*(1.-r);
-  /* светящиеся концентрические кольца */
-  float rings=exp(-pow((r-.38)/.025,2.))+exp(-pow((r-.66)/.025,2.))+exp(-pow((r-.93)/.03,2.));
+  vec2 q=vUv-.5;float rr=length(q)*2.;float r=rr*7.6;float ang=atan(q.y,q.x);
+  vec3 col=vec3(.02,.035,.07)+vec3(.03,.05,.1)*(1.-rr);
+  /* аура: вращающиеся веера света в двух зонах */
+  float fA=pow(.5+.5*sin(ang*9.-uTime*1.4),3.),fB=pow(.5+.5*sin(ang*14.+uTime*1.1+2.),4.);
+  float zone=smoothstep(3.0,3.6,r)*(1.-smoothstep(5.4,6.0,r))+smoothstep(6.9,7.2,r)*(1.-smoothstep(7.3,7.55,r));
+  vec3 fc=palMix(ang/6.2831853+.5+uTime*.02);
+  col+=fc*(fA*.35+fB*.25)*zone*(.22+uEnergy*.4+uFlash*.6);
+  /* кольцо спектра */
+  float u=ang/6.2831853+.5;
+  float amp=bandAt(u);amp=mix(.12+.08*sin(u*40.+uTime*2.),amp,uLive);
+  vec3 rc=mix(palMix(u+uTime*.02),uFlashC,uBeat*.5);
+  float core=exp(-pow((r-6.2)/.30,2.));float halo=exp(-pow((r-6.2)/1.25,2.));
+  col+=rc*(core*(.35+amp*3.2+uFlash*.35)+halo*(.10+amp*.9+uFlash*.1))*uBars;
+  /* тонкие кольца */
+  float rings=exp(-pow((r-3.3)/.04,2.))+exp(-pow((r-5.6)/.04,2.))+exp(-pow((r-7.3)/.04,2.));
+  col+=uFlashC*rings*(.3+uFlash*.6);
+  /* ударная волна от центра на каждую долю */
+  float wave=exp(-pow((r-(1.-uFlash)*7.6)/.35,2.))*uFlash*uFlash*.4;col+=uFlashC*wave;
+  col*=mix(.55,1.,smoothstep(.8,3.,r));
+  gl_FragColor=vec4(col,1.);
+}`);
+const podSide=new THREE.MeshStandardMaterial({color:0x0e1730,metalness:.55,roughness:.3});
+const podBody=new THREE.Mesh(new THREE.CylinderGeometry(POD_R,POD_R+.12,POD_H,96,1),[podSide,podTopMat,new THREE.MeshStandardMaterial({color:0x060a16})]);
+podBody.position.y=POD_H/2;scene.add(podBody);
+const POD_RIM_VS=`void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
+const podRim=new THREE.Mesh(new THREE.TorusGeometry(POD_R,.05,10,192),makeMat(POD_RIM_VS,`
+void main(){float a=.4+uFlash*.6;gl_FragColor=vec4(uFlashC*(.6+uFlash*1.8+uBeat*.4),a);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+podRim.rotation.x=Math.PI/2;podRim.position.y=POD_H;scene.add(podRim);
+const podRim2=new THREE.Mesh(new THREE.TorusGeometry(POD_R+.12,.035,8,192),makeMat(POD_RIM_VS,`
+void main(){gl_FragColor=vec4(mix(uPalB,uFlashC,.5)*(.25+uFlash*.5),.35);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+podRim2.rotation.x=Math.PI/2;podRim2.position.y=.05;scene.add(podRim2);
+/* аура-«юбка» вокруг подиума: бегущие по кругу волны света, пульс с битом */
+const podSkirt=new THREE.Mesh(new THREE.RingGeometry(POD_R,POD_R+3.2,160,1),makeMat(`
+varying vec2 vP;void main(){vP=position.xy;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vP;
+void main(){
+  float r=length(vP);float ang=atan(vP.y,vP.x);float u=ang/6.2831853+.5;
+  float flow=.5+.5*sin(ang*10.-uTime*1.6+r*.4);
+  float fall=1.-smoothstep(7.6,10.8,r);
+  float a=(.06+uFlash*.32+uSwell*.12)*fall*(.55+.45*flow);
+  vec3 c=mix(palMix(u+uTime*.03),uFlashC,.5);
+  gl_FragColor=vec4(c*a*1.2,a);
+}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
+podSkirt.rotation.x=-Math.PI/2;podSkirt.position.y=.06;podSkirt.frustumCulled=false;scene.add(podSkirt);
+/* центр поднимается на подиум; аура кольца едет вместе с ним */
+tree.add(aura);tree.position.y=POD_H;
+
+/* ============================== КАПЛЕВИДНЫЙ ПОДИУМ ТАНЦОРОВ (слева, «врастает» в подиум ёлки) ============================== */
+/* Неподвижен (не вращается вместе с ёлкой). Капля: круглая голова + хвост, уходящий под подиум ёлки. */
+const KD_R=2.3,KD_DC=11.0,KD_H=.5,KD_AZ=.62,KD_D=KD_DC-7.2;
+const kdHead=new THREE.Vector3(-Math.cos(KD_AZ)*KD_DC,0,Math.sin(KD_AZ)*KD_DC);
+const kdShape=(()=>{const R=KD_R,D=KD_D,al=Math.acos(R/D);const sh=new THREE.Shape();sh.moveTo(0,-D);sh.lineTo(-R*Math.sin(al),-R*Math.cos(al));
+  sh.absarc(0,0,R,-Math.PI/2-al,-Math.PI/2+al,true);sh.lineTo(0,-D);sh.closePath();return sh;})();
+const kdYaw=Math.PI/2+KD_AZ;
+const kdTopMat=makeMat(`
+varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
+varying vec2 vUv;
+void main(){
+  vec2 q=vUv;float r=length(q)/2.3;float ang=atan(q.y,q.x);
+  vec3 col=vec3(.03,.03,.05)+vec3(.04,.04,.07)*(1.-r);
+  float rings=exp(-pow((r-.42)/.03,2.))+exp(-pow((r-.72)/.03,2.))+exp(-pow((r-.95)/.035,2.));
   col+=uFlashC*rings*(.35+uFlash*1.1+uBeat*.3);
-  /* 16 цветных спиц */
-  float s=abs(fract(ang*16./6.2831853+.5)-.5);float spoke=smoothstep(.05,.0,s)*step(.3,r)*step(r,.97);
-  col+=palMix(ang/6.2831853+.5)*spoke*(.25+uFlash*.5);
-  /* ударная волна по полу подиума на каждую долю */
-  float wave=exp(-pow((r-(1.-uFlash)*1.15)/.1,2.))*uFlash*uFlash*.8;
-  col+=uFlashC*wave;
+  float sp=abs(fract(ang*16./6.2831853+.5)-.5);float spoke=smoothstep(.05,.0,sp)*step(.3,r)*step(r,.97);
+  col+=mix(uPalB,uFlashC,.4)*spoke*(.25+uFlash*.5);
+  float wave=exp(-pow((r-(1.-uFlash)*1.15)/.1,2.))*uFlash*uFlash*.8;col+=uFlashC*wave;
   col+=uFlashC*exp(-r*r*8.)*(.25+uBeat*.6);
   col+=vec3(.08,.1,.16)*uEnergy*.3;
   gl_FragColor=vec4(col,1.);
 }`);
-const podBody=new THREE.Mesh(new THREE.CylinderGeometry(POD_R,POD_R+.1,POD_H,72,1),[
-  new THREE.MeshStandardMaterial({color:0x0e1730,metalness:.55,roughness:.3}),podTopMat,new THREE.MeshStandardMaterial({color:0x060a16})]);
-podBody.position.y=POD_H/2;stage.add(podBody);
-/* LED-кромка сверху и тонкое кольцо у основания */
-const POD_RIM_VS=`void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`;
-const podRim=new THREE.Mesh(new THREE.TorusGeometry(POD_R,.045,10,96),makeMat(POD_RIM_VS,`
+const kdBody=new THREE.Mesh(new THREE.ExtrudeGeometry(kdShape,{depth:KD_H,bevelEnabled:false,curveSegments:48}),[kdTopMat,podSide]);
+kdBody.rotation.order='YXZ';kdBody.rotation.set(-Math.PI/2,kdYaw,0);kdBody.position.copy(kdHead);scene.add(kdBody);
+const kdCurve=new THREE.CatmullRomCurve3(kdShape.getPoints(120).map(p=>new THREE.Vector3(p.x,p.y,0)),true);
+const kdRim=new THREE.Mesh(new THREE.TubeGeometry(kdCurve,160,.045,8,true),makeMat(POD_RIM_VS,`
 void main(){float a=.4+uFlash*.6;gl_FragColor=vec4(uFlashC*(.6+uFlash*1.8+uBeat*.4),a);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
-podRim.rotation.x=Math.PI/2;podRim.position.y=POD_H;stage.add(podRim);
-const podRim2=new THREE.Mesh(new THREE.TorusGeometry(POD_R+.1,.03,8,96),makeMat(POD_RIM_VS,`
-void main(){gl_FragColor=vec4(mix(uPalB,uFlashC,.5)*(.25+uFlash*.5),.35);}`,{},{transparent:true,blending:THREE.AdditiveBlending,depthWrite:false}));
-podRim2.rotation.x=Math.PI/2;podRim2.position.y=.05;stage.add(podRim2);
-/* источник света над подиумом: подсвечивает танцоров цветом вспышки */
-const podLight=new THREE.PointLight(0xffffff,2,14,2);podLight.position.set(0,POD_H+4.2,0);stage.add(podLight);
-let stageAz=0,stageInit=false;
-function stageUpdate(dt){
-  const tgt=controls.target,az=Math.atan2(camera.position.x-tgt.x,camera.position.z-tgt.z);
-  if(!stageInit){stageAz=az;stageInit=true;}
-  let d=az-stageAz;d=Math.atan2(Math.sin(d),Math.cos(d));
-  if(VIS.podFollow)stageAz+=d*(1-Math.exp(-dt*5));
-  stage.position.set(-Math.cos(stageAz)*POD_D,0,Math.sin(stageAz)*POD_D);stage.rotation.y=stageAz;
-  podLight.color.lerp(flashTarget,1-Math.exp(-dt*10));podLight.intensity=2+U.uFlash.value*11+U.uBeat.value*2.5;
-}
+kdRim.rotation.copy(kdBody.rotation);kdRim.position.copy(kdHead).setY(KD_H);scene.add(kdRim);
+/* источник света над танцорами: подсвечивает их цветом вспышки */
+const podLight=new THREE.PointLight(0xffffff,2,14,2);podLight.position.copy(kdHead).setY(KD_H+4.2);scene.add(podLight);
+const KD_LOCAL=[new THREE.Vector3(.55,0,-.3),new THREE.Vector3(-.6,0,.35)];
 const ds=makeDancerSpecs();
 ds.boy.amp=reduced?.55:1;ds.girl.amp=reduced?.5:.9;
 const kBoy=buildKid(ds.boy),kGirl=buildKid(ds.girl);
 kBoy.root.scale.setScalar(1.15);kGirl.root.scale.setScalar(1.15);
 scene.add(kBoy.root,kGirl.root);
 const dancers=[new Dancer(kBoy,new THREE.Vector3(),ds.boy),new Dancer(kGirl,new THREE.Vector3(),ds.girl)];
-dancers.forEach(d=>d.baseY=POD_H);
+dancers.forEach(d=>d.baseY=KD_H);
 /* мягкая «тень» под ногами (на полу подиума) */
 const shadowMat=makeMat(`
 varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,`
 varying vec2 vUv;
 void main(){float d=length(vUv-.5)*2.;float a=(1.-smoothstep(.2,1.,d))*.5;gl_FragColor=vec4(vec3(.02,.03,.06)*a,a);}`,{},{transparent:true,depthWrite:false});
 const shadows=dancers.map(()=>{const m=new THREE.Mesh(new THREE.CircleGeometry(1,28),shadowMat);m.rotation.x=-Math.PI/2;m.scale.set(1.2,.9,1);scene.add(m);return m;});
+/* настройка «Танцоры с подиумом»: скрывает/показывает танцоров вместе с каплевидным подиумом */
+const kidsStuff=[kdBody,kdRim,podLight,kBoy.root,kGirl.root,...shadows];
+function applyKids(){kidsStuff.forEach(o=>o.visible=VIS.kids!==false);}
+applyKids();
 /* бит-часы: фаза внутри доли; подстраиваются под детектор бита, а при его пропуске идут по последнему темпу */
 const DC={ph:0,beat:0,interval:.435,last:0,barPh:0};
 function danceBeat(){
@@ -1571,14 +1614,16 @@ function danceBeat(){
   dancers.forEach(d=>{if(DC.beat%4===0)d.newMove();});
 }
 function danceUpdate(dt,t){
-  stageUpdate(dt);
-  const cy=Math.cos(stageAz),sy=Math.sin(stageAz);
-  dancers.forEach((d,i)=>{const o=POD_LOCAL[i];d.home.set(o.x*cy+o.z*sy+stage.position.x,0,-o.x*sy+o.z*cy+stage.position.z);});
+  podLight.color.lerp(flashTarget,1-Math.exp(-dt*10));podLight.intensity=2+U.uFlash.value*11+U.uBeat.value*2.5;
+  if(VIS.kids===false)return;
+  const cy=Math.cos(KD_AZ),sy=Math.sin(KD_AZ);
+  dancers.forEach((d,i)=>{const o=KD_LOCAL[i];d.home.set(o.x*cy+o.z*sy+kdHead.x,0,-o.x*sy+o.z*cy+kdHead.z);});
   DC.ph+=dt/DC.interval;if(DC.ph>=1){DC.ph-=1;DC.beat++;}
   DC.barPh=(DC.beat%4+DC.ph)/4;
   const c={ph:DC.ph,beat:DC.beat,live:U.uLive.value,energy:bands.energy,t,barPh:DC.barPh};
-  dancers.forEach((d,i)=>{d.update(dt,c,camera.position);const r=d.root;const k=Math.max(.55,1-(r.position.y-POD_H)*.45),s=shadows[i];s.position.set(r.position.x,POD_H+.02,r.position.z);s.scale.set(1.2*k,.9*k,1.2*k);});
+  dancers.forEach((d,i)=>{d.update(dt,c,camera.position);const r=d.root;const k=Math.max(.55,1-(r.position.y-KD_H)*.45),sh=shadows[i];sh.position.set(r.position.x,KD_H+.02,r.position.z);sh.scale.set(1.2*k,.9*k,1.2*k);});
 }
+
 /* ============================== POST ============================== */
 composer=new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene,camera));
@@ -1639,7 +1684,7 @@ function applyVis(){
   U.uFogD.value=.022*VIS.fog;U.uBars.value=VIS.bars?1:0;
   bars.visible=VIS.bars;aura.visible=VIS.bars;
   snowGeo.setDrawRange(0,clamp(Math.round(VIS.snow),0,SNOW_MAX));
-  controls.autoRotate=VIS.rotate&&!dragging&&!camTween;
+  controls.autoRotate=false;
   controls.autoRotateSpeed=VIS.rotSpeed;
   applyTheme(VIS.theme);
 }
@@ -1680,7 +1725,7 @@ const beatTimes=[];let lastBeatAt=0,bpmShown='';
 const waves=[];let waveHue=0;
 function spawnWave(s){
   waveHue=(waveHue+.147)%1;
-  waves.push({r:2.3,a:clamp(s,0,1),h:waveHue});
+  waves.push({r:7.4,a:clamp(s,0,1),h:waveHue});
   if(waves.length>MAXW)waves.shift();
 }
 function triggerBeat(s=1,force=false){
@@ -2222,7 +2267,7 @@ SLIDERS.forEach(([id,key,f])=>{
 });
 $('tBars').addEventListener('change',e=>{VIS.bars=e.target.checked;applyVis();saveVis();});
 $('tRotate').addEventListener('change',e=>{VIS.rotate=e.target.checked;applyVis();saveVis();});
-$('tPodium').addEventListener('change',e=>{VIS.podFollow=e.target.checked;saveVis();});
+$('tKids').addEventListener('change',e=>{VIS.kids=e.target.checked;applyKids();saveVis();});
 $('selTheme').addEventListener('change',e=>{VIS.theme=e.target.value;applyVis();saveVis();});
 $('selQuality').addEventListener('change',e=>{VIS.quality=e.target.value;applyVis();onResize();saveVis();});
 function syncVizUI(){
@@ -2230,7 +2275,7 @@ function syncVizUI(){
     const inp=$('s'+id);inp.value=VIS[key];$('v'+id).textContent=f(VIS[key]);
     inp.style.setProperty('--p',((inp.value-inp.min)/(inp.max-inp.min)*100)+'%');
   });
-  $('tBars').checked=VIS.bars;$('tRotate').checked=VIS.rotate;$('tPodium').checked=VIS.podFollow;
+  $('tBars').checked=VIS.bars;$('tRotate').checked=VIS.rotate;$('tKids').checked=VIS.kids!==false;
   $('selTheme').value=VIS.theme;$('selQuality').value=VIS.quality;
 }
 $('vizReset').onclick=()=>{VIS={...VIS_DEFAULT};syncVizUI();applyVis();onResize();saveVis();toast('Режиссура сброшена · яркость 0.25','info',2200);};
@@ -2270,14 +2315,14 @@ function stepTween(dt){
     camTween.from.theta+(camTween.to.theta-camTween.from.theta)*e);
   camera.position.setFromSpherical(s).add(TARGET);
   camera.lookAt(TARGET);
-  if(t>=1){camTween=null;controls.update();if(VIS.rotate&&!dragging)controls.autoRotate=true;}
+  if(t>=1){camTween=null;controls.update();}
 }
 controls.addEventListener('start',()=>{
   dragging=true;camTween=null;controls.autoRotate=false;clearTimeout(idleTimer);
 });
 controls.addEventListener('end',()=>{
   dragging=false;clearTimeout(idleTimer);
-  idleTimer=setTimeout(()=>{if(VIS.rotate&&!camTween)controls.autoRotate=true;},3200);
+  idleTimer=setTimeout(()=>{},3200);
 });
 canvas.addEventListener('dblclick',()=>{
   const cur=new THREE.Spherical().setFromVector3(camera.position.clone().sub(TARGET));
@@ -2289,7 +2334,7 @@ function hideOverlay(){
   if(started())return;
   $('overlay').classList.add('hidden');
   document.body.classList.add('started');
-  tweenCam({radius:16.2,phi:1.12,theta:.62},3);
+  tweenCam({radius:17.6,phi:1.12,theta:.62},3);
   setTimeout(()=>showDock(dockTop),150);
   setTimeout(()=>showDock(dockBottom),300);
   setTimeout(()=>showDock(dockLeft),480);
@@ -2344,7 +2389,7 @@ function loop(){
   /* ёлка неподвижна: пульсируют только шары, звезда и волны */
   star.rotation.y+=dt*.45;star.rotation.z=Math.sin(t*.7)*.08;
   star.position.y=8.05+Math.sin(t*1.1)*.05;
-  starLight.position.copy(star.position);
+  starLight.position.copy(star.position);starLight.position.y+=tree.position.y;
   /* свет и цвет в такт: звезда, кромки, сканеры, лучи, аура */
   const fl=U.uFlash.value,kk=1-Math.exp(-dt*8);
   starLight.color.lerp(flashTarget,kk);rimA.color.lerp(rimTargets[0],kk);rimB.color.lerp(rimTargets[1],kk);
@@ -2355,11 +2400,13 @@ function loop(){
   rays.quaternion.copy(camera.quaternion);
   const rs=(1+beat*.35+bands.energy*.15)*(1+fl*.25);rays.scale.set(rs,rs,rs);
   beams.position.copy(star.position);beams.rotation.y+=dt*(.3+fl*1.2);beams.rotation.z=Math.sin(t*.5)*.1;
-  shock.position.copy(star.position);shock.quaternion.copy(camera.quaternion);const sk=1-fl;shock.scale.setScalar(.7+3.8*sk*sk);shock.visible=fl>.02;
+  shock.position.copy(star.position);shock.position.y+=tree.position.y;shock.quaternion.copy(camera.quaternion);const sk=1-fl;shock.scale.setScalar(.7+3.8*sk*sk);shock.visible=fl>.02;
   cones.forEach((c,i)=>{c.rotation.set(Math.sin(t*.4+i*2.1)*.22,0,Math.cos(t*.33+i*1.7)*.22);c.material.uniforms.uCone.value.lerp(scanTargets[(i+1)%3],kk);});
   bloomPass.strength=VIS.bloom*(1+fl*.03);
   renderer.toneMappingExposure=Math.max(0,VIS.brightness*3.6);
   gradePass.uniforms.uFlash.value=fl;gradePass.uniforms.uFlashC.value.copy(U.uFlashC.value);
+  /* вращается только центр: ёлка, кольцо визуализации, подарки, лучи; земля и камера неподвижны */
+  tree.rotation.y+=dt*(VIS.rotate?VIS.rotSpeed*.21:0);
   danceUpdate(dt,t);
   gradePass.uniforms.uTime.value=t;
   rootStyle.setProperty('--beat',beat.toFixed(3));
