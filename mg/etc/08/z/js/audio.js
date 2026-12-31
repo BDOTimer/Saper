@@ -301,22 +301,30 @@ window.AudioSys = (function () {
     var g = Math.max(0, Math.min(1, gain === undefined ? 0.35 : gain));
     var lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = kind === 'shotgun' ? 520 : (kind === 'pistol' ? 900 : (kind === 'assault' ? 780 : 740));
-    lp.Q.value = 0.7;
+    lp.frequency.value = kind === 'shotgun' ? 2400 : (kind === 'pistol' ? 4000 : (kind === 'assault' ? 3800 : 3400));
+    lp.Q.value = 0.8;
     lp.connect(master);
     var v = 0.4 * g;
     if (kind === 'shotgun') {
-      noiseBurst(0.26, 330, 0.7, 1.0 * v, lp);
-      osc('sine', 92, 42, 0.24, 0.8 * v, lp);
+      noiseBurst(0.26, 560, 0.7, 0.9 * v, lp);
+      noiseBurst(0.11, 2700, 1.1, 0.5 * v);
+      osc('triangle', 1500, 520, 0.09, 0.22 * v, lp);
+      osc('sine', 100, 45, 0.18, 0.45 * v, lp);
     } else if (kind === 'pistol') {
-      noiseBurst(0.09, 1050, 0.9, 1.0 * v, lp);
-      osc('sine', 210, 95, 0.085, 0.55 * v, lp);
+      noiseBurst(0.09, 1500, 0.85, 0.85 * v, lp);
+      noiseBurst(0.045, 3800, 1.2, 0.5 * v);
+      osc('triangle', 2500, 950, 0.055, 0.2 * v, lp);
+      osc('sine', 190, 85, 0.06, 0.35 * v, lp);
     } else if (kind === 'assault') {
-      noiseBurst(0.10, 880, 0.85, 0.9 * v, lp);
-      osc('sine', 185, 80, 0.075, 0.55 * v, lp);
+      noiseBurst(0.10, 1300, 0.85, 0.85 * v, lp);
+      noiseBurst(0.05, 3500, 1.2, 0.5 * v);
+      osc('triangle', 2300, 850, 0.045, 0.18 * v, lp);
+      osc('sine', 175, 78, 0.06, 0.35 * v, lp);
     } else {
-      noiseBurst(0.13, 700, 0.8, 0.95 * v, lp);
-      osc('sine', 150, 66, 0.11, 0.6 * v, lp);
+      noiseBurst(0.13, 1100, 0.8, 0.9 * v, lp);
+      noiseBurst(0.06, 3100, 1.25, 0.5 * v);
+      osc('triangle', 2000, 700, 0.07, 0.2 * v, lp);
+      osc('sine', 145, 62, 0.09, 0.35 * v, lp);
     }
   }
 

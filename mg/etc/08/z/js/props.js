@@ -564,54 +564,120 @@ window.Props = (function () {
     prog(0.82);
     await new Promise(function (res) { requestAnimationFrame(res); });
 
-    // ---------- сгоревшие машины (модели Kenney Car Kit, CC0, models/*.glb) ----------
-    // Модели упакованы в js/carmodels.js (base64-геометрия + текстура), чтобы
-    // работать по file://. Для каждой собрано 5 состояний: с колёсами, без
-    // правых колёс, без колёс, вверх колёсами и на боку.
+    // ---------- сгоревшие машины (models/*.glb упакованы в js/carmodels.js) ----------
     var CM = await window.CarModels.prepare(T);
-    var carMat = new T.MeshStandardMaterial({ map: CM.texture, roughness: 0.88, metalness: 0.18 });
+    var carMat = new T.MeshStandardMaterial({
+      map: CM.texture, roughness: 0.84, metalness: 0.16, vertexColors: true
+    });
     var carBatches = [];
-    for (var cbI = 0; cbI < CM.models.length; cbI++) carBatches.push([[], [], [], [], []]);
-    var carW = [0.27, 0.24, 0.19, 0.19, 0.11];
-    var carStateW = [0.34, 0.54, 0.72, 0.86, 1.0];
+    for (var cbI = 0; cbI < CM.models.length; cbI++) {
+      var cbStates = CM.models[cbI].states;
+      var cbArr = [];
+      for (var cbS = 0; cbS < cbStates.length; cbS++) cbArr.push([]);
+      carBatches.push(cbArr);
+    }
     var rC = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xCA12));
     var cell = CFG.map.blockSize + CFG.map.roadWidth;
     var carTarget = kc(CFG.props.cars);
-    var placedCars = 0, attC = carTarget * 6;
-    while (placedCars < carTarget && attC-- > 0) {
-      var vertical = rC() < 0.5;
-      var kLine = Math.round(window.RNG.range(rC, -(half / cell - 0.5), (half / cell - 0.5)));
-      var line = (kLine + 0.5) * cell;
-      var along = window.RNG.range(rC, -half + 12, half - 12);
-      var lane = (rC() < 0.5 ? -1 : 1) * (CFG.map.roadWidth / 2 - 1.7);
-      var x = vertical ? line + lane : along;
-      var z = vertical ? along : line + lane;
-      if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 10) continue;
-      var mp = rC(), mi = 0;
-      while (mi < carW.length - 1 && mp > carW[mi]) { mp -= carW[mi]; mi++; }
-      var sp = rC(), st = 0;
-      while (st < carStateW.length - 1 && sp > carStateW[st]) st++;
-      var d = CM.models[mi].states[st].userData.dims;
-      var claimR = Math.max(d.hx, d.hz) + 0.35;
-      if (claims.hits(x, z, claimR, false)) continue;
-      var ry = (vertical ? 0 : Math.PI / 2) + (rC() - 0.5) * 0.45;
-      var y = heightAt(x, z);
-      var bk = rC(), bc;
-      if (bk < 0.45) bc = new T.Color().setHSL(0.03 + rC() * 0.05, 0.14 + rC() * 0.2, 0.16 + rC() * 0.12);
-      else if (bk < 0.8) bc = new T.Color().setHSL(0.04 + rC() * 0.05, 0.24 + rC() * 0.2, 0.25 + rC() * 0.13);
-      else bc = new T.Color().setHSL(0.06 + rC() * 0.06, 0.08 + rC() * 0.14, 0.38 + rC() * 0.14);
-      var tilt = st <= 1 ? 0.045 : 0;
-      carBatches[mi][st].push({
-        x: x, y: y + 0.02, z: z, ry: ry,
-        rx: (rC() - 0.5) * tilt, rz: (rC() - 0.5) * tilt,
-        c: bc
-      });
-      claims.insert(x, z, claimR, true, 'car');
-      var cs = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));
-      var ex = cs * d.hx + sn * d.hz, ez = sn * d.hx + cs * d.hz;
-      addCollider(aabb(x - ex, y, z - ez, x + ex, y + d.hy * 0.92, z + ez), LAYERS.PROP);
-      addShadow(x, z, Math.max(d.hx, d.hz) + 0.35, y);
-      placedCars++;
+    var carModelN = CM.models.length;
+    var carLeft = [], carOrd = [];
+    for (var cm0 = 0; cm0 < carModelN; cm0++) { carLeft.push(Math.floor(carTarget / carModelN)); carOrd.push(cm0); }
+    for (var csA = carOrd.length - 1; csA > 0; csA--) {
+      var csB = (rC() * (csA + 1)) | 0, csT = carOrd[csA]; carOrd[csA] = carOrd[csB]; carOrd[csB] = csT;
+    }
+    for (var cmE = 0; cmE < carTarget % carModelN; cmE++) carLeft[carOrd[cmE]]++;
+    var carPlan = [];
+    while (carPlan.length < carTarget) {
+      var cyc = [];
+      for (var cm1 = 0; cm1 < carModelN; cm1++) if (carLeft[cm1] > 0) cyc.push(cm1);
+      for (var cyA = cyc.length - 1; cyA > 0; cyA--) {
+        var cyB = (rC() * (cyA + 1)) | 0, cyT = cyc[cyA]; cyc[cyA] = cyc[cyB]; cyc[cyB] = cyT;
+      }
+      for (var cyI = 0; cyI < cyc.length; cyI++) { carPlan.push(cyc[cyI]); carLeft[cyc[cyI]]--; }
+    }
+    var nLR = Math.floor(half / cell + 0.5);
+    var laneOffR = CFG.map.roadWidth / 2 - 1.7;
+    var alongMinR = -half + 10, alongMaxR = half - 10;
+    var alongStepR = 9;
+    var nAlongR = Math.max(1, Math.round((alongMaxR - alongMinR) / alongStepR));
+    var rCand = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xCA13));
+    var carCands = [];
+    for (var ck = -nLR; ck < nLR; ck++) {
+      var cline = (ck + 0.5) * cell;
+      for (var cside = -1; cside <= 1; cside += 2) {
+        var coff = cside * laneOffR;
+        for (var cai = 0; cai < nAlongR; cai++) {
+          var cal = alongMinR + ((cai + 0.5) / nAlongR) * (alongMaxR - alongMinR);
+          var cjV = (rCand() - 0.5) * alongStepR * 0.7;
+          var cjH = (rCand() - 0.5) * alongStepR * 0.7;
+          var cvx = cline + coff, cvz = cal + cjV;
+          var chx = cal + cjH, chz = cline + coff;
+          if (Math.abs(cvx) < half - 2 && Math.abs(cvz) < half - 2 && Math.hypot(cvx - SPAWN.x, cvz - SPAWN.z) > 11) {
+            carCands.push({ x: cvx, z: cvz, vertical: true });
+          }
+          if (Math.abs(chx) < half - 2 && Math.abs(chz) < half - 2 && Math.hypot(chx - SPAWN.x, chz - SPAWN.z) > 11) {
+            carCands.push({ x: chx, z: chz, vertical: false });
+          }
+        }
+      }
+    }
+    var carPicked = new Uint8Array(carCands.length);
+    var carNear = new Float64Array(carCands.length);
+    for (var cnI = 0; cnI < carCands.length; cnI++) carNear[cnI] = Infinity;
+    var carSel = -1, carBest = Infinity;
+    for (var cn0 = 0; cn0 < carCands.length; cn0++) {
+      var cnd0 = carCands[cn0];
+      var cd0 = cnd0.x * cnd0.x + cnd0.z * cnd0.z;
+      if (cd0 < carBest) { carBest = cd0; carSel = cn0; }
+    }
+    var placedCars = 0;
+    while (carSel >= 0 && placedCars < carTarget) {
+      var cnd = carCands[carSel];
+      carPicked[carSel] = 1;
+      var carMi = carPlan[placedCars];
+      var carStates = CM.models[carMi].states;
+      var sw = 0, carSi = 0;
+      for (var stI = 0; stI < carStates.length; stI++) sw += carStates[stI].userData.weight;
+      var sr = rC() * sw;
+      for (var stJ = 0; stJ < carStates.length; stJ++) {
+        carSi = stJ;
+        sr -= carStates[stJ].userData.weight;
+        if (sr <= 0) break;
+      }
+      var carGeo = carStates[carSi];
+      var cdims = carGeo.userData.dims;
+      var cClaimR = Math.max(cdims.hx, cdims.hz) + 0.35;
+      if (!claims.hits(cnd.x, cnd.z, cClaimR, false)) {
+        for (var cnU = 0; cnU < carCands.length; cnU++) {
+          if (carPicked[cnU]) continue;
+          var cdu = carCands[cnU];
+          var dxu = cdu.x - cnd.x, dzu = cdu.z - cnd.z;
+          var d2u = dxu * dxu + dzu * dzu;
+          if (d2u < carNear[cnU]) carNear[cnU] = d2u;
+        }
+        var cyaw = (cnd.vertical ? 0 : Math.PI / 2) + (rC() < 0.5 ? 0 : Math.PI) + (rC() - 0.5) * 0.24;
+        var cy = heightAt(cnd.x, cnd.z);
+        var cbk = rC(), cbc;
+        if (cbk < 0.45) cbc = new T.Color().setHSL(0.07 + rC() * 0.04, 0.04 + rC() * 0.1, 0.56 + rC() * 0.26);
+        else if (cbk < 0.8) cbc = new T.Color().setHSL(0.06 + rC() * 0.05, 0.2 + rC() * 0.2, 0.48 + rC() * 0.2);
+        else cbc = new T.Color().setHSL(0.02 + rC() * 0.06, 0.3 + rC() * 0.25, 0.34 + rC() * 0.14);
+        var ctilt = carGeo.userData.tilt;
+        carBatches[carMi][carSi].push({
+          x: cnd.x, y: cy + 0.02, z: cnd.z, ry: cyaw,
+          rx: (rC() - 0.5) * ctilt, rz: (rC() - 0.5) * ctilt,
+          c: cbc
+        });
+        claims.insert(cnd.x, cnd.z, cClaimR, true, 'car');
+        var ccs = Math.abs(Math.cos(cyaw)), csn = Math.abs(Math.sin(cyaw));
+        var cex = ccs * cdims.hx + csn * cdims.hz, cez = csn * cdims.hx + ccs * cdims.hz;
+        addCollider(aabb(cnd.x - cex, cy, cnd.z - cez, cnd.x + cex, cy + cdims.hy * 0.92, cnd.z + cez), LAYERS.PROP);
+        addShadow(cnd.x, cnd.z, Math.max(cdims.hx, cdims.hz) + 0.35, cy);
+        placedCars++;
+      }
+      carSel = -1; carBest = -1;
+      for (var cnN = 0; cnN < carCands.length; cnN++) {
+        if (!carPicked[cnN] && carNear[cnN] > carBest) { carBest = carNear[cnN]; carSel = cnN; }
+      }
     }
 
     // ---------- фонари ----------
@@ -698,8 +764,9 @@ window.Props = (function () {
     inst(tireGeo, M.tire, tireItems, { cast: true, name: 'Tires' });
     inst(barrelGeo, M.barrel, barrelItems, { cast: true, name: 'Barrels' });
     for (var cmI = 0; cmI < CM.models.length; cmI++) {
-      for (var csI = 0; csI < 5; csI++) {
-        inst(CM.models[cmI].states[csI], carMat, carBatches[cmI][csI], { cast: true, name: 'Car_' + CM.models[cmI].id + '_' + csI });
+      var cmStates = CM.models[cmI].states;
+      for (var csI = 0; csI < cmStates.length; csI++) {
+        inst(cmStates[csI], carMat, carBatches[cmI][csI], { cast: true, name: 'Car_' + CM.models[cmI].id + '_' + csI });
       }
     }
     inst(poleGeo, M.pole, lampPole, { cast: true, name: 'LampPoles' });
