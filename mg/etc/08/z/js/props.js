@@ -564,32 +564,16 @@ window.Props = (function () {
     prog(0.82);
     await new Promise(function (res) { requestAnimationFrame(res); });
 
-    // ---------- сгоревшие машины ----------
-    function mergeSimple(list) {
-      var pos = [], nor = [];
-      for (var i = 0; i < list.length; i++) {
-        var g = list[i];
-        var p = g.attributes.position.array, n = g.attributes.normal.array;
-        for (var a = 0; a < p.length; a++) pos.push(p[a]);
-        for (var b = 0; b < n.length; b++) nor.push(n[b]);
-        g.dispose();
-      }
-      var G = new T.BufferGeometry();
-      G.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
-      G.setAttribute('normal', new T.Float32BufferAttribute(nor, 3));
-      return G;
-    }
-    function carGeo(kind) {
-      var parts = [];
-      function box(w, h, d, x, y, z) { var g = new T.BoxGeometry(w, h, d).toNonIndexed(); g.translate(x, y, z); parts.push(g); }
-      function wheel(x, z, r) { var g = new T.CylinderGeometry(r, r, 0.26, 10).toNonIndexed(); g.rotateX(Math.PI / 2); g.translate(x, r, z); parts.push(g); }
-      if (kind === 0) { box(4.2, 0.75, 1.85, 0, 0.62, 0); box(2.1, 0.62, 1.7, -0.35, 1.28, 0); wheel(1.4, 0.82, 0.34); wheel(1.4, -0.82, 0.34); wheel(-1.4, 0.82, 0.34); wheel(-1.4, -0.82, 0.34); }
-      else if (kind === 1) { box(4.6, 1.35, 1.95, 0, 0.95, 0); box(1.4, 0.3, 1.9, 2.0, 0.7, 0); wheel(1.55, 0.88, 0.36); wheel(1.55, -0.88, 0.36); wheel(-1.55, 0.88, 0.36); wheel(-1.55, -0.88, 0.36); }
-      else { box(3.6, 0.7, 1.7, 0, 0.58, 0); box(1.8, 0.55, 1.6, 0.2, 1.18, 0); wheel(1.2, 0.75, 0.3); wheel(1.2, -0.75, 0.3); wheel(-1.2, 0.75, 0.3); wheel(-1.2, -0.75, 0.3); }
-      return mergeSimple(parts);
-    }
-    var carGeos = [carGeo(0), carGeo(1), carGeo(2)];
-    var carItems = [];
+    // ---------- сгоревшие машины (модели Kenney Car Kit, CC0, models/*.glb) ----------
+    // Модели упакованы в js/carmodels.js (base64-геометрия + текстура), чтобы
+    // работать по file://. Для каждой собрано 5 состояний: с колёсами, без
+    // правых колёс, без колёс, вверх колёсами и на боку.
+    var CM = await window.CarModels.prepare(T);
+    var carMat = new T.MeshStandardMaterial({ map: CM.texture, roughness: 0.88, metalness: 0.18 });
+    var carBatches = [];
+    for (var cbI = 0; cbI < CM.models.length; cbI++) carBatches.push([[], [], [], [], []]);
+    var carW = [0.27, 0.24, 0.19, 0.19, 0.11];
+    var carStateW = [0.34, 0.54, 0.72, 0.86, 1.0];
     var rC = window.RNG.mulberry32(window.RNG.hashCombine(seed, 0xCA12));
     var cell = CFG.map.blockSize + CFG.map.roadWidth;
     var carTarget = kc(CFG.props.cars);
@@ -603,15 +587,30 @@ window.Props = (function () {
       var x = vertical ? line + lane : along;
       var z = vertical ? along : line + lane;
       if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 10) continue;
-      if (claims.hits(x, z, 2.6, false)) continue;
-      var ry = (vertical ? 0 : Math.PI / 2) + (rC() - 0.5) * 0.5;
+      var mp = rC(), mi = 0;
+      while (mi < carW.length - 1 && mp > carW[mi]) { mp -= carW[mi]; mi++; }
+      var sp = rC(), st = 0;
+      while (st < carStateW.length - 1 && sp > carStateW[st]) st++;
+      var d = CM.models[mi].states[st].userData.dims;
+      var claimR = Math.max(d.hx, d.hz) + 0.35;
+      if (claims.hits(x, z, claimR, false)) continue;
+      var ry = (vertical ? 0 : Math.PI / 2) + (rC() - 0.5) * 0.45;
       var y = heightAt(x, z);
-      carItems.push({ x: x, y: y + 0.02, z: z, ry: ry, rz: (rC() - 0.5) * 0.06, v: (rC() * 3) | 0, c: new T.Color().setHSL(rC() * 0.1, rC() * 0.25, 0.09 + rC() * 0.12) });
-      claims.insert(x, z, 2.6, true, 'car');
+      var bk = rC(), bc;
+      if (bk < 0.45) bc = new T.Color().setHSL(0.03 + rC() * 0.05, 0.14 + rC() * 0.2, 0.16 + rC() * 0.12);
+      else if (bk < 0.8) bc = new T.Color().setHSL(0.04 + rC() * 0.05, 0.24 + rC() * 0.2, 0.25 + rC() * 0.13);
+      else bc = new T.Color().setHSL(0.06 + rC() * 0.06, 0.08 + rC() * 0.14, 0.38 + rC() * 0.14);
+      var tilt = st <= 1 ? 0.045 : 0;
+      carBatches[mi][st].push({
+        x: x, y: y + 0.02, z: z, ry: ry,
+        rx: (rC() - 0.5) * tilt, rz: (rC() - 0.5) * tilt,
+        c: bc
+      });
+      claims.insert(x, z, claimR, true, 'car');
       var cs = Math.abs(Math.cos(ry)), sn = Math.abs(Math.sin(ry));
-      var ex = cs * 2.35 + sn * 1.05, ez = sn * 2.35 + cs * 1.05;
-      addCollider(aabb(x - ex, y, z - ez, x + ex, y + 1.55, z + ez), LAYERS.PROP);
-      addShadow(x, z, 2.6, y);
+      var ex = cs * d.hx + sn * d.hz, ez = sn * d.hx + cs * d.hz;
+      addCollider(aabb(x - ex, y, z - ez, x + ex, y + d.hy * 0.92, z + ez), LAYERS.PROP);
+      addShadow(x, z, Math.max(d.hx, d.hz) + 0.35, y);
       placedCars++;
     }
 
@@ -698,7 +697,11 @@ window.Props = (function () {
     inst(canGeo, M.can, canItems, { cast: false, name: 'Cans' });
     inst(tireGeo, M.tire, tireItems, { cast: true, name: 'Tires' });
     inst(barrelGeo, M.barrel, barrelItems, { cast: true, name: 'Barrels' });
-    instVaried(carGeos, M.car, carItems, { cast: true, name: 'Cars' });
+    for (var cmI = 0; cmI < CM.models.length; cmI++) {
+      for (var csI = 0; csI < 5; csI++) {
+        inst(CM.models[cmI].states[csI], carMat, carBatches[cmI][csI], { cast: true, name: 'Car_' + CM.models[cmI].id + '_' + csI });
+      }
+    }
     inst(poleGeo, M.pole, lampPole, { cast: true, name: 'LampPoles' });
     inst(armGeo, M.pole, lampArm, { cast: true, name: 'LampArms' });
     inst(headGeo, M.pole, lampHead, { cast: false, name: 'LampHeads' });
