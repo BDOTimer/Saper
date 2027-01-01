@@ -550,11 +550,11 @@ window.GunModels = (function () {
       name: 'HandsRifle',
       right: {
         grip: [0, -0.125, -0.115], euler: [0.34, 0, 0], wristOffset: HAND_R_O,
-        elbow: [0.085, -0.215, -0.330], sleeve: [0.038, 0.058],
+        elbow: [0.085, -0.215, -0.330], sleeve: [0.076, 0.116],
         palm: palmRightGrip, fingers: GRIP_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.083, 0.236], elbow: [0.105, -0.435, -0.360], sleeve: [0.037, 0.060],
+        wrist: [0.034, -0.083, 0.236], elbow: [-0.260, -0.435, -0.360], sleeve: [0.074, 0.120],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L
       }
     });
@@ -565,11 +565,11 @@ window.GunModels = (function () {
       name: 'HandsAssault',
       right: {
         grip: [0, -0.123, -0.12], euler: [0.30, 0, 0], wristOffset: HAND_R_O,
-        elbow: [0.085, -0.215, -0.330], sleeve: [0.038, 0.058],
+        elbow: [0.085, -0.215, -0.330], sleeve: [0.076, 0.116],
         palm: palmRightGrip, fingers: GRIP_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.098, 0.191], elbow: [0.105, -0.435, -0.360], sleeve: [0.037, 0.060],
+        wrist: [0.034, -0.098, 0.191], elbow: [-0.260, -0.435, -0.360], sleeve: [0.074, 0.120],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L
       }
     });
@@ -583,11 +583,11 @@ window.GunModels = (function () {
       right: {
         wrist: [0.040, -0.080, -0.192], euler: [0.18, 0, 0],
         center: [0.012, 0.000, -0.135],
-        elbow: [0.090, -0.230, -0.350], sleeve: [0.038, 0.058],
+        elbow: [0.090, -0.230, -0.350], sleeve: [0.076, 0.116],
         palm: (B) => palmRightGrip(B, true), fingers: STOCK_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.133, 0.231], elbow: [0.105, -0.440, -0.360], sleeve: [0.037, 0.060],
+        wrist: [0.034, -0.133, 0.231], elbow: [0.105, -0.445, -0.380], sleeve: [0.074, 0.120],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L, parent: pump || null
       }
     });
