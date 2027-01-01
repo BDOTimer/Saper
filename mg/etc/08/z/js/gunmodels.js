@@ -204,59 +204,128 @@ window.GunModels = (function () {
     return g;
   }
 
+  // овальная капсула вдоль +Z: мягкая объёмная фаланга/сегмент перчатки
+  function capsuleZ(w, th, len, radialSeg) {
+    const r = Math.max(0.0008, Math.min(w, th) * 0.5);
+    const body = Math.max(0.0005, len - 2 * r);
+    const g = new T.CapsuleGeometry(r, body, 4, radialSeg || 12);
+    g.rotateX(Math.PI / 2);
+    g.scale(w / (2 * r), th / (2 * r), 1);
+    return g;
+  }
+
+  // сегмент пальца между суставами 0 и len: сферы-шарниры полного радиуса
+  // в обоих суставах (стыки без «перетяжек»), лёгкий выпуск за сустав
+  function capsuleSpan(w, th, len, radialSeg) {
+    const r = Math.max(0.0008, Math.min(w, th) * 0.5);
+    const g = new T.CapsuleGeometry(r, Math.max(0.0005, len), 4, radialSeg || 12);
+    g.rotateX(Math.PI / 2);
+    g.scale(w / (2 * r), th / (2 * r), 1);
+    g.translate(0, 0, len * 0.5);
+    return g;
+  }
+
+  // концевая фаланга: полный радиус у основания, округлый кончик ровно в len
+  function capsuleTip(w, th, len, radialSeg) {
+    const r = Math.max(0.0008, Math.min(w, th) * 0.5);
+    const body = Math.max(0.0005, len - r);
+    const g = new T.CapsuleGeometry(r, body, 4, radialSeg || 12);
+    g.rotateX(Math.PI / 2);
+    g.scale(w / (2 * r), th / (2 * r), 1);
+    g.translate(0, 0, body * 0.5);
+    return g;
+  }
+
+  // эллипсоид (сглаженный объём ладони/подушечки)
+  function ellipsoid(rx, ry, rz, segW, segH) {
+    const g = new T.SphereGeometry(1, segW || 16, segH || 12);
+    g.scale(rx, ry, rz);
+    return g;
+  }
+
   function addSleeveParts(B, L, rW, rE) {
     const rAt = (t) => rW + (rE - rW) * t; // t=0 локоть, t=1 запястье
-    // рукав: эллиптический конус от локтя (y=0) к запястью (y=L)
-    const main = new T.CylinderGeometry(rW * 1.06, rE, L * 0.9, 14, 2);
-    main.scale(0.82, 1, 1.06);
-    B.add(main, 'sleeve', 0, L * 0.47, 0);
-    // мягкие складки ткани (ближе к локтю)
-    const folds = [[0.16, 0.028, 0.045], [0.31, 0.024, 0.036], [0.46, 0.020, 0.028]];
+    // рукав: эллиптический конус от локтя (y=0) к запястью (y=L);
+    // длинный (локоть уходит за нижний край экрана) и с мягкими складками
+    const mainLen = L * 0.95;
+    const main = new T.CylinderGeometry(rW * 1.06, rE, mainLen, 22, 3);
+    main.scale(0.84, 1, 1.08);
+    B.add(main, 'sleeve', 0, mainLen * 0.5, 0);
+    // мягкие складки ткани — широкие овальные валики, плавно выступающие
+    // за конус рукава (тор врезан внутрь, наружу видна только мягкая дуга)
+    const folds = [
+      [0.30, 0.075, 0.0110],
+      [0.46, 0.045, 0.0090],
+      [0.62, 0.065, 0.0100],
+      [0.78, 0.040, 0.0080]
+    ];
     for (let i = 0; i < folds.length; i++) {
-      const t = folds[i][0], w = folds[i][1], k = folds[i][2];
-      const r = rAt(t) * (1 + k);
-      const fg = new T.CylinderGeometry(r * 0.93, r, w, 14, 1);
+      const t = folds[i][0], bulge = folds[i][1], tube = folds[i][2];
+      const base = rAt(t);
+      const outer = base * (1 + bulge);
+      const major = Math.max(base * 0.65, outer - tube);
+      const fg = new T.TorusGeometry(major, tube, 8, 24);
+      fg.rotateX(Math.PI / 2);
       fg.scale(0.84, 1, 1.08);
       B.add(fg, 'sleeve', 0, L * t, 0);
     }
-    // кожаная крага у запястья
-    const cuffLen = 0.07;
-    const cuff = new T.CylinderGeometry(rW * 1.08, rW * 1.17, cuffLen, 14, 1);
-    cuff.scale(0.84, 1, 1.08);
-    B.add(cuff, 'leather', 0, L - cuffLen * 0.45, 0);
-    const cuffRim = new T.TorusGeometry(rW * 1.15, 0.006, 6, 16);
-    cuffRim.scale(0.84, 1.08, 1);
-    B.add(cuffRim, 'cuff', 0, L - cuffLen * 0.92, 0, Math.PI / 2);
+    // кожаная крага у запястья с валиками по краям
+    const cuffLen = 0.078;
+    const cuff = new T.CylinderGeometry(rW * 1.09, rW * 1.18, cuffLen, 20, 1);
+    cuff.scale(0.85, 1, 1.09);
+    B.add(cuff, 'leather', 0, L - cuffLen * 0.44, 0);
+    const rimLo = new T.TorusGeometry(rW * 1.155, 0.0055, 6, 22);
+    rimLo.rotateX(Math.PI / 2);
+    rimLo.scale(0.85, 1, 1.09);
+    B.add(rimLo, 'cuff', 0, L - cuffLen * 0.92, 0);
+    const rimHi = new T.TorusGeometry(rW * 1.075, 0.0045, 6, 22);
+    rimHi.rotateX(Math.PI / 2);
+    rimHi.scale(0.85, 1, 1.09);
+    B.add(rimHi, 'cuff', 0, L - 0.006, 0);
     // ремешок с пряжкой
-    const strap = new T.CylinderGeometry(rW * 1.235, rW * 1.235, 0.018, 14, 1);
+    const strap = new T.CylinderGeometry(rW * 1.215, rW * 1.215, 0.019, 20, 1);
     strap.scale(0.86, 1, 1.1);
-    B.add(strap, 'cuff', 0, L - 0.047, 0);
-    B.add(rbox(0.010, 0.020, 0.016, 0.004, 0.002), 'steel', rW * 0.96, L - 0.047, rW * 0.36);
-    // подгиб у локтя
-    const hem = new T.CylinderGeometry(rE * 0.99, rE * 1.01, 0.028, 14, 1);
+    B.add(strap, 'cuff', 0, L - 0.048, 0);
+    B.add(rbox(0.011, 0.022, 0.017, 0.004, 0.002), 'steel', rW * 0.96, L - 0.048, rW * 0.34);
+    B.add(rbox(0.012, 0.005, 0.022, 0.002, 0.001), 'bright', rW * 0.97, L - 0.048, rW * 0.35);
+    // мягкий внутренний манжет под крагой (переход к кисти)
+    const inner = new T.CylinderGeometry(rW * 0.97, rW * 1.01, 0.016, 20, 1);
+    inner.scale(0.84, 1, 1.08);
+    B.add(inner, 'cuff', 0, L - 0.002, 0);
+    // подгиб у локтя с утолщённым валиком (за пределами кадра)
+    const hem = new T.CylinderGeometry(rE * 0.99, rE * 1.02, 0.030, 20, 1);
     hem.scale(0.84, 1, 1.08);
-    B.add(hem, 'sleeve', 0, 0.018, 0);
+    B.add(hem, 'sleeve', 0, 0.016, 0);
+    const hemRim = new T.TorusGeometry(rE * 1.01, 0.005, 6, 22);
+    hemRim.rotateX(Math.PI / 2);
+    hemRim.scale(0.84, 1, 1.08);
+    B.add(hemRim, 'sleeve', 0, 0.029, 0);
   }
 
   // одна фаланга пальца (вдоль +Z, от сустава в 0 до следующего сустава в len)
-  function buildPhalanx(name, len, w, th, tip, prox) {
+  // padDir — направление тыльной стороны пальца в осях сустава (для накладки)
+  function buildPhalanx(name, len, w, th, tip, prox, padDir) {
     const B = new Builder();
     const s = Math.min(w, th);
-    const r = s * 0.47;
-    B.add(rbox(w, th, len * 1.03, r, Math.min(0.006, len * 0.2)), 'gloveLt', 0, 0, len * 0.5);
-    B.add(new T.SphereGeometry(s * 0.52, 10, 8), 'gloveLt', 0, 0, 0.003);
-    if (prox) B.add(rbox(w * 1.02, th * 1.04, len * 0.34, r, 0.004), 'pad', 0, 0, len * 0.24);
-    if (tip) {
-      B.add(new T.SphereGeometry(s * 0.50, 10, 8), 'gloveLt', 0, 0, len - 0.002);
-      B.add(rbox(w * 0.84, th * 0.92, len * 0.36, r * 0.8, 0.004), 'pad', 0, 0, len * 0.7);
+    // мягкая капсульная фаланга вместо коробки; на стыках — полная толщина
+    B.add(tip ? capsuleTip(w, th, len, 12) : capsuleSpan(w, th, len, 12), 'glove', 0, 0, 0);
+    // накладка из кожи на внешней (тыльной) стороне сгиба
+    if (padDir && (Math.abs(padDir.x) + Math.abs(padDir.y) > 0.01)) {
+      const off = s * 0.22;
+      const pw = w * (tip ? 0.74 : 0.80);
+      const pt = th * (tip ? 0.68 : 0.74);
+      const plen = len * (tip ? 0.54 : 0.58);
+      const pz = len * (tip ? 0.58 : 0.48);
+      B.add(capsuleZ(pw, pt, plen, 10), 'pad', padDir.x * off, padDir.y * off, pz);
     }
     return noHandCull(B.build(name, { noCull: true }));
   }
 
   // цепочка из 3 фаланг: pts = [MCP, PIP, DIP, кончик] в осях parent;
-  // curlAxis — ось сгибания в осях parent, curlSign: +1/-1 — «сжать»
-  function buildFingerChain(parent, name, pts, w, th, curlAxis, curlSign) {
-    const widths = [1, 0.94, 0.86];
+  // curlAxis — ось сгибания в осях parent, curlSign: +1/-1 — «сжать»;
+  // center — центр хвата в осях parent (для расчёта внешней стороны пальца)
+  function buildFingerChain(parent, name, pts, w, th, curlAxis, curlSign, center) {
+    const widths = [1, 0.95, 0.88];
     let prevJoint = null, prevQ = null, prevLen = 0;
     for (let i = 0; i < 3; i++) {
       const d = pts[i + 1].clone().sub(pts[i]);
@@ -277,7 +346,13 @@ window.GunModels = (function () {
       joint.userData.baseQ = joint.quaternion.clone();
       joint.userData.curlAxis = curlAxis.clone().applyQuaternion(absQ.clone().invert()).normalize();
       joint.userData.curlSign = curlSign;
-      joint.add(buildPhalanx(name + '_seg' + (i + 1), len, w * widths[i], th * widths[i], i === 2, i === 0));
+      // внешняя (тыльная) сторона фаланги: от центра хвата через середину сегмента
+      const mid = pts[i].clone().add(pts[i + 1]).multiplyScalar(0.5);
+      const radial = center ? mid.clone().sub(center) : mid.clone().sub(pts[0]);
+      radial.addScaledVector(d, -radial.dot(d));
+      if (radial.lengthSq() < 1e-10) radial.set(0, 1, 0).addScaledVector(d, -d.y);
+      radial.normalize().applyQuaternion(absQ.clone().invert());
+      joint.add(buildPhalanx(name + '_seg' + (i + 1), len, w * widths[i], th * widths[i], i === 2, i === 0, radial));
       prevJoint = joint; prevQ = absQ; prevLen = len;
     }
   }
@@ -291,34 +366,48 @@ window.GunModels = (function () {
   // правая кисть на пистолетной рукояти / шейке приклада;
   // bridge — перемычка между манжетой и ладонью (для тонкой шейки приклада)
   function palmRightGrip(PB, bridge) {
-    PB.add(rbox(0.034, 0.104, 0.086, 0.016, 0.008), 'glove', -0.002, 0.093, 0.033);
-    if (bridge) PB.add(rbox(0.046, 0.040, 0.072, 0.014, 0.007), 'glove', 0.001, 0.030, 0.026);
-    // подушечка большого пальца
-    PB.add(rbox(0.028, 0.044, 0.060, 0.013, 0.007), 'gloveLt', -0.010, 0.128, 0.012, 0.15, 0, 0.2);
-    // тыльная накладка и ремешки
-    PB.add(rbox(0.010, 0.070, 0.058, 0.005, 0.003), 'leather', 0.017, 0.096, 0.038);
-    PB.add(rbox(0.012, 0.016, 0.064, 0.004, 0.002), 'cuff', 0.016, 0.060, 0.036);
-    PB.add(rbox(0.012, 0.016, 0.064, 0.004, 0.002), 'cuff', 0.016, 0.128, 0.034);
-    // накладка на костяшках у основания пальцев
-    PB.add(rbox(0.018, 0.074, 0.020, 0.006, 0.003), 'pad', -0.011, 0.072, 0.060);
+    // объёмная ладонь: мягкая тыльная часть, основание кисти, подушечки
+    PB.add(ellipsoid(0.021, 0.054, 0.047, 18, 14), 'glove', -0.002, 0.094, 0.034);
+    PB.add(ellipsoid(0.023, 0.030, 0.030, 16, 12), 'glove', 0.001, 0.026, 0.023);
+    if (bridge) PB.add(rbox(0.041, 0.040, 0.070, 0.017, 0.008), 'glove', 0.001, 0.032, 0.026);
+    // подушечка большого пальца (тенар) и мизинца (гипотенар)
+    PB.add(ellipsoid(0.016, 0.023, 0.033, 14, 10), 'gloveLt', -0.011, 0.127, 0.014);
+    PB.add(ellipsoid(0.014, 0.022, 0.030, 14, 10), 'gloveLt', -0.009, 0.064, 0.022);
+    // кожаная тыльная накладка и ремешки
+    PB.add(ellipsoid(0.008, 0.038, 0.032, 16, 10), 'leather', 0.015, 0.096, 0.037);
+    PB.add(rbox(0.010, 0.016, 0.060, 0.004, 0.002), 'cuff', 0.018, 0.060, 0.036);
+    PB.add(rbox(0.010, 0.016, 0.060, 0.004, 0.002), 'cuff', 0.018, 0.126, 0.034);
+    // ряд отдельных накладок на костяшках у основания пальцев
+    const kY = [0.126, 0.100, 0.073, 0.048];
+    for (let i = 0; i < kY.length; i++) {
+      PB.add(ellipsoid(0.010, 0.013, 0.014, 12, 8), 'pad', 0.011, kY[i], 0.058);
+    }
     // манжета у запястья
-    PB.add(rbox(0.050, 0.050, 0.058, 0.016, 0.008), 'glove', 0.002, 0.010, 0.022);
-    PB.add(rbox(0.054, 0.018, 0.062, 0.008, 0.004), 'leather', 0.002, -0.012, 0.022);
+    PB.add(rbox(0.050, 0.050, 0.054, 0.017, 0.008), 'glove', 0.002, 0.012, 0.020);
+    PB.add(rbox(0.054, 0.020, 0.060, 0.009, 0.004), 'leather', 0.002, -0.008, 0.018);
   }
 
   // левая кисть под цевьём
   function palmLeftForend(LB2) {
     // ладонь под цевьём, слегка «чашкой»
-    LB2.add(rbox(0.084, 0.030, 0.108, 0.017, 0.009), 'glove', -0.038, 0.020, 0.066, -0.04, 0, 0.10);
+    LB2.add(ellipsoid(0.042, 0.021, 0.056, 18, 12), 'glove', -0.038, 0.020, 0.066, -0.04, 0, 0.10);
+    // основание ладони/запястье
+    LB2.add(ellipsoid(0.026, 0.021, 0.030, 14, 10), 'glove', -0.014, 0.012, 0.028);
+    // подушечки тенара (большой палец) и гипотенара (мизинец)
+    LB2.add(ellipsoid(0.015, 0.016, 0.026, 12, 8), 'gloveLt', -0.071, 0.010, 0.046);
+    LB2.add(ellipsoid(0.020, 0.014, 0.020, 12, 8), 'gloveLt', -0.020, 0.006, 0.030);
     // накладка на тыльной стороне кисти и ремешки
-    LB2.add(rbox(0.062, 0.010, 0.058, 0.005, 0.003), 'leather', -0.038, 0.005, 0.066);
-    LB2.add(rbox(0.088, 0.014, 0.016, 0.004, 0.002), 'cuff', -0.038, 0.007, 0.044);
-    LB2.add(rbox(0.088, 0.014, 0.016, 0.004, 0.002), 'cuff', -0.038, 0.008, 0.088);
-    // накладка на костяшках у основания пальцев
-    LB2.add(rbox(0.016, 0.028, 0.096, 0.007, 0.004), 'leather', 0.008, 0.020, 0.070, -0.04, 0, 0.10);
+    LB2.add(ellipsoid(0.030, 0.006, 0.034, 16, 8), 'leather', -0.038, 0.002, 0.066);
+    LB2.add(rbox(0.084, 0.012, 0.015, 0.004, 0.002), 'cuff', -0.038, 0.004, 0.044);
+    LB2.add(rbox(0.084, 0.012, 0.015, 0.004, 0.002), 'cuff', -0.038, 0.005, 0.088);
+    // ряд накладок на костяшках у основания пальцев
+    const kZ = [0.104, 0.077, 0.050, 0.023];
+    for (let i = 0; i < kZ.length; i++) {
+      LB2.add(ellipsoid(0.018, 0.008, 0.013, 12, 8), 'pad', -0.006, 0.004, kZ[i]);
+    }
     // манжета у запястья
-    LB2.add(rbox(0.050, 0.050, 0.056, 0.016, 0.008), 'glove', 0.002, 0.010, 0.012);
-    LB2.add(rbox(0.054, 0.016, 0.060, 0.007, 0.004), 'leather', 0.002, -0.010, 0.012);
+    LB2.add(ellipsoid(0.024, 0.024, 0.026, 14, 10), 'glove', 0.002, 0.010, 0.012);
+    LB2.add(rbox(0.054, 0.016, 0.058, 0.007, 0.004), 'leather', 0.002, -0.008, 0.012);
   }
 
   // -------- пальцы --------
@@ -397,6 +486,9 @@ window.GunModels = (function () {
       handR.add(noHandCull(PB.build('PalmR', { noCull: true })));
 
       const qInv = gq.clone().invert();
+      const centerR = R.center
+        ? new T.Vector3().fromArray(R.center).sub(WR).applyQuaternion(qInv)
+        : new T.Vector3().fromArray(HAND_R_O).negate();
       for (const key in R.fingers) {
         const f = R.fingers[key];
         const pts = f.abs
@@ -404,7 +496,7 @@ window.GunModels = (function () {
           : f.pts;
         const axis = f.axis || Y_AXIS;
         const sign = f.sign !== undefined ? f.sign : (key.indexOf('Thumb') >= 0 ? 1 : -1);
-        buildFingerChain(handR, key, pts, f.w, f.th, axis, sign);
+        buildFingerChain(handR, key, pts, f.w, f.th, axis, sign, centerR);
       }
     }
 
@@ -435,6 +527,9 @@ window.GunModels = (function () {
       L.palm(LB2);
       handL.add(noHandCull(LB2.build('PalmL', { noCull: true })));
 
+      const centerL = L.center
+        ? new T.Vector3().fromArray(L.center)
+        : new T.Vector3().fromArray(HAND_L_O).negate();
       for (const key in L.fingers) {
         const f = L.fingers[key];
         const pts = f.abs
@@ -442,7 +537,7 @@ window.GunModels = (function () {
           : f.pts;
         const axis = f.axis || Z_AXIS;
         const sign = f.sign !== undefined ? f.sign : (key.indexOf('Thumb') >= 0 ? -1 : 1);
-        buildFingerChain(handL, key, pts, f.w, f.th, axis, sign);
+        buildFingerChain(handL, key, pts, f.w, f.th, axis, sign, centerL);
       }
     }
 
@@ -455,11 +550,11 @@ window.GunModels = (function () {
       name: 'HandsRifle',
       right: {
         grip: [0, -0.125, -0.115], euler: [0.34, 0, 0], wristOffset: HAND_R_O,
-        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        elbow: [0.085, -0.215, -0.330], sleeve: [0.038, 0.058],
         palm: palmRightGrip, fingers: GRIP_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.083, 0.236], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        wrist: [0.034, -0.083, 0.236], elbow: [0.105, -0.435, -0.360], sleeve: [0.037, 0.060],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L
       }
     });
@@ -470,11 +565,11 @@ window.GunModels = (function () {
       name: 'HandsAssault',
       right: {
         grip: [0, -0.123, -0.12], euler: [0.30, 0, 0], wristOffset: HAND_R_O,
-        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        elbow: [0.085, -0.215, -0.330], sleeve: [0.038, 0.058],
         palm: palmRightGrip, fingers: GRIP_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.098, 0.191], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        wrist: [0.034, -0.098, 0.191], elbow: [0.105, -0.435, -0.360], sleeve: [0.037, 0.060],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L
       }
     });
@@ -487,11 +582,12 @@ window.GunModels = (function () {
       name: 'HandsShotgun',
       right: {
         wrist: [0.040, -0.080, -0.192], euler: [0.18, 0, 0],
-        elbow: [0.085, -0.185, -0.330], sleeve: [0.036, 0.055],
+        center: [0.012, 0.000, -0.135],
+        elbow: [0.090, -0.230, -0.350], sleeve: [0.038, 0.058],
         palm: (B) => palmRightGrip(B, true), fingers: STOCK_FINGERS_R
       },
       left: {
-        wrist: [0.034, -0.133, 0.231], elbow: [0.085, -0.195, -0.235], sleeve: [0.034, 0.054],
+        wrist: [0.034, -0.133, 0.231], elbow: [0.105, -0.440, -0.360], sleeve: [0.037, 0.060],
         palm: palmLeftForend, fingers: FOREND_FINGERS_L, parent: pump || null
       }
     });
