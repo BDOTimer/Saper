@@ -2,9 +2,10 @@
 //  Процедурный звук (WebAudio, без файлов): ветер (зацикленный
 //  фильтрованный шум), шаги, приземление, редкие далёкие гулы.
 //  Инициализируется после первого клика (autoplay policy).
-//  Выстрелы 4 видов оружия и щелчок пустого магазина играются из файлов
+//  Выстрелы 4 видов оружия и щелчок пустого магазина игрока играются из файлов
 //  mp3/guns/ (CFG.audio.guns, HTMLAudioElement-пул, работает с file://);
-//  если файла нет — фолбэк на процедурный синтез.
+//  выстрелы врагов — те же звуки, но приглушённые из mp3/guns/distant/
+//  (CFG.audio.enemyGuns). Если файла нет — фолбэк на процедурный синтез.
 //  Генератор гула (ветер + далёкие раскаты) идёт через узел hum, его
 //  громкость зависит только от здоровья игрока (setPlayerHealth):
 //  здоровье 100% — гула нет (0); получил урон — появляется тихий гул;
@@ -45,6 +46,16 @@ window.AudioSys = (function () {
   var gunPool = {};          // key -> { voices:[Audio], next, failed, played, last }
   var gunGestureHooked = false;
 
+  // ---- озвучка выстрелов врагов: приглушённые версии тех же файлов ----
+  var enemyGunCfg = cfgA.enemyGuns || {};
+  var enemyGunEnabled = enemyGunCfg.enabled !== false;
+  var enemyGunDir = enemyGunCfg.dir || 'mp3/guns/distant/';
+  var enemyGunFiles = enemyGunCfg.files || {
+    shotgun: 'shotgun.mp3', rifle: 'rifle.mp3', assault: 'assault-rifle.mp3', pistol: 'pistol.mp3'
+  };
+  var enemyGunVoiceCount = Math.max(1, enemyGunCfg.voices | 0 || 5);
+  var enemyGunPool = {};     // key -> { voices:[Audio], next, failed, played, last }
+
   // ---- звуки боли игрока из mp3/pers/ (HTMLAudioElement) ----
   var painCfg = cfgA.pain || {};
   var painEnabled = painCfg.enabled !== false;
@@ -57,25 +68,31 @@ window.AudioSys = (function () {
     return true;
   }
 
-  function ensureGunPool(key) {
-    if (!gunEnabled || !gunFiles[key]) return null;
-    if (key in gunPool) return gunPool[key];
-    if (typeof window.Audio !== 'function') { gunPool[key] = null; return null; }
+  function ensureGunPoolIn(pool, key, enabled, files, dir, count) {
+    if (!enabled || !files[key]) return null;
+    if (key in pool) return pool[key];
+    if (typeof window.Audio !== 'function') { pool[key] = null; return null; }
     var p = { voices: [], next: 0, failed: false, played: 0, last: null };
-    for (var i = 0; i < gunVoiceCount; i++) {
+    for (var i = 0; i < count; i++) {
       var a = new window.Audio();
       a.preload = 'auto';
-      a.src = gunDir + gunFiles[key];
-      (function (voice, pool) {
+      a.src = dir + files[key];
+      (function (voice, poolState) {
         voice.addEventListener('error', function () {
           voice._failed = true;
-          pool.failed = poolAllFailed(pool);
+          poolState.failed = poolAllFailed(poolState);
         });
       })(a, p);
       p.voices.push(a);
     }
-    gunPool[key] = p;
+    pool[key] = p;
     return p;
+  }
+  function ensureGunPool(key) {
+    return ensureGunPoolIn(gunPool, key, gunEnabled, gunFiles, gunDir, gunVoiceCount);
+  }
+  function ensureEnemyGunPool(key) {
+    return ensureGunPoolIn(enemyGunPool, key, enemyGunEnabled, enemyGunFiles, enemyGunDir, enemyGunVoiceCount);
   }
 
   // Создаём пулы заранее (в жесте «ИГРАТЬ»), чтобы mp3 успели загрузиться
@@ -84,12 +101,16 @@ window.AudioSys = (function () {
     if (!gunEnabled) return;
     for (var k in gunFiles) ensureGunPool(k);
   }
+  function preloadEnemyGuns() {
+    if (!enemyGunEnabled) return;
+    for (var k in enemyGunFiles) ensureEnemyGunPool(k);
+  }
 
   // Разблокировка HTMLAudio в жесте пользователя (Safari/iOS и строгие
   // autoplay-политики): короткий беззвучный play/pause для каждого голоса.
-  function unlockGuns() {
-    for (var k in gunPool) {
-      var p = gunPool[k];
+  function unlockPool(pool) {
+    for (var k in pool) {
+      var p = pool[k];
       if (!p) continue;
       for (var i = 0; i < p.voices.length; i++) {
         (function (v) {
@@ -117,6 +138,8 @@ window.AudioSys = (function () {
       }
     }
   }
+  function unlockGuns() { unlockPool(gunPool); }
+  function unlockEnemyGuns() { unlockPool(enemyGunPool); }
 
   function hookGunGesture() {
     if (gunGestureHooked) return;
@@ -126,6 +149,7 @@ window.AudioSys = (function () {
       window.removeEventListener('keydown', h, true);
       gunGestureHooked = false;
       unlockGuns();
+      unlockEnemyGuns();
       unlockPain();
       ensureRunning();
     };
@@ -134,8 +158,8 @@ window.AudioSys = (function () {
   }
 
   // true — звук запущен из файла; false — файла нет/ошибка → процедурный синтез
-  function playGun(key, gain, fallback) {
-    var p = ensureGunPool(key);
+  function playPooledGun(ensureFn, key, gain, fallback) {
+    var p = ensureFn(key);
     if (!p || p.failed) return false;
     var v = null, tries = 0;
     while (tries < p.voices.length) {
@@ -166,6 +190,12 @@ window.AudioSys = (function () {
     p.played++;
     p.last = v;
     return true;
+  }
+  function playGun(key, gain, fallback) {
+    return playPooledGun(ensureGunPool, key, gain, fallback);
+  }
+  function playEnemyGun(key, gain, fallback) {
+    return playPooledGun(ensureEnemyGunPool, key, gain, fallback);
   }
 
   function ensurePainVoice(key) {
@@ -253,10 +283,10 @@ window.AudioSys = (function () {
     return out;
   }
 
-  function gunsState() {
+  function poolState(pool) {
     var out = {};
-    for (var k in gunPool) {
-      var p = gunPool[k];
+    for (var k in pool) {
+      var p = pool[k];
       if (!p) { out[k] = null; continue; }
       out[k] = {
         failed: !!p.failed, voices: p.voices.length, next: p.next, played: p.played,
@@ -271,11 +301,14 @@ window.AudioSys = (function () {
     }
     return out;
   }
+  function gunsState() { return poolState(gunPool); }
+  function enemyGunsState() { return poolState(enemyGunPool); }
 
   function init() {
     if (started) { ensureRunning(); return; }
     started = true;
     preloadGuns();
+    preloadEnemyGuns();
     preloadPain();
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
@@ -314,6 +347,7 @@ window.AudioSys = (function () {
     } catch (e) { ctx = null; hum = null; }
     ensureRunning();
     unlockGuns();
+    unlockEnemyGuns();
     unlockPain();
   }
 
@@ -401,6 +435,14 @@ window.AudioSys = (function () {
       for (var i = 0; i < p.voices.length; i++) {
         var v = p.voices[i];
         if (!v.paused) { try { v.pause(); } catch (e2) {} }
+      }
+    }
+    for (var ek in enemyGunPool) {
+      var ep = enemyGunPool[ek];
+      if (!ep) continue;
+      for (var ei = 0; ei < ep.voices.length; ei++) {
+        var ev = ep.voices[ei];
+        if (!ev.paused) { try { ev.pause(); } catch (e4) {} }
       }
     }
     for (var pk in painPool) {
@@ -535,7 +577,8 @@ window.AudioSys = (function () {
     synthShot(kind, g);
   }
 
-  function enemyShot(kind, gain) {
+  // Процедурный фолбэк вражеского выстрела (если mp3 недоступны).
+  function synthEnemyShot(kind, gain) {
     if (!ctx) return;
     var g = Math.max(0, Math.min(1, gain === undefined ? 0.35 : gain));
     var lp = ctx.createBiquadFilter();
@@ -565,6 +608,15 @@ window.AudioSys = (function () {
       osc('triangle', 2000, 700, 0.07, 0.2 * v, lp);
       osc('sine', 145, 62, 0.09, 0.35 * v, lp);
     }
+  }
+
+  // kind: rifle | assault | pistol | shotgun; gain 0..1 (дистанция)
+  // Те же выстрелы, что у игрока, но приглушённые файлы из mp3/guns/distant/
+  // (lowpass 3.8 кГц): слышно, что враги стреляют издалека.
+  function enemyShot(kind, gain) {
+    var g = Math.max(0, Math.min(1, gain === undefined ? 0.35 : gain));
+    if (playEnemyGun(kind, g, function () { synthEnemyShot(kind, g); })) return;
+    synthEnemyShot(kind, g);
   }
 
   // щелчок пустого магазина (empty-patron.mp3; фолбэк — сухой клик)
@@ -652,7 +704,7 @@ window.AudioSys = (function () {
     setVolume: setVolume, getVolume: getVolume,
     pause: pause, resume: resume, ctxState: ctxState,
     setPlayerHealth: setPlayerHealth,
-    humState: humState, gunsState: gunsState,
+    humState: humState, gunsState: gunsState, enemyGunsState: enemyGunsState,
     preloadPain: preloadPain, playPainTest: playPainTest, painTestState: painTestState
   };
 })();

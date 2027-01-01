@@ -122,6 +122,20 @@ window.CFG = {
       },
       voices: 5               // одновременных копий одного звука (перекрытия)
     },
+    // Озвучка выстрелов врагов: те же файлы, что у игрока, но приглушённые
+    // (lowpass 3.8 кГц, mp3/guns/distant/) — слышно, что огонь издалека.
+    // Громкость дополнительно падает с дистанцией (_gain в EnemyWeapon).
+    enemyGuns: {
+      enabled: true,
+      dir: 'mp3/guns/distant/',
+      files: {
+        shotgun: 'shotgun.mp3',
+        rifle: 'rifle.mp3',
+        assault: 'assault-rifle.mp3',
+        pistol: 'pistol.mp3'
+      },
+      voices: 5               // одновременных копий одного звука (перекрытия)
+    },
     // Звуки боли игрока из mp3/pers/ (HTMLAudioElement, громкость = sfxVolume).
     pain: {
       enabled: true,

@@ -768,6 +768,8 @@ window.WeaponRig = class WeaponRig {
 window.EnemyWeapon = class EnemyWeapon {
   constructor(type, spec, enemy) {
     this.type = type;
+    // «Автоматчик» (тип rifle, очередь по 3) стреляет звуком автомата игрока.
+    this.sound = type === 'rifle' ? 'assault' : type;
     this.spec = spec;
     this.enemy = enemy;
     this.cd = 0;
@@ -835,7 +837,7 @@ window.EnemyWeapon = class EnemyWeapon {
   _singleShot(ctx) {
     const muzzle = this._aim(ctx, this.spec.spreadDeg, this._dir);
     ctx.combat.flash(muzzle, 0.45);
-    window.AudioSys.enemyShot(this.type, this._gain(ctx, muzzle));
+    window.AudioSys.enemyShot(this.sound, this._gain(ctx, muzzle));
     this._kick();
     const hit = ctx.combat.resolveShot(muzzle, this._dir, this.spec.range, this.enemy);
     this._finishShot(ctx, muzzle, hit, this.spec.range);
