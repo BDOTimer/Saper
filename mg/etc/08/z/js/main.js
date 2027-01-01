@@ -235,14 +235,6 @@
       e.preventDefault();
       if (!e.repeat) toggleCheatPanel();
     }
-    if (cheatOpen && e.code === 'F9') {
-      e.preventDefault();
-      if (!e.repeat && window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest('high');
-    }
-    if (cheatOpen && e.code === 'F10') {
-      e.preventDefault();
-      if (!e.repeat && window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest('low');
-    }
     if (e.code === 'F6') {
       e.preventDefault();
       setInvuln(!cheatInvuln);
@@ -402,9 +394,6 @@
     },
     onInvulnToggle: function () { setInvuln(!cheatInvuln); },
     onDetectorToggle: function () { setDetector(!cheatDetector); },
-    onPainTest: function (kind) {
-      if (window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest(kind);
-    },
     onGameTest: function (on) { setGameTest(on); },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },

@@ -76,8 +76,6 @@ window.HUD = (function () {
       cpDetector: $('cpDetector'),
       cpInvulnState: $('cpInvulnState'),
       cpDetectorState: $('cpDetectorState'),
-      cpPain1: $('cpPain1'),
-      cpPain2: $('cpPain2'),
       briefing: $('briefing'),
       compass: $('targetCompass'),
       tcDial: $('tcDial'),
@@ -105,8 +103,6 @@ window.HUD = (function () {
     });
     els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
     els.cpDetector.addEventListener('click', function () { if (hooks.onDetectorToggle) hooks.onDetectorToggle(); });
-    els.cpPain1.addEventListener('click', function () { if (hooks.onPainTest) hooks.onPainTest('high'); });
-    els.cpPain2.addEventListener('click', function () { if (hooks.onPainTest) hooks.onPainTest('low'); });
     els.gameTest.addEventListener('change', function () {
       if (hooks.onGameTest) hooks.onGameTest(els.gameTest.checked);
     });
