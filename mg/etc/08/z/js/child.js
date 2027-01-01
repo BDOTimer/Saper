@@ -1,7 +1,7 @@
 // ============================================================
-//  МИССИЯ «СПАСТИ РЕБЁНКА».
-//  Процедурная модель ребёнка (жёлтый плащ, красная шапка с помпоном,
-//  шарф, рюкзак с плюшевым мишкой) собирается из сглаженных
+//  МИССИЯ «СПАСТИ ДЕВОЧКУ» — CP4 маршрута (см. js/route.js).
+//  Процедурная модель девочки-заложницы (жёлтый плащ, красная шапка с
+//  помпоном, шарф, рюкзак с плюшевым мишкой) собирается из сглаженных
 //  примитивов в общие буферы по группам материалов (vertex colors).
 //  Геометрия шаблона кэшируется и общая для всех миров.
 //
@@ -9,12 +9,14 @@
 //  сдвигает генерацию мира и врагов) — свободное место не ближе
 //  CFG.mission.minDist (200 м) от точки появления игрока; на карте
 //  256 м, где 200 м достигаются только в дальнем углу, берётся
-//  самый дальний свободный угол. Вблизи ребёнка — скромное тёплое
+//  самый дальний свободный угол. Вблизи девочки — скромное тёплое
 //  свечение (мягкий билборд-ореол без граней, пятно на земле, гало),
 //  заметное только с близкого расстояния (mission.beaconNear / beaconFar).
 //
 //  Миссия: подойти и нажать E — успех; любое попадание игрока
 //  (пуля/дробь/нож) — провал. Состояние: 'active' | 'rescued' | 'failed'.
+//  Пока активен маршрут (игрушки-чекпоинты ещё не собраны), панель
+//  задания и подсказку ведёт RouteMission: ChildMission.hudSuppress = true.
 //
 //  API: new ChildMission(world, combat, player, scene, enemies)
 //    update(dt, active), tryInteract(), onShot(hit), knifeHit(...),
@@ -351,6 +353,7 @@ window.ChildMission = (function () {
 
       this.state = 'active';      // 'active' | 'rescued' | 'failed'
       this.hidden = false;        // скрыт после «Продолжить» (спасён и ушёл)
+      this.hudSuppress = false;   // true — панель задания ведёт RouteMission (идут игрушки)
       this.disposed = false;
       this.endShown = false;
       this.time = 0;
@@ -598,7 +601,7 @@ window.ChildMission = (function () {
       if (this.combat) this.combat.burst(p, { x: 0, y: 0.5, z: 0 }, 0xe7d7b4, 2.2, 0.055);
       if (window.AudioSys && window.AudioSys.missionFail) window.AudioSys.missionFail();
       if (window.HUD) {
-        window.HUD.toast('Вы выстрелили в ребёнка… Миссия провалена');
+        window.HUD.toast('Вы выстрелили в девочку… Миссия провалена');
         window.HUD.redFlash();
         window.HUD.prompt(null);
       }
@@ -628,10 +631,10 @@ window.ChildMission = (function () {
       this.sparkT = 0;
       if (window.AudioSys && window.AudioSys.rescue) window.AudioSys.rescue();
       if (window.HUD) {
-        window.HUD.toast('Ребёнок спасён!');
+        window.HUD.toast('Девочка спасена!');
         window.HUD.prompt(null);
-        window.HUD.missionSet('rescued', 'Ребёнок спасён', '');
-        window.HUD.killFeed('Миссия выполнена: ребёнок спасён');
+        window.HUD.missionSet('rescued', 'Девочка спасена', '');
+        window.HUD.killFeed('Миссия выполнена: девочка спасена');
       }
       this._hudKey = 'rescued';
       this._promptKey = '';
@@ -678,7 +681,7 @@ window.ChildMission = (function () {
       if (window.HUD) {
         window.HUD.prompt(null);
         window.HUD.missionSet('off');
-        window.HUD.toast('Ребёнок в безопасности');
+        window.HUD.toast('Девочка в безопасности');
       }
     }
 
@@ -807,31 +810,33 @@ window.ChildMission = (function () {
       if (!H) return;
       // экран итога сам скрывает панель задания — не возвращаем её покадрово
       if (this.endShown) { this._promptKey = ''; return; }
+      // пока идут игрушки-чекпоинты, панель задания и подсказку ведёт RouteMission
+      if (this.hudSuppress && st === 'active') { this._promptKey = ''; this._hudKey = ''; return; }
       if (!active) { this._promptKey = ''; this._hudKey = ''; }
       if (st === 'active') {
         const mode = near ? 'near' : 'active';
         const key = mode + '|' + Math.round(dist);
         if (active && key !== this._hudKey) {
           this._hudKey = key;
-          if (near) H.missionSet('near', 'Спасти ребёнка', 'нажмите E');
-          else H.missionSet('active', 'Найти ребёнка в руинах', 'до цели ' + Math.round(dist) + ' м');
+          if (near) H.missionSet('near', 'Спасти девочку', 'нажмите E');
+          else H.missionSet('active', 'Найти девочку в руинах', 'до цели ' + Math.round(dist) + ' м');
         }
         const pk = (near && active) ? '1' : '';
         if (pk !== this._promptKey) {
           this._promptKey = pk;
-          H.prompt(pk ? 'Спасти ребёнка' : null);
+          H.prompt(pk ? 'Спасти девочку' : null);
         }
       } else if (st === 'rescued') {
         if (this._hudKey !== 'rescued') {
           this._hudKey = 'rescued';
-          H.missionSet('rescued', 'Ребёнок спасён', '');
+          H.missionSet('rescued', 'Девочка спасена', '');
           H.prompt(null);
           this._promptKey = '';
         }
       } else {
         if (this._hudKey !== 'failed') {
           this._hudKey = 'failed';
-          H.missionSet('failed', 'Миссия провалена', 'ребёнок ранен');
+          H.missionSet('failed', 'Миссия провалена', 'девочка ранена');
           H.prompt(null);
           this._promptKey = '';
         }

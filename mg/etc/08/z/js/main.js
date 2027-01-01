@@ -3,17 +3,20 @@
 //  перегенерация мира (R / меню), debug-панель (F3), инфо-панель (F4),
 //  LOD-culling травы.
 //  Боевой цикл: Combat (лучи/VFX) + EnemyManager (ИИ врагов).
-//  Миссия «Спасти ребёнка»: ChildMission (клавиша E — спасти,
-//  попадание по ребёнку — провал).
+//  Миссия «Спасти девочку»: маршрут из 4 чекпоинтов — RouteMission
+//  (CP1 кукла → CP2 плюшевый медведь → CP3 детский мячик → CP4 девочка;
+//  игрушки подбираются клавишей E, компас показывает координаты
+//  следующего чекпоинта) + ChildMission (клавиша E — спасти, попадание
+//  по девочке — провал).
 //  Особые режимы (панель F5): неуязвимость (F6), детектор цели —
-//  компас-стрелка на ребёнка (F7). Инфопанели (брифинг штаба в начале
-//  игры) не закрываются сами — их снимает SPACE (HUD.dismissInfo).
+//  компас-стрелка напрямую на заложницу (F7). Инфопанели (брифинг штаба
+//  в начале игры) не закрываются сами — их снимает SPACE (HUD.dismissInfo).
 // ============================================================
 (function () {
   var T = window.THREE, CFG = window.CFG;
   var app = document.getElementById('app');
   var renderer, scene, camera, clock;
-  var world = null, player = null, child = null;
+  var world = null, player = null, child = null, route = null;
   var combat = null, enemies = null;
   var debugOn = false;
   var infoOn = false, infoT = 0;
@@ -48,6 +51,7 @@
   }
 
   async function buildWorld(s) {
+    if (route) { route.dispose(); route = null; window.__ROUTE = null; }
     if (child) { child.dispose(); child = null; window.__CHILD = null; }
     if (world) { world.dispose(); world = null; }
     if (enemies) { enemies.dispose(); enemies = null; }
@@ -87,17 +91,27 @@
       window.HUD.toast('Ошибка спавна врагов: ' + e.message);
     }
 
-    // ---------- миссия «Спасти ребёнка» ----------
+    // ---------- миссия «Спасти девочку» ----------
     try {
       if (window.ChildMission) {
         child = new window.ChildMission(world, combat, player, scene, enemies);
         window.__CHILD = child;
-        // охрана заложника — 4 врага кольцом вокруг ребёнка (до привязки combat)
+        // охрана заложницы — 4 врага кольцом вокруг девочки (до привязки combat)
         try {
           enemies.spawnChildGuards(child);
         } catch (e3) {
           console.error(e3);
-          window.HUD.toast('Ошибка охраны ребёнка: ' + e3.message);
+          window.HUD.toast('Ошибка охраны девочки: ' + e3.message);
+        }
+        // маршрут из 4 чекпоинтов: кукла → плюшевый мишка → мячик → девочка
+        try {
+          if (window.RouteMission && !(CFG.mission.route && CFG.mission.route.enabled === false)) {
+            route = new window.RouteMission(world, combat, player, scene, child);
+            window.__ROUTE = route;
+          }
+        } catch (e4) {
+          console.error(e4);
+          window.HUD.toast('Ошибка маршрута: ' + e4.message);
         }
         combat.bind(player, enemies, child);
       }
@@ -244,7 +258,8 @@
       setDetector(!cheatDetector);
     }
     if (e.code === 'KeyE' && world && child && player && !window.HUD.isVisible() && player.alive) {
-      child.tryInteract();
+      if (route) route.tryInteract();
+      else child.tryInteract();
     }
     if (e.code === 'KeyR' && world && !window.HUD.isVisible()) {
       regen(window.RNG.randomSeed());
@@ -257,22 +272,34 @@
     if (player && world) {
       player.update(dt);
       // ИИ врагов работает только в игре; анимации смерти — всегда
-      enemies.update(dt, !window.HUD.isVisible() && player.alive);
-      if (child) child.update(dt, !window.HUD.isVisible() && player.alive);
-      // детектор цели (F7): компас-стрелка на ребёнка
-      if (cheatDetector) {
-        if (child && !child.hidden && child.state === 'active' && !window.HUD.isVisible()) {
-          var cdx = child.pos.x - player.pos.x, cdz = child.pos.z - player.pos.z;
-          var cdist = Math.sqrt(cdx * cdx + cdz * cdz);
-          var cYaw = camera.rotation.y;
-          // азимут цели относительно взгляда: 0° — прямо по взгляду, +90° — справа
-          var cRel = Math.atan2(cdx, -cdz) + cYaw;
-          window.HUD.detectorUpdate(cYaw * 180 / Math.PI, cRel * 180 / Math.PI,
-            cdist, cdist <= child.interactDist + 0.05);
-          window.HUD.detector(true);
-        } else {
-          window.HUD.detector(false);
+      var playing = !window.HUD.isVisible() && player.alive;
+      enemies.update(dt, playing);
+      if (child) child.update(dt, playing);
+      if (route) route.update(dt, playing);
+      // компас: маршрут по чекпоинтам (кукла → мишка → мячик → девочка);
+      // F7 «компас заложника» — стрелка напрямую к девочке, минуя чекпоинты
+      var target = null;
+      if (child && !child.hidden && child.state === 'active' && playing) {
+        if (cheatDetector) {
+          var ndx = child.pos.x - player.pos.x, ndz = child.pos.z - player.pos.z;
+          target = {
+            x: child.pos.x, z: child.pos.z,
+            near: Math.sqrt(ndx * ndx + ndz * ndz) <= child.interactDist + 0.05
+          };
+        } else if (route) {
+          target = route.compassTarget();
         }
+      }
+      if (target) {
+        var cdx = target.x - player.pos.x, cdz = target.z - player.pos.z;
+        var cdist = Math.sqrt(cdx * cdx + cdz * cdz);
+        var cYaw = camera.rotation.y;
+        // азимут цели относительно взгляда: 0° — прямо по взгляду, +90° — справа
+        var cRel = Math.atan2(cdx, -cdz) + cYaw;
+        window.HUD.detectorUpdate(cYaw * 180 / Math.PI, cRel * 180 / Math.PI, cdist, target.near);
+        window.HUD.detector(true);
+      } else {
+        window.HUD.detector(false);
       }
       combat.update(dt);
       world.light.update(t, player.pos);
