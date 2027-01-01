@@ -3,11 +3,13 @@
 //  CP1 — кукла, CP2 — плюшевый медведь, CP3 — детский мячик,
 //  CP4 — девочка-заложница (ChildMission).
 //
-//  Игрушки расставлены детерминированно от seed цепочкой от точки
-//  старта к девочке (отдельный поток ГПСЧ — генерация мира и врагов
-//  не сдвигается): три точки на долях пути fractions (0.25 / 0.5 /
-//  0.75) с боковым смещением, каждая — на свободном месте (вне
-//  коллайдеров и claims). Подойти к активной игрушке и нажать E —
+//  Артефакты (кукла, мишка, мячик, девочка) разбросаны по карте
+//  детерминированно от seed (отдельный поток ГПСЧ — генерация мира и
+//  врагов не сдвигается): расстояние между ЛЮБЫМИ двумя из них
+//  (каждый от каждого) — случайное от minDist (300 м) до maxDist (800 м),
+//  так что игрок всегда идёт по новой местности; на малой карте 256 м
+//  диапазон масштабируется пропорционально. Каждая игрушка — на
+//  свободном месте (вне коллайдеров и claims). Подойти к активной игрушке и нажать E —
 //  она подобрана, компас показывает координаты следующего
 //  чекпоинта. После третьей игрушки компас ведёт на девочку;
 //  спасти её можно только пройдя весь маршрут.
@@ -372,10 +374,8 @@ window.RouteMission = (function () {
       this.interactDist = R.interactDist !== undefined ? R.interactDist : 2.6;
       this.beaconNear = R.beaconNear !== undefined ? R.beaconNear : 6;
       this.beaconFar = R.beaconFar !== undefined ? R.beaconFar : 24;
-      this.fractions = (R.fractions && R.fractions.length === ITEM_DEFS.length)
-        ? R.fractions.slice() : [0.25, 0.5, 0.75];
-      this.lateral = R.lateral !== undefined ? R.lateral : 0.08;
-      this.searchRadius = R.searchRadius !== undefined ? R.searchRadius : 60;
+      this.minDist = R.minDist !== undefined ? R.minDist : 300;
+      this.maxDist = R.maxDist !== undefined ? R.maxDist : 800;
 
       this.items = [];
       this.stage = 0;            // 0..2 — активная игрушка, 3 — девочка (CP4)
@@ -417,7 +417,12 @@ window.RouteMission = (function () {
       }
     }
 
-    // ----- размещение цепочки CP1 → CP2 → CP3 между стартом и девочкой -----
+    // ----- размещение артефактов: расстояния minDist..maxDist каждый от каждого -----
+    // Девочка (CP4) уже стоит на своём месте (ChildMission); три игрушки
+    // ставятся так, чтобы расстояние между ЛЮБЫМИ двумя из четырёх
+    // артефактов (кукла, мишка, мячик, девочка) было в [minDist, maxDist] —
+    // игрок каждый раз идёт по новой местности. На малой карте 256 м, где
+    // такие расстояния не помещаются, диапазон масштабируется под её размер.
 
     _spotFree(x, z) {
       const W = this.world;
@@ -436,90 +441,97 @@ window.RouteMission = (function () {
       return !blocked;
     }
 
-    _ringSearch(bx, bz, ok, rng) {
-      if (ok(bx, bz)) return { x: bx, z: bz };
-      const maxR = Math.max(4, this.searchRadius);
-      const a0 = rng() * Math.PI * 2;
-      const golden = 2.399963229728653;
-      let tries = 0;
-      for (let r = 2; r <= maxR; r += 2) {
-        const n = Math.max(8, Math.round(r * 1.2));
-        for (let i = 0; i < n && tries < 420; i++, tries++) {
-          const ang = a0 + i * golden;
-          const x = bx + Math.cos(ang) * r;
-          const z = bz + Math.sin(ang) * r;
-          if (ok(x, z)) return { x: x, z: z };
-        }
-      }
-      return null;
-    }
-
-    _gridSearch(S, wantS, ok) {
-      const CFG = window.CFG;
-      const half = CFG.map.size / 2 - 4.5;
-      const step = Math.max(3, CFG.map.size / 96);
-      let best = null, bestE = Infinity;
-      for (let gx = -half; gx <= half; gx += step) {
-        for (let gz = -half; gz <= half; gz += step) {
-          const e = Math.abs(Math.hypot(gx - S.x, gz - S.z) - wantS);
-          if (e >= bestE) continue;
-          if (!ok(gx, gz)) continue;
-          best = { x: gx, z: gz };
-          bestE = e;
-        }
-      }
-      return best;
-    }
-
     _plan(rng) {
       const CFG = window.CFG;
+      const half = CFG.map.size / 2 - 6;
       const S = { x: CFG.spawn.x, z: CFG.spawn.z + 2 };
       const Tp = (this.child && this.child.pos) ? this.child.pos : { x: -S.x, z: -S.z };
-      const dx = Tp.x - S.x, dz = Tp.z - S.z;
-      const D = Math.hypot(dx, dz) || 1;
-      const ux = dx / D, uz = dz / D;
-      const px = -uz, pz = ux;
-      const minGap = Math.max(16, D * 0.09);
-      const latMax = Math.min(D * this.lateral, 45);
-      const avoid = [{ x: S.x, z: S.z, r: minGap }, { x: Tp.x, z: Tp.z, r: minGap }];
-      const out = [];
-      let prevS = 0;
-      for (let k = 0; k < ITEM_DEFS.length; k++) {
-        const f = this.fractions[k];
-        const lat = (rng() * 2 - 1) * latMax;
-        const bx = S.x + dx * f + px * lat;
-        const bz = S.z + dz * f + pz * lat;
-        const wantS = D * f;
-        const ok = function (x, z) {
-          const ds = Math.hypot(x - S.x, z - S.z);
-          if (ds < prevS + minGap * 0.5) return false;
-          for (let a = 0; a < avoid.length; a++) {
-            if (Math.hypot(x - avoid[a].x, z - avoid[a].z) < avoid[a].r) return false;
-          }
-          return this._spotFree(x, z);
-        }.bind(this);
-        let spot = this._ringSearch(bx, bz, ok, rng);
-        if (!spot) spot = this._gridSearch(S, wantS, ok);
-        if (!spot) {
-          // ослабленные требования: главное — свободная точка вдали от девочки
-          const okSoft = function (x, z) {
-            if (Math.hypot(x - Tp.x, z - Tp.z) < 12) return false;
-            for (let i = 0; i < out.length; i++) {
-              if (Math.hypot(x - out[i].x, z - out[i].z) < 10) return false;
-            }
-            return this._spotFree(x, z);
-          }.bind(this);
-          spot = this._gridSearch(S, wantS, okSoft);
-        }
-        if (!spot) {
-          const half = CFG.map.size / 2 - 5;
-          spot = { x: Math.max(-half, Math.min(half, bx)), z: Math.max(-half, Math.min(half, bz)) };
-        }
-        out.push(spot);
-        prevS = Math.hypot(spot.x - S.x, spot.z - S.z);
-        avoid.push({ x: spot.x, z: spot.z, r: minGap });
+      let dmin = this.minDist, dmax = this.maxDist;
+      // на карте 256 м четыре точки с попарным расстоянием 300 м не помещаются:
+      // сжимаем диапазон пропорционально (≈163..434 м), условие «каждый от каждого» остаётся
+      const usable = CFG.map.size - 16;
+      if (usable < dmin * 1.5) {
+        const k = usable / (dmin * 1.5);
+        dmin *= k;
+        dmax *= k;
       }
-      return out;
+      const spawnClear = Math.min(24, usable * 0.1);
+      const self = this;
+
+      // Случайная конфигурация: очередной артефакт ставится на окружности
+      // радиуса lo..hi вокруг случайной уже поставленной точки (девочка +
+      // предыдущие игрушки) либо равномерно по карте (каждый 4-й проб) и
+      // проверяется на расстояние lo..hi до ВСЕХ уже поставленных.
+      const sample = function (lo, hi, maxAttempts, triesEach) {
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          const placed = [{ x: Tp.x, z: Tp.z }];
+          const pts = [];
+          let okAll = true;
+          for (let k = 0; k < ITEM_DEFS.length && okAll; k++) {
+            let found = null;
+            for (let t = 0; t < triesEach; t++) {
+              let x, z;
+              if ((t & 3) === 3) {
+                x = -half + rng() * half * 2;
+                z = -half + rng() * half * 2;
+              } else {
+                const a = placed[Math.floor(rng() * placed.length)];
+                const ang = rng() * Math.PI * 2;
+                const d = lo + rng() * (hi - lo);
+                x = a.x + Math.cos(ang) * d;
+                z = a.z + Math.sin(ang) * d;
+              }
+              if (Math.abs(x) > half || Math.abs(z) > half) continue;
+              let good = true;
+              for (let j = 0; j < placed.length; j++) {
+                const dd = Math.hypot(x - placed[j].x, z - placed[j].z);
+                if (dd < lo || dd > hi) { good = false; break; }
+              }
+              if (!good) continue;
+              if (Math.hypot(x - S.x, z - S.z) < spawnClear) continue;
+              if (!self._spotFree(x, z)) continue;
+              found = { x: x, z: z };
+              break;
+            }
+            if (!found) { okAll = false; break; }
+            placed.push(found);
+            pts.push(found);
+          }
+          if (okAll) return pts;
+        }
+        return null;
+      };
+
+      // 1) штатный диапазон [minDist, maxDist]; 2-3) ослабление, если на карте тесно
+      let spots = sample(dmin, dmax, 24, 420);
+      if (!spots) spots = sample(dmin * 0.8, dmax * 1.25, 16, 420);
+      if (!spots) spots = sample(dmin * 0.5, dmax * 1.6, 12, 420);
+      if (!spots) {
+        // крайний случай — свободные точки подальше друг от друга
+        spots = [];
+        const placed = [{ x: Tp.x, z: Tp.z }];
+        for (let k = 0; k < ITEM_DEFS.length; k++) {
+          let spot = null;
+          for (let t = 0; t < 400; t++) {
+            const x = -half + rng() * half * 2;
+            const z = -half + rng() * half * 2;
+            if (Math.abs(x) > half || Math.abs(z) > half) continue;
+            if (Math.hypot(x - S.x, z - S.z) < spawnClear) continue;
+            let good = true;
+            for (let j = 0; j < placed.length; j++) {
+              if (Math.hypot(x - placed[j].x, z - placed[j].z) < 14) { good = false; break; }
+            }
+            if (!good) continue;
+            if (!self._spotFree(x, z)) continue;
+            spot = { x: x, z: z };
+            break;
+          }
+          if (!spot) spot = { x: -half + rng() * half * 2, z: -half + rng() * half * 2 };
+          placed.push(spot);
+          spots.push(spot);
+        }
+      }
+      return spots;
     }
 
     _buildItem(def, idx, spot, rng) {
