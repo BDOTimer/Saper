@@ -45,6 +45,13 @@ window.AudioSys = (function () {
   var gunPool = {};          // key -> { voices:[Audio], next, failed, played, last }
   var gunGestureHooked = false;
 
+  // ---- звуки боли игрока из mp3/pers/ (HTMLAudioElement) ----
+  var painCfg = cfgA.pain || {};
+  var painEnabled = painCfg.enabled !== false;
+  var painDir = painCfg.dir || 'mp3/pers/';
+  var painFiles = painCfg.files || { high: 'pain-1.mp3', low: 'pain-2.mp3' };
+  var painPool = {};         // key -> Audio
+
   function poolAllFailed(p) {
     for (var i = 0; i < p.voices.length; i++) if (!p.voices[i]._failed) return false;
     return true;
@@ -119,6 +126,7 @@ window.AudioSys = (function () {
       window.removeEventListener('keydown', h, true);
       gunGestureHooked = false;
       unlockGuns();
+      unlockPain();
       ensureRunning();
     };
     window.addEventListener('pointerdown', h, true);
@@ -160,6 +168,91 @@ window.AudioSys = (function () {
     return true;
   }
 
+  function ensurePainVoice(key) {
+    if (!painEnabled || !painFiles[key]) return null;
+    if (key in painPool) return painPool[key];
+    if (typeof window.Audio !== 'function') { painPool[key] = null; return null; }
+    var a = new window.Audio();
+    a.preload = 'auto';
+    a.src = painDir + painFiles[key];
+    a.addEventListener('error', function () { a._failed = true; });
+    painPool[key] = a;
+    return a;
+  }
+
+  function preloadPain() {
+    if (!painEnabled) return;
+    for (var k in painFiles) ensurePainVoice(k);
+  }
+
+  function unlockPain() {
+    for (var k in painPool) {
+      (function (v) {
+        if (!v || !v.paused || v._failed || v._unlocking) return;
+        v._unlocking = true;
+        v.muted = true;
+        var pr = null;
+        try { pr = v.play(); } catch (e) { v.muted = false; v._unlocking = false; return; }
+        if (pr && pr.then) {
+          pr.then(function () {
+            v._unlocking = false;
+            if (!v.muted) return;
+            v.muted = false;
+            try { v.pause(); v.currentTime = 0; } catch (e) {}
+          }, function () {
+            v.muted = false;
+            v._unlocking = false;
+          });
+        } else {
+          v.muted = false;
+          v._unlocking = false;
+          try { v.pause(); v.currentTime = 0; } catch (e) {}
+        }
+      })(painPool[k]);
+    }
+  }
+
+  function playPainTest(kind) {
+    if (!painEnabled) return false;
+    var key = (kind === 'low' || kind === '2' || kind === 'pain-2') ? 'low' : 'high';
+    var v = ensurePainVoice(key);
+    if (!v || v._failed) return false;
+    for (var k in painPool) {
+      var other = painPool[k];
+      if (other && other !== v) { try { other.pause(); other.currentTime = 0; } catch (e) {} }
+    }
+    try { v.pause(); v.currentTime = 0; } catch (e) {}
+    v.muted = false;
+    v.volume = clamp01(sfxVolume);
+    var pr = null;
+    try { pr = v.play(); } catch (e) { return false; }
+    if (pr && pr.catch) {
+      pr.catch(function (err) {
+        var name = err && err.name;
+        if (name === 'NotAllowedError') hookGunGesture();
+        if (window.console && console.warn) console.warn('pain audio (' + painFiles[key] + '):', err);
+      });
+    }
+    return true;
+  }
+
+  function painTestState() {
+    var out = {};
+    for (var k in painFiles) {
+      var v = painPool[k];
+      out[k] = v ? {
+        file: painFiles[k],
+        src: String(v.src || '').split('/').pop(),
+        volume: Math.round(v.volume * 1000) / 1000,
+        currentTime: Math.round(v.currentTime * 100) / 100,
+        paused: v.paused,
+        readyState: v.readyState,
+        failed: !!v._failed
+      } : null;
+    }
+    return out;
+  }
+
   function gunsState() {
     var out = {};
     for (var k in gunPool) {
@@ -183,6 +276,7 @@ window.AudioSys = (function () {
     if (started) { ensureRunning(); return; }
     started = true;
     preloadGuns();
+    preloadPain();
     try {
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -220,6 +314,7 @@ window.AudioSys = (function () {
     } catch (e) { ctx = null; hum = null; }
     ensureRunning();
     unlockGuns();
+    unlockPain();
   }
 
   function clamp01(v) { v = +v; return isFinite(v) ? Math.max(0, Math.min(1, v)) : 1; }
@@ -234,6 +329,10 @@ window.AudioSys = (function () {
         master.gain.setValueAtTime(master.gain.value, now);
         master.gain.linearRampToValueAtTime(0.9 * sfxVolume, now + 0.08);
       } catch (e) { master.gain.value = 0.9 * sfxVolume; }
+    }
+    for (var pk in painPool) {
+      var pv = painPool[pk];
+      if (pv) pv.volume = sfxVolume;
     }
   }
   function getVolume() { return sfxVolume; }
@@ -303,6 +402,10 @@ window.AudioSys = (function () {
         var v = p.voices[i];
         if (!v.paused) { try { v.pause(); } catch (e2) {} }
       }
+    }
+    for (var pk in painPool) {
+      var pv = painPool[pk];
+      if (pv && !pv.paused) { try { pv.pause(); } catch (e3) {} }
     }
   }
   function resume() { ensureRunning(); }
@@ -479,9 +582,20 @@ window.AudioSys = (function () {
   function knifeHit() { noiseBurst(0.09, 320, 1.5, 0.3); osc('sine', 130, 60, 0.1, 0.2); }
   function hitTick() { noiseBurst(0.04, 1100, 3, 0.14); }
   function kill() { osc('sine', 660, 660, 0.07, 0.16); osc('sine', 880, 880, 0.1, 0.14); }
-  function hurt() {
+  function synthHurt() {
     noiseBurst(0.16, 260, 1, 0.3);
     osc('sine', 170, 55, 0.24, 0.35);
+  }
+  // Здоровье > threshold -> pain-1 (high), здоровье <= threshold -> pain-2 (low).
+  function hurt(health, maxHealth) {
+    var ratio = 1;
+    if (health !== undefined && maxHealth !== undefined && maxHealth > 0) {
+      ratio = health / maxHealth;
+    }
+    var threshold = +painCfg.threshold;
+    if (!isFinite(threshold)) threshold = 0.65;
+    var key = ratio <= threshold ? 'low' : 'high';
+    if (!playPainTest(key)) synthHurt();
   }
   function enemyDown() { noiseBurst(0.2, 200, 1, 0.25); osc('sine', 120, 45, 0.3, 0.22); }
   function playerDown() { osc('sine', 200, 35, 1.4, 0.4); noiseBurst(0.6, 180, 1, 0.3); }
@@ -538,6 +652,7 @@ window.AudioSys = (function () {
     setVolume: setVolume, getVolume: getVolume,
     pause: pause, resume: resume, ctxState: ctxState,
     setPlayerHealth: setPlayerHealth,
-    humState: humState, gunsState: gunsState
+    humState: humState, gunsState: gunsState,
+    preloadPain: preloadPain, playPainTest: playPainTest, painTestState: painTestState
   };
 })();

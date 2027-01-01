@@ -3,7 +3,7 @@
 //  seed, прицел, debug-панель (F3), инфо-панель (F4), тосты + БОЕВОЙ HUD:
 //  здоровье, оружие/патроны, счёт убийств, хитмаркер, виньетка
 //  урона с направлением на стрелка, лента убийств, экран смерти.
-//  Особые режимы (F8): неуязвимость, компас-детектор цели (F7).
+//  Особые режимы (F5): неуязвимость, компас-детектор цели (F7).
 //  Инфопанели (класс .infoPanel, брифинг штаба) не гаснут сами по таймеру —
 //  их закрывает игрок клавишей SPACE (HUD.dismissInfo).
 // ============================================================
@@ -76,6 +76,8 @@ window.HUD = (function () {
       cpDetector: $('cpDetector'),
       cpInvulnState: $('cpInvulnState'),
       cpDetectorState: $('cpDetectorState'),
+      cpPain1: $('cpPain1'),
+      cpPain2: $('cpPain2'),
       briefing: $('briefing'),
       compass: $('targetCompass'),
       tcDial: $('tcDial'),
@@ -103,6 +105,8 @@ window.HUD = (function () {
     });
     els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
     els.cpDetector.addEventListener('click', function () { if (hooks.onDetectorToggle) hooks.onDetectorToggle(); });
+    els.cpPain1.addEventListener('click', function () { if (hooks.onPainTest) hooks.onPainTest('high'); });
+    els.cpPain2.addEventListener('click', function () { if (hooks.onPainTest) hooks.onPainTest('low'); });
     els.gameTest.addEventListener('change', function () {
       if (hooks.onGameTest) hooks.onGameTest(els.gameTest.checked);
     });
@@ -327,7 +331,7 @@ window.HUD = (function () {
     hideInfoPanels();
   }
 
-  // ---------------- особые режимы (панель F8) ----------------
+  // ---------------- особые режимы (панель F5) ----------------
 
   // галочка «ТЕСТ ИГРЫ» в стартовом меню (включает неуязвимость и компас заложника)
   function gameTest(on) {
@@ -335,7 +339,7 @@ window.HUD = (function () {
     if (els.gameTest) els.gameTest.checked = on;
     if (els.gameTestRow) els.gameTestRow.classList.toggle('on', on);
   }
-  // показать/скрыть панель переключателей (F8)
+  // показать/скрыть панель переключателей (F5)
   function cheatPanel(on) {
     els.cheatPanel.classList.toggle('hidden', !on);
   }

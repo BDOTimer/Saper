@@ -5,7 +5,7 @@
 //  Боевой цикл: Combat (лучи/VFX) + EnemyManager (ИИ врагов).
 //  Миссия «Спасти ребёнка»: ChildMission (клавиша E — спасти,
 //  попадание по ребёнку — провал).
-//  Особые режимы (панель F8): неуязвимость (F6), детектор цели —
+//  Особые режимы (панель F5): неуязвимость (F6), детектор цели —
 //  компас-стрелка на ребёнка (F7). Инфопанели (брифинг штаба в начале
 //  игры) не закрываются сами — их снимает SPACE (HUD.dismissInfo).
 // ============================================================
@@ -69,7 +69,7 @@
         getWorld: function () { return world; }
       });
     }
-    player.invulnerable = cheatInvuln; // режимы F8 сохраняются между мирами
+    player.invulnerable = cheatInvuln; // режимы F5 сохраняются между мирами
 
     // ---------- боевые системы ----------
     combat = new window.Combat(world, scene);
@@ -128,7 +128,7 @@
     } catch (e) {}
   }
 
-  // ---------- особые режимы (панель F8) ----------
+  // ---------- особые режимы (панель F5) ----------
   // «ТЕСТ ИГРЫ» в стартовом меню активен, когда включены оба режима
   function syncGameTest() {
     var on = cheatInvuln && cheatDetector;
@@ -231,9 +231,17 @@
       infoT = 1;
       window.HUD.info(infoOn);
     }
-    if (e.code === 'F8') {
+    if (e.code === 'F5') {
       e.preventDefault();
-      toggleCheatPanel();
+      if (!e.repeat) toggleCheatPanel();
+    }
+    if (cheatOpen && e.code === 'F9') {
+      e.preventDefault();
+      if (!e.repeat && window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest('high');
+    }
+    if (cheatOpen && e.code === 'F10') {
+      e.preventDefault();
+      if (!e.repeat && window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest('low');
     }
     if (e.code === 'F6') {
       e.preventDefault();
@@ -394,6 +402,9 @@
     },
     onInvulnToggle: function () { setInvuln(!cheatInvuln); },
     onDetectorToggle: function () { setDetector(!cheatDetector); },
+    onPainTest: function (kind) {
+      if (window.AudioSys && window.AudioSys.playPainTest) window.AudioSys.playPainTest(kind);
+    },
     onGameTest: function (on) { setGameTest(on); },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
