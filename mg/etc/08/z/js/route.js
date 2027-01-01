@@ -393,8 +393,28 @@ window.RouteMission = (function () {
       for (let i = 0; i < ITEM_DEFS.length; i++) {
         this.items.push(this._buildItem(ITEM_DEFS[i], i, spots[i], rng));
       }
+      // на сцене — только текущее звено цепочки: CP1 кукла, затем CP2 мишка,
+      // CP3 мячик, CP4 девочка (до своего чекпоинта она скрыта)
+      this._syncVisibility();
       // пока маршрут не пройден, панель задания и подсказку ведёт RouteMission
-      if (this.child) this.child.hudSuppress = true;
+      if (this.child) {
+        this.child.hudSuppress = true;
+        if (this.child.setSuppressed) this.child.setSuppressed(true);
+        else if (this.child.root) this.child.root.visible = false;
+      }
+    }
+
+    // видимость артефактов: только активная игрушка (девочку скрывает/показывает
+    // ChildMission.setSuppressed)
+    _syncVisibility() {
+      const child = this.child;
+      const childActive = !!child && child.state === 'active' && !child.hidden;
+      for (let i = 0; i < this.items.length; i++) {
+        const it = this.items[i];
+        const on = !it.taken && childActive && i === this.stage;
+        if (it.root.visible !== on) it.root.visible = on;
+        if (!on && it.beacon.group.visible) it.beacon.group.visible = false;
+      }
     }
 
     // ----- размещение цепочки CP1 → CP2 → CP3 между стартом и девочкой -----
@@ -620,9 +640,14 @@ window.RouteMission = (function () {
       }
       this._hudKey = '';
       this._promptKey = '';
+      // на сцене появляется следующее звено цепочки (или девочка на CP4)
+      this._syncVisibility();
       if (this.stage >= this.items.length && this.child) {
         // CP4: девочка — панель задания и подсказку снова ведёт ChildMission
         this.child.hudSuppress = false;
+        if (this.child.setSuppressed) this.child.setSuppressed(false);
+        else if (this.child.root && !this.child.hidden) this.child.root.visible = true;
+        this.child.missionTime = this.time; // таймер миссии идёт с учётом маршрута
         this.child._hudKey = '';
         this.child._promptKey = '';
       }
@@ -663,13 +688,15 @@ window.RouteMission = (function () {
       const st = this.stage;
       const H = window.HUD;
 
-      // игрушки: маяк у активной цели, лёгкое вращение мячика
+      // игрушки: на сцене только активная (текущее звено цепочки),
+      // у неё маяк; мячик медленно вращается
+      this._syncVisibility();
       for (let i = 0; i < this.items.length; i++) {
         const it = this.items[i];
-        if (it.taken) { if (it.root.visible) it.root.visible = false; continue; }
-        if (it.key === 'ball') it.root.rotation.y = it.baseYaw + t * 0.25;
+        if (it.taken) continue;
         const activeItem = childActive && i === st;
-        if (!activeItem) { it.beacon.group.visible = false; continue; }
+        if (!activeItem) continue;
+        if (it.key === 'ball') it.root.rotation.y = it.baseYaw + t * 0.25;
         const dx = P.pos.x - it.pos.x, dz = P.pos.z - it.pos.z;
         const dist = Math.hypot(dx, dz);
         it.dist = dist;
@@ -733,7 +760,11 @@ window.RouteMission = (function () {
     dispose() {
       if (this.disposed) return;
       this.disposed = true;
-      if (this.child) this.child.hudSuppress = false;
+      if (this.child) {
+        this.child.hudSuppress = false;
+        if (this.child.setSuppressed) this.child.setSuppressed(false);
+        else if (this.child.root && !this.child.hidden) this.child.root.visible = true;
+      }
       for (let i = 0; i < this.items.length; i++) {
         const it = this.items[i];
         if (it.root.parent) it.root.parent.remove(it.root);

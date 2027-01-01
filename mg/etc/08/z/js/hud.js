@@ -6,8 +6,9 @@
 //  Особые режимы (F5): неуязвимость, компас-детектор цели (F7).
 //  Инфопанели (класс .infoPanel, брифинг штаба) не гаснут сами по таймеру —
 //  их закрывает игрок клавишей SPACE (HUD.dismissInfo).
-//  Компас (#targetCompass) показывает координаты текущего чекпоинта
-//  маршрута (кукла → мишка → мячик → девочка), F7 ведёт напрямую к девочке.
+//  Компас (#targetCompass) всегда указывает на текущий активный артефакт
+//  маршрута (кукла → мишка → мячик → девочка); F7 — резервный режим без
+//  маршрута (стрелка напрямую к девочке).
 // ============================================================
 window.HUD = (function () {
   var els = {};
@@ -162,6 +163,8 @@ window.HUD = (function () {
     infoScreen = null;
     if (els.controlsBody) els.controlsBody.classList.add('hidden');
     if (els.aboutBody) els.aboutBody.classList.add('hidden');
+    var panel = els.overlay.querySelector('.panel');
+    if (panel) panel.classList.remove('aboutWide');
   }
   // name = null — главное меню; 'controls' | 'about' — подэкран
   function setInfoScreen(name) {
@@ -170,7 +173,11 @@ window.HUD = (function () {
     els.controlsBody.classList.toggle('hidden', infoScreen !== 'controls');
     els.aboutBody.classList.toggle('hidden', infoScreen !== 'about');
     var panel = els.overlay.querySelector('.panel');
-    if (panel) panel.scrollTop = 0;
+    if (panel) {
+      // панель «ОПИСАНИЕ ИГРЫ» — 80% ширины экрана
+      panel.classList.toggle('aboutWide', infoScreen === 'about');
+      panel.scrollTop = 0;
+    }
   }
   // «назад» из подэкрана в главное меню; true — если подэкран был открыт
   function infoBack() {

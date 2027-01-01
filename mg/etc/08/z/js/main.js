@@ -276,18 +276,19 @@
       enemies.update(dt, playing);
       if (child) child.update(dt, playing);
       if (route) route.update(dt, playing);
-      // компас: маршрут по чекпоинтам (кукла → мишка → мячик → девочка);
-      // F7 «компас заложника» — стрелка напрямую к девочке, минуя чекпоинты
+      // компас всегда указывает на текущий активный артефакт маршрута
+      // (кукла → мишка → мячик → девочка); F7 «компас заложника» —
+      // резервный режим без маршрута: стрелка напрямую к девочке
       var target = null;
       if (child && !child.hidden && child.state === 'active' && playing) {
-        if (cheatDetector) {
+        if (route) {
+          target = route.compassTarget();
+        } else if (cheatDetector) {
           var ndx = child.pos.x - player.pos.x, ndz = child.pos.z - player.pos.z;
           target = {
             x: child.pos.x, z: child.pos.z,
             near: Math.sqrt(ndx * ndx + ndz * ndz) <= child.interactDist + 0.05
           };
-        } else if (route) {
-          target = route.compassTarget();
         }
       }
       if (target) {

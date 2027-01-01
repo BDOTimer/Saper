@@ -354,6 +354,7 @@ window.ChildMission = (function () {
       this.state = 'active';      // 'active' | 'rescued' | 'failed'
       this.hidden = false;        // скрыт после «Продолжить» (спасён и ушёл)
       this.hudSuppress = false;   // true — панель задания ведёт RouteMission (идут игрушки)
+      this.suppressed = false;    // true — скрыта до своего чекпоинта (CP4, пока идут игрушки)
       this.disposed = false;
       this.endShown = false;
       this.time = 0;
@@ -552,7 +553,7 @@ window.ChildMission = (function () {
     // ----- попадания игрока -----
 
     canBeHit() {
-      return this.state === 'active' && !this.disposed && !this.hidden;
+      return this.state === 'active' && !this.disposed && !this.hidden && !this.suppressed;
     }
 
     // луч игрока (пули/дробь): цилиндр туловища + сфера головы
@@ -612,7 +613,7 @@ window.ChildMission = (function () {
     // ----- взаимодействие (E) -----
 
     tryInteract() {
-      if (this.state !== 'active' || this.hidden || this.disposed) return false;
+      if (this.state !== 'active' || this.hidden || this.disposed || this.suppressed) return false;
       const P = this.player;
       if (!P || !P.alive) return false;
       const dx = P.pos.x - this.pos.x, dz = P.pos.z - this.pos.z;
@@ -685,10 +686,35 @@ window.ChildMission = (function () {
       }
     }
 
+    // CP4 — своё звено цепочки: пока идут игрушки, девочка скрыта со сцены
+    // (не видна, не ловит пули/нож и не открывает E)
+    setSuppressed(on) {
+      on = !!on;
+      if (this.suppressed === on) return;
+      this.suppressed = on;
+      if (!this.root) return;
+      if (on) {
+        this.root.visible = false;
+        if (this.beacon) this.beacon.visible = false;
+        this._hudKey = '';
+        this._promptKey = '';
+      } else if (!this.hidden && !this.disposed) {
+        this.root.visible = true;
+        this.reveal = 0;
+      }
+    }
+
     // ----- покадровое обновление -----
 
     update(dt, active) {
       if (this.disposed || this.hidden) return;
+      if (this.suppressed && this.state === 'active') {
+        if (this.root.visible) this.root.visible = false;
+        if (this.beacon && this.beacon.visible) this.beacon.visible = false;
+        this._hudKey = '';
+        this._promptKey = '';
+        return;
+      }
       this.time += dt;
       const t = this.time;
       const P = this.player;
