@@ -9,8 +9,11 @@
 //  следующего чекпоинта) + ChildMission (клавиша E — спасти, попадание
 //  по девочке — провал).
 //  Особые режимы (панель F5): неуязвимость (F6), детектор цели —
-//  компас-стрелка напрямую на заложницу (F7). Инфопанели (брифинг штаба
-//  в начале игры) не закрываются сами — их снимает SPACE (HUD.dismissInfo).
+//  компас-стрелка напрямую на заложницу (F7). Уровни сложности (выбор в
+//  главном меню, 0 тест · 1 лёгкий · 2 средний · 3 высокий · 4 трудный)
+//  задают множители урона врагов, шанса аптечек и числа врагов.
+//  Инфопанели (брифинг штаба в начале игры) не закрываются сами — их
+//  снимает SPACE (HUD.dismissInfo).
 // ============================================================
 (function () {
   var T = window.THREE, CFG = window.CFG;
@@ -25,7 +28,7 @@
   var controlsOnPause = false; // F1 в игре: пауза откроется сразу с подэкраном «УПРАВЛЕНИЕ»
   var frames = 0, fps = 0, fpsT = 0, fpsCnt = 0, statT = 0;
   var lastCalls = 0, lastTris = 0;
-  window.__CHEATS = { invuln: false, detector: false, panel: false, test: false };
+  window.__CHEATS = { invuln: false, detector: false, panel: false, test: false, difficulty: CFG.difficulty.current };
 
   var params = new URLSearchParams(location.search);
   var seed = (parseInt(params.get('seed'), 10) || CFG.seed) >>> 0;
@@ -143,18 +146,11 @@
   }
 
   // ---------- особые режимы (панель F5) ----------
-  // «ТЕСТ ИГРЫ» в стартовом меню активен, когда включены оба режима
-  function syncGameTest() {
-    var on = cheatInvuln && cheatDetector;
-    window.__CHEATS.test = on;
-    window.HUD.gameTest(on);
-  }
   function setInvuln(on, silent) {
     cheatInvuln = !!on;
     if (player) player.invulnerable = cheatInvuln;
     window.__CHEATS.invuln = cheatInvuln;
     window.HUD.cheatState('invuln', cheatInvuln);
-    syncGameTest();
     if (!silent) window.HUD.toast('Неуязвимость: ' + (cheatInvuln ? 'ВКЛ' : 'выкл'));
   }
   function setDetector(on, silent) {
@@ -162,15 +158,24 @@
     window.__CHEATS.detector = cheatDetector;
     window.HUD.cheatState('detector', cheatDetector);
     if (!cheatDetector) window.HUD.detector(false);
-    syncGameTest();
     if (!silent) window.HUD.toast('Компас заложника: ' + (cheatDetector ? 'ВКЛ' : 'выкл'));
   }
-  // галочка «ТЕСТ ИГРЫ»: разом включает неуязвимость (F6) и компас заложника (F7)
-  function setGameTest(on) {
-    on = !!on;
-    setInvuln(on, true);
-    setDetector(on, true);
-    window.HUD.toast(on ? 'ТЕСТ ИГРЫ: неуязвимость + компас заложника' : 'ТЕСТ ИГРЫ: выкл');
+  // ---------- уровень сложности (выбор в главном меню) ----------
+  // 0 тест (неуязвимость + компас) · 1 лёгкий · 2 средний · 3 высокий ·
+  // 4 трудный. Урон врагов и шанс аптечек читаются из
+  // window.Difficulty.level() на лету; число врагов задаётся при генерации
+  // мира (при смене enemyMul в onDifficulty мир перегенерируется на том же seed).
+  function applyDifficulty(idx, silent) {
+    var D = CFG.difficulty;
+    idx = Math.max(0, Math.min(D.levels.length - 1, idx | 0));
+    D.current = idx;
+    var lv = window.Difficulty.level();
+    setInvuln(!!lv.invuln, true);
+    setDetector(!!lv.compass, true);
+    window.__CHEATS.test = idx === 0;
+    window.__CHEATS.difficulty = idx;
+    window.HUD.setDifficulty(idx);
+    if (!silent) window.HUD.toast('Сложность: ' + lv.name + ' — ' + lv.desc);
   }
   function toggleCheatPanel() {
     cheatOpen = !cheatOpen;
@@ -422,7 +427,17 @@
     },
     onInvulnToggle: function () { setInvuln(!cheatInvuln); },
     onDetectorToggle: function () { setDetector(!cheatDetector); },
-    onGameTest: function (on) { setGameTest(on); },
+    onDifficulty: function (idx) {
+      if (idx === CFG.difficulty.current) return;
+      var prev = window.Difficulty.level();
+      applyDifficulty(idx, true);
+      var lv = window.Difficulty.level();
+      if (lv.enemyMul !== prev.enemyMul) {
+        regen(seed); // число врагов зависит от сложности — мир заново на том же seed
+      } else {
+        window.HUD.toast('Сложность: ' + lv.name + ' — ' + lv.desc);
+      }
+    },
     onMusicVolume: function (v) { applyMusicVolume(v); },
     onSfxVolume: function (v) { applySfxVolume(v); },
     onSeed: function (s) { regen(s); },
@@ -453,6 +468,7 @@
   window.HUD.setSeed(seed);
   window.HUD.setMapSize(CFG.map.size);
   window.HUD.setVolumes(volMusic, volSfx);
+  applyDifficulty(CFG.difficulty.current, true);
   buildWorld(seed);
   renderer.setAnimationLoop(loop);
 

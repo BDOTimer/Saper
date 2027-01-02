@@ -185,7 +185,8 @@
               display:flex; flex-direction:column;
               background:
                 radial-gradient(120% 60% at 50% 0%, rgba(255,196,110,.12) 0%, rgba(255,196,110,0) 56%),
-                linear-gradient(180deg, rgba(32,22,13,.972) 0%, rgba(19,13,8,.978) 45%, rgba(11,8,5,.984) 100%);
+                linear-gradient(180deg, rgba(32,22,13,.82) 0%, rgba(19,13,8,.84) 45%, rgba(11,8,5,.87) 100%);
+              -webkit-backdrop-filter:blur(3px); backdrop-filter:blur(3px);
               border:1px solid rgba(255,205,130,.45); border-radius:22px;
               padding:20px 36px 16px;
               box-shadow:
@@ -331,34 +332,6 @@
              border-color:#f0cc8a;
              box-shadow: 0 3px 0 #452808, 0 0 26px rgba(240,170,80,.35), 0 12px 26px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,238,200,.55); }
   #btnPlay:hover { box-shadow: 0 3px 0 #452808, 0 0 38px rgba(255,190,100,.55), 0 12px 26px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,238,200,.6); }
-  /* переключатель «ТЕСТ ИГРЫ» */
-  .testRow { position:relative; display:flex; align-items:center; gap:12px;
-             margin:14px 0 2px; padding:10px 14px;
-             border:1px solid rgba(232,163,76,.28); border-radius:8px; cursor:pointer; user-select:none;
-             background:linear-gradient(180deg, rgba(232,163,76,.06), rgba(232,163,76,.02));
-             box-shadow: inset 0 1px 0 rgba(255,220,160,.08), 0 4px 14px rgba(0,0,0,.35);
-             transition: border-color .18s, background .18s, box-shadow .18s; }
-  .testRow:hover { border-color:rgba(232,163,76,.55); }
-  .testRow input { position:absolute; opacity:0; width:0; height:0; pointer-events:none; }
-  .testBox { flex:0 0 20px; width:20px; height:20px; border-radius:5px;
-             background:linear-gradient(180deg,#1c130b,#120c07);
-             border:1px solid rgba(232,163,76,.55);
-             box-shadow: inset 0 2px 5px rgba(0,0,0,.7), 0 1px 0 rgba(255,220,160,.12);
-             position:relative; transition: background .15s, box-shadow .15s, border-color .15s; }
-  .testBox::after { content:''; position:absolute; left:5px; top:1px; width:6px; height:11px;
-                    border-right:2.5px solid #2a1606; border-bottom:2.5px solid #2a1606;
-                    transform:rotate(40deg) scale(.4); opacity:0; transition: transform .16s, opacity .16s; }
-  .testRow input:checked + .testBox { background:linear-gradient(180deg,#ffd98a,#d79a3e);
-             border-color:#ffe7b8; box-shadow: 0 0 14px rgba(255,200,110,.55), inset 0 1px 0 rgba(255,255,255,.5); }
-  .testRow input:checked + .testBox::after { transform:rotate(40deg) scale(1); opacity:1; }
-  .testRow input:focus-visible + .testBox { outline:2px solid rgba(232,163,76,.7); outline-offset:2px; }
-  .testName { font:700 13px Consolas,monospace; letter-spacing:2px; color:#e6d6b4; }
-  .testDesc { margin-left:auto; font-size:12px; color:#8a7c66; }
-  .testRow.on { border-color:rgba(255,210,122,.6);
-                background:linear-gradient(180deg, rgba(255,200,110,.12), rgba(232,163,76,.04));
-                box-shadow: inset 0 1px 0 rgba(255,220,160,.12), 0 0 20px rgba(232,163,76,.14), 0 4px 14px rgba(0,0,0,.35); }
-  .testRow.on .testName { color:#ffe2a6; }
-  .testRow.on .testDesc { color:#c9a56e; }
   .hint { font-size:12px; color:#8a7c66; margin-top:14px; line-height:1.5; }
   /* подэкраны стартового меню: «УПРАВЛЕНИЕ» (F1) и «ОПИСАНИЕ ИГРЫ» */
   .btns.infoBtns { margin:14px 0 0; gap:10px; }
@@ -483,12 +456,16 @@
         </select>
       </div>
 
-      <label class="testRow" id="gameTestRow" for="chkGameTest" title="Включает неуязвимость (F6) и компас заложника (F7)">
-        <input type="checkbox" id="chkGameTest">
-        <span class="testBox"></span>
-        <span class="testName">ТЕСТ ИГРЫ</span>
-        <span class="testDesc">неуязвимость + компас заложника</span>
-      </label>
+      <div class="seedRow">
+        <label for="difficultySelect">Сложность:</label>
+        <select id="difficultySelect" title="Уровень сложности (множители даны относительно 3 уровня «ВЫСОКИЙ»)">
+          <option value="0">0 · ТЕСТ — неуязвимость + компас</option>
+          <option value="1">1 · ЛЁГКИЙ — аптечки ×3, урон ÷2, реген 1 HP/3 с</option>
+          <option value="2">2 · СРЕДНИЙ — аптечки ×2, урон ÷1.5, реген 1 HP/6 с (до 70%)</option>
+          <option value="3" selected>3 · ВЫСОКИЙ — как сейчас</option>
+          <option value="4">4 · ТРУДНЫЙ — как 3, но врагов ×3</option>
+        </select>
+      </div>
 
       <div class="btns infoBtns">
         <button id="btnControls" class="ghost infoBtn" type="button" title="Панель управления (клавиша F1)"><span class="keyCap">F1</span>УПРАВЛЕНИЕ</button>
@@ -539,9 +516,11 @@
       <p class="hint aboutText">Один seed — один и тот же мир: вся генерация детерминирована,
       включая расстановку врагов за укрытиями. Три типа противников — штурмовик
       с дробовиком, автоматчик и пистолетчик — стреляют в игрока; каждое попадание
-      снимает <b>20% здоровья</b>. В арсенале пять слотов: ружьё, винтовка,
+      снимает <b>20% здоровья</b> на высоком уровне сложности (на лёгком — вдвое
+      меньше, на среднем — в 1.5 раза меньше). В арсенале пять слотов: ружьё, винтовка,
       автомат, пистолет и нож (клавиши <b>1–5</b>); на пустом магазине в руки
-      автоматически берётся нож. Убитые враги оставляют патроны и аптечки.
+      автоматически берётся нож. <b>Винтовка</b> убивает врага с одного попадания
+      (ваншот) в любую часть тела. Убитые враги оставляют патроны и аптечки.
       <br><b>Задание:</b> маршрут из четырёх чекпоинтов ведёт к девочке-заложнице:
       <b>кукла</b> → <b>плюшевый мишка</b> → <b>детский мячик</b> → <b>девочка</b>.
       Артефакты разбросаны по карте на случайных местах: расстояние между любыми
@@ -557,8 +536,14 @@
       штаб выходит на связь с брифингом (кто, зачем и что делать); сам он не
       закрывается — убрать его можно клавишей <b>SPACE</b>. Панель <b>F5</b> открывает
       особые режимы: <b>F6</b> — неуязвимость (урон не наносится), <b>F7</b> — компас
-      заложника (резерв без маршрута: стрелка напрямую к девочке). Галочка
-      <b>«ТЕСТ ИГРЫ»</b> включает оба режима сразу. Все параметры генерации и боя
+      заложника (резерв без маршрута: стрелка напрямую к девочке). В главном меню
+      выбирается уровень сложности: <b>0 · ТЕСТ</b> — неуязвимость + компас,
+      <b>1 · ЛЁГКИЙ</b> — аптечки выпадают в 3 раза чаще, урон врагов в 2 раза
+      меньше, здоровье восстанавливается на 1 единицу каждые 3 секунды,
+      <b>2 · СРЕДНИЙ</b> — аптечки в 2 раза чаще, урон врагов в 1.5 раза
+      меньше, +1 здоровье каждые 6 секунд, но не выше 70% от максимума,
+      <b>3 · ВЫСОКИЙ</b> — текущая сложность, <b>4 · ТРУДНЫЙ</b> — как
+      высокий, но врагов в 3 раза больше. Все параметры генерации и боя
       настраиваются в <b>js/config.js</b>, маршрут — в <b>mission.route</b>.</p>
       <div class="btns">
         <button id="btnAboutBack" class="ghost infoBack" type="button">← НАЗАД</button>

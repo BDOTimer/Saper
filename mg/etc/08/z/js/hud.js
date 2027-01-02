@@ -84,8 +84,7 @@ window.HUD = (function () {
       tcDial: $('tcDial'),
       tcNeedle: $('tcNeedle'),
       tcDist: $('tcDist'),
-      gameTest: $('chkGameTest'),
-      gameTestRow: $('gameTestRow'),
+      difficulty: $('difficultySelect'),
       controlsBody: $('controlsBody'),
       aboutBody: $('aboutBody'),
       btnControls: $('btnControls'),
@@ -106,9 +105,12 @@ window.HUD = (function () {
     });
     els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
     els.cpDetector.addEventListener('click', function () { if (hooks.onDetectorToggle) hooks.onDetectorToggle(); });
-    els.gameTest.addEventListener('change', function () {
-      if (hooks.onGameTest) hooks.onGameTest(els.gameTest.checked);
-    });
+    if (els.difficulty) {
+      els.difficulty.addEventListener('change', function () {
+        var v = parseInt(els.difficulty.value, 10);
+        if (!isNaN(v) && hooks.onDifficulty) hooks.onDifficulty(v);
+      });
+    }
     els.play.addEventListener('click', function () { if (hooks.onPlay) hooks.onPlay(); });
     els.apply.addEventListener('click', function () {
       var v = parseInt(els.seed.value, 10);
@@ -338,11 +340,10 @@ window.HUD = (function () {
 
   // ---------------- особые режимы (панель F5) ----------------
 
-  // галочка «ТЕСТ ИГРЫ» в стартовом меню (включает неуязвимость и компас заложника)
-  function gameTest(on) {
-    on = !!on;
-    if (els.gameTest) els.gameTest.checked = on;
-    if (els.gameTestRow) els.gameTestRow.classList.toggle('on', on);
+  // выбор уровня сложности в главном меню (0 тест · 1 лёгкий · 2 средний ·
+  // 3 высокий · 4 трудный) — только отображение текущего значения
+  function setDifficulty(idx) {
+    if (els.difficulty) els.difficulty.value = String(idx);
   }
   // показать/скрыть панель переключателей (F5)
   function cheatPanel(on) {
@@ -480,7 +481,7 @@ window.HUD = (function () {
     killFeed: killFeed, setVolumes: setVolumes,
     prompt: prompt, missionSet: missionSet, redFlash: redFlash,
     showMissionEnd: showMissionEnd,
-    cheatPanel: cheatPanel, cheatState: cheatState, gameTest: gameTest,
+    cheatPanel: cheatPanel, cheatState: cheatState, setDifficulty: setDifficulty,
     detector: detector, detectorUpdate: detectorUpdate,
     showBriefing: showBriefing, hideBriefing: hideBriefing,
     showInfoPanel: showInfoPanel, hideInfoPanel: hideInfoPanel,

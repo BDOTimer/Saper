@@ -488,11 +488,13 @@ window.Enemy = class Enemy {
     window.AudioSys.enemyDown();
     this.mgr.onEnemyKilled(this);
 
-    // трофеи
+    // трофеи: шанс аптечки умножается на medkitMul сложности
+    // (на уровне 3 «ВЫСОКИЙ» — базовые 0.22 аптечка / 0.55 патроны)
     const P = window.CFG.combat.pickups;
+    const medChance = Math.min(1, P.medkitChance * window.Difficulty.level().medkitMul);
     const r = Math.random();
-    if (r < P.ammoChance) this.mgr.spawnPickup('ammo', this.pos.x, this.pos.z, this._fallY);
-    else if (r < P.ammoChance + P.medkitChance) this.mgr.spawnPickup('medkit', this.pos.x, this.pos.z, this._fallY);
+    if (r < medChance) this.mgr.spawnPickup('medkit', this.pos.x, this.pos.z, this._fallY);
+    else if (r < medChance + P.ammoChance) this.mgr.spawnPickup('ammo', this.pos.x, this.pos.z, this._fallY);
   }
 
   _deathUpdate(dt) {
@@ -615,9 +617,12 @@ window.EnemyManager = class EnemyManager {
     }
     const CFGc = window.CFG.combat;
     const S = window.CFG.spawn;
-    // количество врагов масштабируется по площади карты (база — 256×256 м), с потолком
+    // количество врагов масштабируется по площади карты (база — 256×256 м),
+    // с потолком; на «ТРУДНОМ» (enemyMul = 3) всё умножается на 3
     const sizeK = window.CFG.map.size / 256;
-    const targetCount = Math.min(64, Math.max(1, Math.round(CFGc.enemies.count * sizeK * sizeK)));
+    const enemyMul = window.Difficulty.level().enemyMul;
+    const baseCount = Math.min(64, Math.max(1, Math.round(CFGc.enemies.count * sizeK * sizeK)));
+    const targetCount = Math.min(64 * enemyMul, Math.max(1, Math.round(baseCount * enemyMul)));
     const types = ['shotgun', 'rifle', 'pistol'];
     const weights = [
       CFGc.enemies.types.shotgun.weight,
@@ -684,6 +689,9 @@ window.EnemyManager = class EnemyManager {
         if (roll < acc) { count = k; break; }
       }
       if (count <= 0) continue;
+      // сложность «ТРУДНЫЙ»: гарнизоны домов тоже × enemyMul
+      const gMul = window.Difficulty.level().enemyMul;
+      if (gMul !== 1) count = Math.max(1, Math.round(count * gMul));
       // «лицом к улице» — от центра дома к точке появления игрока
       let dx = S.x - b.x, dz = S.z - b.z;
       const dl = Math.hypot(dx, dz) || 1;
@@ -765,7 +773,8 @@ window.EnemyManager = class EnemyManager {
   spawnChildGuards(child) {
     if (!child || !child.pos) return 0;
     const M = window.CFG.mission;
-    const count = Math.max(0, M.guards | 0);
+    // охрана тоже масштабируется сложностью: на «ТРУДНОМ» 4 → 12
+    const count = Math.max(0, Math.round((M.guards | 0) * window.Difficulty.level().enemyMul));
     if (count <= 0) return 0;
     const W = this.world;
     const P = child.pos;

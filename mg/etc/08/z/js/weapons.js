@@ -95,7 +95,10 @@ window.Firearm = class Firearm extends Weapon {
         if (hit.kind === 'enemy') {
           const enemy = hit.enemy;
           const wasDead = enemy.dead;
-          enemy.takeDamage(s.damage * hit.mul, hit.point, dir);
+          // винтовка (oneShot: true) — ваншот: любое попадание убивает врага
+          // независимо от хитзоны; остальные оружия — урон × множитель зоны
+          const dmg = s.oneShot ? Math.max(1, enemy.health + 1) : s.damage * hit.mul;
+          enemy.takeDamage(dmg, hit.point, dir);
           anyHit = true;
           if (enemy.dead && !wasDead) killed = true;
         } else if (hit.kind === 'child') {
@@ -824,7 +827,7 @@ window.EnemyWeapon = class EnemyWeapon {
     ctx.combat.tracer(muzzle, end);
     if (hit && hit.kind !== 'player') ctx.combat.impact(hit);
     if (hit && hit.kind === 'player') {
-      ctx.player.takeDamage(window.CFG.combat.playerDamagePercent, muzzle);
+      ctx.player.takeDamage(window.CFG.combat.playerDamagePercent * window.Difficulty.level().damageMul, muzzle);
     }
     return hit;
   }
@@ -860,6 +863,6 @@ window.EnemyWeapon = class EnemyWeapon {
       const end = hit ? hit.point : this._end.copy(muzzle).addScaledVector(dir, this.spec.range);
       if (i < 4) ctx.combat.tracer(muzzle, end.clone());
     }
-    if (playerHit) ctx.player.takeDamage(window.CFG.combat.playerDamagePercent, muzzle);
+    if (playerHit) ctx.player.takeDamage(window.CFG.combat.playerDamagePercent * window.Difficulty.level().damageMul, muzzle);
   }
 };

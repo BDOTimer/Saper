@@ -39,6 +39,7 @@ window.Player = (function () {
     this.health = this.maxHealth;
     this.alive = true;
     this.invulnerable = false; // особый режим (панель F5 / F6): урон не наносится
+    this._regenT = 0;          // таймер регенерации здоровья (уровни «ЛЁГКИЙ» / «СРЕДНИЙ»)
     this.kills = 0;
     var wc = this.cfg.combat;
     this.slots = ['shotgun', 'rifle', 'assault', 'pistol', 'knife'];
@@ -145,6 +146,7 @@ window.Player = (function () {
     // полное боевое восстановление
     this.health = this.maxHealth;
     this.alive = true;
+    this._regenT = 0;
     this.kills = 0;
     this.resetWeapons();
     this.switchWeapon('rifle', true);
@@ -161,6 +163,7 @@ window.Player = (function () {
     this.yaw = 0; this.pitch = 0;
     this.health = this.maxHealth;
     this.alive = true;
+    this._regenT = 0;
     this._camY = this.pos.y;
     this._wasGrounded = false;
     this.resetWeapons();
@@ -422,6 +425,26 @@ window.Player = (function () {
     window.HUD.setHealth(this.health, this.maxHealth);
   };
 
+  // Регенерация здоровья по сложности (CFG.difficulty.levels[*].regenEvery /
+  // regenMaxPct): «ЛЁГКИЙ» — +1 HP каждые 3 с, «СРЕДНИЙ» — +1 HP каждые 6 с,
+  // но не выше 70% maxHealth. На остальных уровнях regenEvery не задан —
+  // регенерации нет. Таймер идёт, пока здоровье ниже потолка; на потолке
+  // сбрасывается.
+  Player.prototype.regenUpdate = function (dt) {
+    var lv = window.Difficulty.level();
+    var every = lv.regenEvery || 0;
+    if (every <= 0 || !this.alive) return;
+    var cap = this.maxHealth * (lv.regenMaxPct === undefined ? 1 : lv.regenMaxPct);
+    if (this.health >= cap) { this._regenT = 0; return; }
+    this._regenT += dt;
+    while (this._regenT >= every) {
+      this._regenT -= every;
+      if (this.health >= cap) break;
+      this.health = Math.min(cap, this.health + 1);
+      window.HUD.setHealth(this.health, this.maxHealth);
+    }
+  };
+
   // ---------------- главный апдейт ----------------
 
   Player.prototype.update = function (dt) {
@@ -546,6 +569,9 @@ window.Player = (function () {
         }
       }
     }
+
+    // регенерация здоровья на «ЛЁГКОМ» / «СРЕДНЕМ» уровне — только в игре
+    if (this.alive && this.locked) this.regenUpdate(dt);
   };
 
   return Player;
