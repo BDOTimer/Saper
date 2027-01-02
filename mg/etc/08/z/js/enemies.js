@@ -534,6 +534,7 @@ window.EnemyManager = class EnemyManager {
     this.list = [];
     this.pickups = [];
     this.kills = 0;
+    this.deadSids = {}; // стабильные id (_sid) убитых врагов — для сохранения/восстановления
     this.spawnedByType = { shotgun: 0, rifle: 0, pistol: 0 };
     this.coverPoints = [];
     this.moveSpeed = window.CFG.combat.enemies.moveSpeed;
@@ -894,6 +895,7 @@ window.EnemyManager = class EnemyManager {
 
   onEnemyKilled(e) {
     this.kills++;
+    if (e && e._sid !== undefined) this.deadSids[e._sid] = true;
     if (this.player) this.player.kills++;
     window.HUD.killFeed(e.spec.label + ' уничтожен');
   }
@@ -918,6 +920,7 @@ window.EnemyManager = class EnemyManager {
     this.list.length = 0;
     this.pickups.length = 0;
     this.coverPoints.length = 0;
+    this.deadSids = {};
   }
 };
 

@@ -95,7 +95,7 @@ window.AudioSys = (function () {
     return ensureGunPoolIn(enemyGunPool, key, enemyGunEnabled, enemyGunFiles, enemyGunDir, enemyGunVoiceCount);
   }
 
-  // Создаём пулы заранее (в жесте «ИГРАТЬ»), чтобы mp3 успели загрузиться
+  // Создаём пулы заранее (в жесте «НОВАЯ ИГРА» / «ПРОДОЛЖИТЬ»), чтобы mp3 успели загрузиться
   // до первых выстрелов, а не догоняли воспроизведение уже в бою.
   function preloadGuns() {
     if (!gunEnabled) return;

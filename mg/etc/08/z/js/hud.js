@@ -14,6 +14,9 @@ window.HUD = (function () {
   var els = {};
   var hooks = {};
   var menuVisible = true;
+  var menuMode = null;       // 'start' | 'pause' | null (идёт игра / смерть / итог)
+  var continueAvail = false; // есть сохранённая игра — «ПРОДОЛЖИТЬ» активна
+  var newConfirmOpen = false; // открыто подтверждение «НОВАЯ ИГРА» (перезапись сейва)
   var debugOn = false;
   var infoOn = false;
   var toastTimer = null;
@@ -36,7 +39,12 @@ window.HUD = (function () {
       deathSeed: $('deathSeed'),
       seed: $('seedInput'),
       mapSize: $('mapSizeInput'),
-      play: $('btnPlay'),
+      mainBtns: $('mainBtns'),
+      newGame: $('btnNewGame'),
+      cont: $('btnContinue'),
+      newConfirm: $('newGameConfirm'),
+      newConfirmYes: $('btnNewConfirmYes'),
+      newConfirmNo: $('btnNewConfirmNo'),
       apply: $('btnApply'),
       rnd: $('btnRandom'),
       respawn: $('btnRespawn'),
@@ -100,7 +108,8 @@ window.HUD = (function () {
       if (e.code === 'F1') {
         if (toggleControls()) e.preventDefault();
       } else if (e.code === 'Escape') {
-        if (infoBack()) e.preventDefault();
+        if (newConfirmOpen) { resetNewConfirm(); e.preventDefault(); }
+        else if (infoBack()) e.preventDefault();
       }
     });
     els.cpInvuln.addEventListener('click', function () { if (hooks.onInvulnToggle) hooks.onInvulnToggle(); });
@@ -111,7 +120,20 @@ window.HUD = (function () {
         if (!isNaN(v) && hooks.onDifficulty) hooks.onDifficulty(v);
       });
     }
-    els.play.addEventListener('click', function () { if (hooks.onPlay) hooks.onPlay(); });
+    els.newGame.addEventListener('click', function () {
+      if (newConfirmOpen) return;
+      if (continueAvail) { openNewConfirm(); return; }
+      if (hooks.onNewGame) hooks.onNewGame();
+    });
+    els.cont.addEventListener('click', function () {
+      if (!continueAvail) return;
+      if (hooks.onContinue) hooks.onContinue();
+    });
+    els.newConfirmYes.addEventListener('click', function () {
+      resetNewConfirm();
+      if (hooks.onNewGame) hooks.onNewGame();
+    });
+    els.newConfirmNo.addEventListener('click', function () { resetNewConfirm(); });
     els.apply.addEventListener('click', function () {
       var v = parseInt(els.seed.value, 10);
       if (!isNaN(v) && hooks.onSeed) hooks.onSeed(v >>> 0);
@@ -196,8 +218,35 @@ window.HUD = (function () {
     return true;
   }
 
+  // ---------------- «НОВАЯ ИГРА» / «ПРОДОЛЖИТЬ» ----------------
+  // Если сохранение есть (continueAvail), «НОВАЯ ИГРА» сначала спрашивает
+  // подтверждение перезаписи; иначе стартует сразу.
+  function resetNewConfirm() {
+    newConfirmOpen = false;
+    if (els.newConfirm) els.newConfirm.classList.add('hidden');
+    if (els.mainBtns) els.mainBtns.classList.remove('hidden');
+  }
+  function openNewConfirm() {
+    newConfirmOpen = true;
+    setInfoScreen(null);
+    if (els.newConfirm) els.newConfirm.classList.remove('hidden');
+    if (els.mainBtns) els.mainBtns.classList.add('hidden');
+  }
+  // доступность «ПРОДОЛЖИТЬ» (есть ли сохранение); title — подсказка кнопки
+  function setContinueAvailable(on, title) {
+    continueAvail = !!on;
+    if (!els.cont) return;
+    els.cont.disabled = !continueAvail;
+    els.cont.title = title || (continueAvail ? 'Продолжить сохранённую игру' : 'Нет сохранённой игры');
+    if (!continueAvail) resetNewConfirm();
+  }
+  function getMenuMode() { return menuMode; }
+  function getSeedInput() { return els.seed ? els.seed.value : ''; }
+
   function showProgress() {
     menuVisible = true;
+    menuMode = null;
+    resetNewConfirm();
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.remove('hidden');
     els.menuBody.classList.add('hidden');
@@ -218,6 +267,8 @@ window.HUD = (function () {
   }
   function showMenu(mode) {
     menuVisible = true;
+    menuMode = mode === 'pause' ? 'pause' : 'start';
+    resetNewConfirm();
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.add('hidden');
     els.deathBody.classList.add('hidden');
@@ -233,6 +284,8 @@ window.HUD = (function () {
   }
   function showDeath(player) {
     menuVisible = true;
+    menuMode = null;
+    resetNewConfirm();
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.add('hidden');
     els.menuBody.classList.add('hidden');
@@ -251,6 +304,8 @@ window.HUD = (function () {
   }
   function hideMenu() {
     menuVisible = false;
+    menuMode = null;
+    resetNewConfirm();
     resetInfoScreens();
     els.overlay.classList.add('hidden');
     els.combatHud.classList.remove('hidden');
@@ -311,6 +366,8 @@ window.HUD = (function () {
   function showMissionEnd(ok, info) {
     info = info || {};
     menuVisible = true;
+    menuMode = null;
+    resetNewConfirm();
     els.overlay.classList.remove('hidden');
     els.progressWrap.classList.add('hidden');
     els.menuBody.classList.add('hidden');
@@ -486,6 +543,8 @@ window.HUD = (function () {
     showBriefing: showBriefing, hideBriefing: hideBriefing,
     showInfoPanel: showInfoPanel, hideInfoPanel: hideInfoPanel,
     hideInfoPanels: hideInfoPanels, dismissInfo: dismissInfo,
-    toggleControls: toggleControls, infoBack: infoBack
+    toggleControls: toggleControls, infoBack: infoBack,
+    setContinueAvailable: setContinueAvailable, getMenuMode: getMenuMode,
+    getSeedInput: getSeedInput, resetNewConfirm: resetNewConfirm
   };
 })();
